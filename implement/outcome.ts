@@ -10,6 +10,7 @@ export const STOP_SIGNALS = {
   SPEC_STALE: "the code changed so that the spec no longer applies",
   SPEC_PROTECTED: "the spec needs a change to a never-edit path, which agents never change",
   SPEC_BREAKING: "the spec needs a breaking change, which agents never ship",
+  SPEC_GAP: "meeting a criterion needs new behavior that the spec doesn't permit",
 } as const;
 export type StopSignal = keyof typeof STOP_SIGNALS;
 

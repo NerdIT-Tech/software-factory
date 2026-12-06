@@ -98,10 +98,14 @@ unmet: report it as **missing**.
 Then report:
 
 - **missing**: a requirement that the change leaves out or only partly meets.
-- **scope-creep**: behavior in the change that the spec didn't ask for.
+- **scope-creep**: behavior, a test case, an option, an exit code, or an error
+  branch that traces to no user story, acceptance criterion, or "Testing
+  decisions" case. The fix is to delete the extra, not to document it.
 - **wrong**: a requirement that looks implemented but isn't correct.
 
-Quote the spec line for each finding.
+For **missing** and **wrong** findings, quote the spec line. For
+**scope-creep** findings, quote the line of the diff instead, and say which
+part of the Spec scope it falls outside.
 
 Keep the two axes separate. Don't merge or rank findings across them. A change
 can pass one axis and fail the other.

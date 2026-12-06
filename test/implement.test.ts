@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { STOP_SIGNALS } from "../implement/outcome.ts";
 import { LABELS } from "../shared/labels.ts";
+import { promptPath } from "../shared/prompt.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { FakeHost, type Files } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
@@ -141,6 +144,20 @@ describe("the implement flow", () => {
     await runImplement(host, config, start);
     assert.equal(stageOf(host.issue(number).labels), "Blocked");
     assert.match(host.issue(number).comments.at(-1) ?? "", /renames the component/);
+  });
+
+  it("blocks the issue when the agent stops on a spec gap, even if it also signals completion", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.script("implementer", () => `${COMPLETE}<promise>SPEC_GAP</promise><reason>Criterion 2 needs an exit code the spec doesn't name.</reason>`);
+    await runImplement(host, config, start);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /SPEC_GAP.*exit code the spec doesn't name/);
+  });
+
+  it("names every stop signal in the implementer prompt", () => {
+    const prompt = readFileSync(promptPath("implementer"), "utf8");
+    for (const signal of Object.keys(STOP_SIGNALS)) assert.ok(prompt.includes(`<promise>${signal}</promise>`), signal);
   });
 
   it("refuses an issue that has no spec", async () => {

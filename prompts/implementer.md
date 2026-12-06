@@ -33,7 +33,19 @@ documentation style.
 
 ## Boundaries
 
-- Stay inside the spec. The "Out of scope" section is binding.
+- Stay inside the Spec scope: the behavior that the spec's user stories,
+  acceptance criteria, and "Testing decisions" require. The "Out of scope"
+  section is binding. Before you commit, trace each behavior, test, option,
+  exit code, and error branch in your diff to a numbered user story, an
+  acceptance criterion, or a "Testing decisions" case. If one traces to
+  nothing, delete it. Delete helpful extras too.
+- Write tests only for the cases that "Testing decisions" and the acceptance
+  criteria name. Don't add cases of your own.
+- Where the spec leaves a choice open between ways to meet an existing
+  criterion, take the smallest choice that meets it, and list it in your notes.
+  Don't invent a new option, exit code, message, or error branch.
+- If meeting a criterion needs new behavior that the spec doesn't permit, stop
+  with `SPEC_GAP`. Name the criterion and the missing decision in `<reason>`.
 - Never change a path that matches one of these. A push that touches one is
   refused. If the spec needs that, stop with `SPEC_PROTECTED`.
 
@@ -110,13 +122,15 @@ over one generic function with conditional logic.
 {{VERIFY}}
 
 2. Write your notes to `{{NOTES_FILE}}`. They become the pull request
-   description, so list the choices the spec left open, any change outside the
-   spec, and any acceptance criterion you didn't deliver.
+   description, so list the choices the spec left open and any acceptance
+   criterion you didn't deliver. If you find a change outside the Spec scope,
+   you broke a boundary above: remove the change instead of listing it.
 3. End your last message with one signal line:
    - `<promise>COMPLETE</promise>` when every acceptance criterion is met and
      every command above passes.
-   - `<promise>SPEC_STALE</promise>`, `<promise>SPEC_PROTECTED</promise>`, or
-     `<promise>SPEC_BREAKING</promise>` when you stop for that reason.
+   - `<promise>SPEC_STALE</promise>`, `<promise>SPEC_PROTECTED</promise>`,
+     `<promise>SPEC_BREAKING</promise>`, or `<promise>SPEC_GAP</promise>` when
+     you stop for that reason.
 
    After a stop signal or a failure, add `<reason>one or two sentences</reason>`.
    Don't write a completion signal unless the work is done.
