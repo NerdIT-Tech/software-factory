@@ -122,28 +122,29 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
           HEAD_DIR: /h
         run: tsx run.ts review:agent
 `;
-  const cases: [string, Parameters<typeof workflow>[0], RegExp][] = [
-    ["a misspelled input", { env: "EVENT_LABLE: x" }, /passes EVENT_LABLE/],
-    ["a missing required input", { env: "" }, /^$/],
-    ["an undeclared output", { outputs: "gone" }, /uses the output gone/],
-    ["a misspelled upload path", { upload: "diff.pach" }, /uploads diff\.pach/],
-    ["a missing download", { download: false }, /needs pr\.json, diff\.patch/],
-    ["two values of OUT_DIR", { extraOutDir: "/other" }, /OUT_DIR has more than one value/],
-    ["an extra permission", { permissions: "contents: read\n      pull-requests: read\n      issues: read\n      checks: read\n      statuses: read\n      actions: read" }, /permission actions/],
-    ["a wrong environment", { environment: "factory-publish" }, /environment is factory-publish/],
-    ["an unknown job", { job: "review:prepar" }, /doesn't declare job review:prepar/],
+  const longPermissions = "contents: read\n      pull-requests: read\n      issues: read\n      checks: read\n      statuses: read\n      actions: read";
+  // Each case names the workflow job and the factory job that the violation must name.
+  const cases: { title: string; opts: Parameters<typeof workflow>[0]; pattern: RegExp; job: string; factory: string }[] = [
+    { title: "a misspelled input", opts: { env: "EVENT_LABLE: x" }, pattern: /passes EVENT_LABLE/, job: "prepare", factory: "review:prepare" },
+    { title: "an undeclared output", opts: { outputs: "gone" }, pattern: /uses the output gone/, job: "prepare", factory: "review:prepare" },
+    { title: "a misspelled upload path", opts: { upload: "diff.pach" }, pattern: /uploads diff\.pach/, job: "prepare", factory: "review:prepare" },
+    { title: "a missing download", opts: { download: false }, pattern: /needs pr\.json, diff\.patch/, job: "agent", factory: "review:agent" },
+    { title: "two values of OUT_DIR", opts: { extraOutDir: "/other" }, pattern: /OUT_DIR has more than one value/, job: "prepare, agent", factory: "review:prepare" },
+    { title: "an extra permission", opts: { permissions: longPermissions }, pattern: /permission actions/, job: "prepare", factory: "review:prepare" },
+    { title: "a wrong environment", opts: { environment: "factory-publish" }, pattern: /environment is factory-publish/, job: "agent", factory: "review:agent" },
+    { title: "an unknown job", opts: { job: "review:prepar" }, pattern: /doesn't declare job review:prepar/, job: "prepare", factory: "review:prepar" },
   ];
   it("accepts the inline baseline", () => {
     assert.deepEqual(checkWorkflow("inline.yml", workflow()), []);
   });
-  for (const [title, opts, pattern] of cases) {
-    if (title === "a missing required input") continue;
+  for (const { title, opts, pattern, job, factory } of cases) {
     it(`reports exactly one violation for ${title}`, () => {
       const violations = checkWorkflow("inline.yml", workflow(opts));
       assert.equal(violations.length, 1, JSON.stringify(violations));
       assert.equal(violations[0]?.file, "inline.yml");
+      assert.equal(violations[0]?.job, job);
+      assert.ok(violations[0]?.message.startsWith(`factory job ${factory}: `), violations[0]?.message);
       assert.match(violations[0]?.message ?? "", pattern);
-      assert.match(violations[0]?.job ?? "workflow", /^(prepare|agent|workflow)$/);
     });
   }
   it("reports exactly one violation for a missing required input", () => {
@@ -151,6 +152,6 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
     const violations = checkWorkflow("inline.yml", text);
     assert.equal(violations.length, 1);
     assert.equal(violations[0]?.job, "prepare");
-    assert.match(violations[0]?.message ?? "", /review:prepare: leaves out the required input PR_NUMBER/);
+    assert.match(violations[0]?.message ?? "", /^factory job review:prepare: leaves out the required input PR_NUMBER/);
   });
 });

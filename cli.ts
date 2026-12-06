@@ -285,7 +285,7 @@ export function jobsRunBy(source: string): string[] {
 }
 
 /** Returns the name of the factory job that a step's `run` text starts, if any. */
-const factoryJobIn = (text: string): string | undefined => /run\.ts ([\w:-]+)/.exec(text)?.[1];
+const factoryJobIn = (text: string): string | undefined => jobsRunBy(text)[0];
 
 /** Returns the credential that a job holds. */
 export const credentialOf = (job: string): Credential | undefined => (MANIFEST as Manifest)[job]?.credential;
@@ -564,25 +564,29 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
   const factoryOf = (step: Json): string | undefined => {
     return factoryJobIn(typeof step["run"] === "string" ? step["run"] : "");
   };
-  // A violation that no single factory job caused names the first one in the workflow job, or in the workflow.
+  // A violation that no single factory job caused names the first one in the workflow job, then in the workflow.
   const firstFactory = (scope: string[]): string | undefined => scope.flatMap((job) => stepsOf(job).map(factoryOf)).find((name) => name !== undefined);
   const report = (job: string | undefined, factory: string | undefined, message: string): void => {
-    const named = factory ?? firstFactory(job === undefined ? Object.keys(jobs) : [job]);
+    const named = factory ?? firstFactory(job === undefined ? Object.keys(jobs) : [job]) ?? firstFactory(Object.keys(jobs));
     violations.push({ file, job, message: named === undefined ? message : `factory job ${named}: ${message}` });
   };
 
-  // OUT_DIR has one value across the workflow.
-  const outDirs = new Set<string>();
-  for (const value of [stringMap(document["env"])["OUT_DIR"]]) if (value !== undefined) outDirs.add(value);
+  // OUT_DIR has one value across the workflow. Track which workflow jobs set each value.
+  const outDirSetters = new Map<string, Set<string>>();
+  const noteOutDir = (value: string | undefined, job: string): void => {
+    if (value !== undefined) outDirSetters.set(value, (outDirSetters.get(value) ?? new Set()).add(job));
+  };
+  noteOutDir(stringMap(document["env"])["OUT_DIR"], "workflow");
   for (const job of Object.keys(jobs)) {
-    const jobValue = stringMap(asRecord(jobs[job])["env"])["OUT_DIR"];
-    if (jobValue !== undefined) outDirs.add(jobValue);
-    for (const step of stepsOf(job)) {
-      const value = stringMap(step["env"])["OUT_DIR"];
-      if (value !== undefined) outDirs.add(value);
-    }
+    noteOutDir(stringMap(asRecord(jobs[job])["env"])["OUT_DIR"], job);
+    for (const step of stepsOf(job)) noteOutDir(stringMap(step["env"])["OUT_DIR"], job);
   }
-  if (outDirs.size > 1) report(undefined, undefined, `OUT_DIR has more than one value: ${[...outDirs].join(", ")}`);
+  const outDirs = new Set(outDirSetters.keys());
+  if (outDirs.size > 1) {
+    const setters = [...new Set([...outDirSetters.values()].flatMap((set) => [...set]))];
+    const jobsSet = setters.filter((name) => name !== "workflow");
+    report(jobsSet.length > 0 ? jobsSet.join(", ") : "workflow", undefined, `OUT_DIR has more than one value: ${[...outDirs].join(", ")}`);
+  }
   const outDir = [...outDirs][0];
 
   // Files that some job in this workflow declares.
@@ -697,14 +701,13 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
       const [, target, output] = match as unknown as [string, string, string];
       if (!seen.has(match[0]) && jobs[target] !== undefined && !(output in asRecord(asRecord(jobs[target])["outputs"]))) {
         seen.add(match[0]);
-        report(job, undefined, `uses needs.${target}.outputs.${output}, which workflow job ${target} doesn't set`);
+        report(job, firstFactory([target]), `uses needs.${target}.outputs.${output}, which workflow job ${target} doesn't set`);
       }
     }
 
     if (known.length === 0) continue;
     const names = [...new Set(known.map(({ name }) => name))];
     const defs = names.map((name) => manifest[name] as JobDef);
-    const label = names.join(", ");
 
     // Permissions: the union of what the factory jobs declare.
     const expected: Record<string, Access> = {};
@@ -714,17 +717,18 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
     const actual = stringMap(jobValue["permissions"]);
     for (const scope of new Set([...Object.keys(expected), ...Object.keys(actual)])) {
       if (expected[scope] !== actual[scope]) {
-        report(job, label, `permission ${scope} is ${actual[scope] ?? "unset"}, but its jobs declare ${expected[scope] ?? "none"}`);
+        const source = names.find((name) => (manifest[name] as JobDef).permissions[scope] === expected[scope]);
+        report(job, source ?? names[0], `permission ${scope} is ${actual[scope] ?? "unset"}, but its jobs declare ${expected[scope] ?? "none"}`);
       }
     }
 
     // Environment: follows from the credentials.
     const environments = new Set(defs.map((def) => CREDENTIAL_ENVIRONMENT[def.credential]).filter((value): value is string => value !== undefined));
-    if (environments.size > 1) report(job, label, `holds credentials that need different environments: ${[...environments].join(", ")}`);
+    if (environments.size > 1) report(job, names[0], `holds credentials that need different environments: ${[...environments].join(", ")}`);
     const wanted = [...environments][0];
     const environment = jobValue["environment"];
     if ((typeof environment === "string" ? environment : undefined) !== wanted) {
-      report(job, label, `environment is ${String(environment ?? "unset")}, but its credentials need ${wanted ?? "none"}`);
+      report(job, names.find((name) => CREDENTIAL_ENVIRONMENT[(manifest[name] as JobDef).credential] === wanted) ?? names[0], `environment is ${String(environment ?? "unset")}, but its credentials need ${wanted ?? "none"}`);
     }
   }
   return violations;

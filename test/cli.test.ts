@@ -93,6 +93,7 @@ describe("the job list", () => {
 describe("the manifest", () => {
   it("lists exactly its job names in the unknown-job error", () => {
     assert.deepEqual(listedJobs(run(RUN, ["no-such-job"])), jobNames());
+    assert.deepEqual(listedJobs(run(BIN, ["no-such-job"])), jobNames());
   });
 
   it("fails a job without a required input and names the variable", () => {
