@@ -67,60 +67,60 @@ export interface JobDef {
   readonly permissions: Readonly<Record<string, Access>>;
 }
 
-const req = <const F extends Form = "text">(form?: F) => ({ required: true, form: (form ?? "text") as F }) as const;
-const opt = <const F extends Form = "text">(form?: F) => ({ required: false, form: (form ?? "text") as F }) as const;
-const fromJob = { optional: false, source: "job" } as const;
-const maybeFrom = <const S extends Source>(source: S) => ({ optional: true, source }) as const;
-const always = { optional: false } as const;
-const sometimes = { optional: true } as const;
-const outputFile = { required: false } as const;
-const runnerReq = { required: true } as const;
+const requiredInput = <const F extends Form = "text">(form?: F) => ({ required: true, form: (form ?? "text") as F }) as const;
+const optionalInput = <const F extends Form = "text">(form?: F) => ({ required: false, form: (form ?? "text") as F }) as const;
+const requiredFile = { optional: false, source: "job" } as const;
+const optionalFileFrom = <const S extends Source>(source: S) => ({ optional: true, source }) as const;
+const requiredWrite = { optional: false } as const;
+const optionalWrite = { optional: true } as const;
+const optionalRunnerVariable = { required: false } as const;
+const requiredRunnerVariable = { required: true } as const;
 const NO_REPO = { contents: "read" } as const;
 
 /** Settings that every job shares: `main` reads them for every job. A job's own declaration wins. */
-const SHARED_ENV: Readonly<Record<string, EnvDecl>> = { FACTORY_APP_SLUG: opt(), APP_TOKEN: opt() };
-const SHARED_RUNNER: Readonly<Record<string, { readonly required: boolean }>> = { GITHUB_REPOSITORY: runnerReq };
+const SHARED_ENV: Readonly<Record<string, EnvDecl>> = { FACTORY_APP_SLUG: optionalInput(), APP_TOKEN: optionalInput() };
+const SHARED_RUNNER: Readonly<Record<string, { readonly required: boolean }>> = { GITHUB_REPOSITORY: requiredRunnerVariable };
 
 export const MANIFEST = {
   gate: {
-    env: { FLOW: req({ oneOf: ["spec", "implement"] }), EVENT_NAME: req(), EVENT_LABEL: opt() },
-    runner: { GITHUB_OUTPUT: outputFile },
+    env: { FLOW: requiredInput({ oneOf: ["spec", "implement"] }), EVENT_NAME: requiredInput(), EVENT_LABEL: optionalInput() },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["go"],
     reads: {},
     writes: {},
     credential: "none",
     permissions: NO_REPO,
   },
-  identity: { env: {}, runner: { GITHUB_OUTPUT: outputFile }, outputs: ["name", "email"], reads: {}, writes: {}, credential: "none", permissions: NO_REPO },
+  identity: { env: {}, runner: { GITHUB_OUTPUT: optionalRunnerVariable }, outputs: ["name", "email"], reads: {}, writes: {}, credential: "none", permissions: NO_REPO },
   "spec:fetch": {
-    env: { ISSUE_NUMBER: req("positive-integer"), OUT_DIR: req() },
-    runner: { GITHUB_OUTPUT: outputFile },
+    env: { ISSUE_NUMBER: requiredInput("positive-integer"), OUT_DIR: requiredInput() },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["go"],
     reads: {},
-    writes: { "issue.json": sometimes },
+    writes: { "issue.json": optionalWrite },
     credential: "default",
     permissions: { contents: "read", issues: "read" },
   },
   "spec:agent": {
-    env: { OUT_DIR: req() },
+    env: { OUT_DIR: requiredInput() },
     runner: {},
     outputs: [],
-    reads: { "issue.json": fromJob },
-    writes: { "result.json": always },
+    reads: { "issue.json": requiredFile },
+    writes: { "result.json": requiredWrite },
     credential: "agent",
     permissions: NO_REPO,
   },
   "spec:apply": {
-    env: { OUT_DIR: req(), SPEC_BASE: opt() },
+    env: { OUT_DIR: requiredInput(), SPEC_BASE: optionalInput() },
     runner: {},
     outputs: [],
-    reads: { "issue.json": fromJob, "result.json": fromJob },
+    reads: { "issue.json": requiredFile, "result.json": requiredFile },
     writes: {},
     credential: "default",
     permissions: { contents: "read", issues: "write", actions: "write" },
   },
   "spec:blocked": {
-    env: { ISSUE_NUMBER: req("positive-integer"), RUN_URL: req() },
+    env: { ISSUE_NUMBER: requiredInput("positive-integer"), RUN_URL: requiredInput() },
     runner: {},
     outputs: [],
     reads: {},
@@ -129,34 +129,34 @@ export const MANIFEST = {
     permissions: { contents: "read", issues: "write", actions: "write" },
   },
   "implement:claim": {
-    env: { OUT_DIR: req() },
-    runner: { GITHUB_OUTPUT: outputFile },
+    env: { OUT_DIR: requiredInput() },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["picked", "branch"],
     reads: {},
-    writes: { "issue.json": sometimes },
+    writes: { "issue.json": optionalWrite },
     credential: "default",
     permissions: { contents: "read", issues: "write", "pull-requests": "read" },
   },
   "implement:agent": {
-    env: { OUT_DIR: req() },
-    runner: { GITHUB_OUTPUT: outputFile },
+    env: { OUT_DIR: requiredInput() },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["commits"],
-    reads: { "issue.json": fromJob },
-    writes: { "result.json": always, "notes.md": sometimes },
+    reads: { "issue.json": requiredFile },
+    writes: { "result.json": requiredWrite, "notes.md": optionalWrite },
     credential: "agent",
     permissions: NO_REPO,
   },
   "implement:publish": {
-    env: { BRANCH: opt(), OUT_DIR: req(), RUN_URL: req() },
+    env: { BRANCH: optionalInput(), OUT_DIR: requiredInput(), RUN_URL: requiredInput() },
     runner: {},
     outputs: [],
-    reads: { "issue.json": fromJob, "result.json": fromJob, "branch.bundle": maybeFrom("step"), "notes.md": maybeFrom("agent") },
+    reads: { "issue.json": requiredFile, "result.json": requiredFile, "branch.bundle": optionalFileFrom("step"), "notes.md": optionalFileFrom("agent") },
     writes: {},
     credential: "push",
     permissions: { contents: "read", issues: "write", "pull-requests": "read" },
   },
   "implement:recover": {
-    env: { ISSUE_NUMBER: req("positive-integer"), RUN_URL: req() },
+    env: { ISSUE_NUMBER: requiredInput("positive-integer"), RUN_URL: requiredInput() },
     runner: {},
     outputs: [],
     reads: {},
@@ -166,7 +166,7 @@ export const MANIFEST = {
   },
   "implement:next": {
     env: {},
-    runner: { GITHUB_OUTPUT: outputFile },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["queued"],
     reads: {},
     writes: {},
@@ -174,62 +174,62 @@ export const MANIFEST = {
     permissions: { contents: "read", issues: "read", actions: "write" },
   },
   "review:prepare": {
-    env: { PR_NUMBER: req("positive-integer"), FACTORY_APP_SLUG: req(), OUT_DIR: req() },
-    runner: { GITHUB_OUTPUT: outputFile },
+    env: { PR_NUMBER: requiredInput("positive-integer"), FACTORY_APP_SLUG: requiredInput(), OUT_DIR: requiredInput() },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["go", "head_sha"],
     reads: {},
-    writes: { "pr.json": sometimes, "diff.patch": sometimes },
+    writes: { "pr.json": optionalWrite, "diff.patch": optionalWrite },
     credential: "default",
     permissions: { contents: "read", "pull-requests": "read", issues: "read", checks: "read", statuses: "read" },
   },
   "review:agent": {
-    env: { HEAD_DIR: req(), OUT_DIR: req() },
+    env: { HEAD_DIR: requiredInput(), OUT_DIR: requiredInput() },
     runner: {},
     outputs: [],
-    reads: { "pr.json": fromJob, "diff.patch": fromJob },
-    writes: { "review.json": always },
+    reads: { "pr.json": requiredFile, "diff.patch": requiredFile },
+    writes: { "review.json": requiredWrite },
     credential: "agent",
     permissions: NO_REPO,
   },
   "review:publish": {
-    env: { OUT_DIR: req() },
-    runner: { GITHUB_RUN_ID: runnerReq },
+    env: { OUT_DIR: requiredInput() },
+    runner: { GITHUB_RUN_ID: requiredRunnerVariable },
     outputs: [],
-    reads: { "pr.json": fromJob, "review.json": fromJob, "diff.patch": fromJob },
+    reads: { "pr.json": requiredFile, "review.json": requiredFile, "diff.patch": requiredFile },
     writes: {},
     credential: "default",
     permissions: { contents: "read", "pull-requests": "write", issues: "write", actions: "write" },
   },
   "address:prepare": {
-    env: { REVIEW_RUN: req("run-id"), PR_NUMBER: req("positive-integer"), OUT_DIR: req() },
-    runner: { GITHUB_OUTPUT: outputFile },
+    env: { REVIEW_RUN: requiredInput("run-id"), PR_NUMBER: requiredInput("positive-integer"), OUT_DIR: requiredInput() },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["go", "head_sha"],
     // It downloads the review artifact from another run with `gh run download`.
     reads: { "pr.json": { optional: false, source: "other-run" }, "review.json": { optional: false, source: "other-run" } },
-    writes: { "address.json": sometimes },
+    writes: { "address.json": optionalWrite },
     credential: "default",
     permissions: { contents: "read", "pull-requests": "read", actions: "read" },
   },
   "address:agent": {
-    env: { HEAD_DIR: req(), OUT_DIR: req() },
+    env: { HEAD_DIR: requiredInput(), OUT_DIR: requiredInput() },
     runner: {},
     outputs: [],
-    reads: { "address.json": fromJob },
-    writes: { "address-result.json": always },
+    reads: { "address.json": requiredFile },
+    writes: { "address-result.json": requiredWrite },
     credential: "agent",
     permissions: NO_REPO,
   },
   "address:publish": {
-    env: { RUN_URL: req(), OUT_DIR: req() },
+    env: { RUN_URL: requiredInput(), OUT_DIR: requiredInput() },
     runner: {},
     outputs: [],
-    reads: { "address.json": fromJob, "address-result.json": fromJob, "address.bundle": maybeFrom("step") },
+    reads: { "address.json": requiredFile, "address-result.json": requiredFile, "address.bundle": optionalFileFrom("step") },
     writes: {},
     credential: "push",
     permissions: { contents: "read", "pull-requests": "write", issues: "write" },
   },
   closeout: {
-    env: { PR_NUMBER: req("positive-integer"), PR_BRANCH: req(), PR_MERGED: req() },
+    env: { PR_NUMBER: requiredInput("positive-integer"), PR_BRANCH: requiredInput(), PR_MERGED: requiredInput() },
     runner: {},
     outputs: [],
     reads: {},
