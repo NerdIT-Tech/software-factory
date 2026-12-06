@@ -10,6 +10,7 @@ The Factory base: the software factory's jobs, shared code, prompts, and tests, 
 - `shared/` — code that the jobs share. Door labels live only in `shared/labels.ts` (R-FACTORY-002).
 - `prompts/<role>.md` — the Factory role prompts. `prompts/spec-templates/` holds the Spec templates.
 - `.factory/` — this repository's own Repository config.
+- `.devcontainer/` — the development container: Node 22, the GitHub CLI, and Claude Code. It runs `npm ci` on create.
 - `docs/adrs/` — binding rules (`R-FACTORY-*`). `GLOSSARY.md` defines the terms.
 
 ## Rules that differ from defaults

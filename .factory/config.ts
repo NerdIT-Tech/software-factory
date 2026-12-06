@@ -27,7 +27,7 @@ const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^prompts\//, "prompts"],
   [/^shared\//, "shared"],
   [/^(?:contract|testing|cli|run)\.ts$|^bin\//, "cli"],
-  [/^\.github\//, "ci"],
+  [/^\.(?:github|devcontainer)\//, "ci"],
   [/^release-please|^\.release-please/, "release"],
   [/^docs\/|^[^/]+\.md$/, "docs"],
 ];
@@ -50,7 +50,7 @@ export const config: RepoConfig = {
   defaultBranch: "main",
   tiers: {
     neverEdit: [".github/workflows/", ".release-please-manifest.json", "CHANGELOG.md"],
-    humanReview: [".github/", ".factory/", "docs/adrs/", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md", ".release-please-config.json"],
+    humanReview: [".github/", ".devcontainer/", ".factory/", "docs/adrs/", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md", ".release-please-config.json"],
   },
   doorRules: [publishedSurface],
   scaffold: () => ({}),

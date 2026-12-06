@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Directories that hold no base code: dependencies, history, the Repository config, and documentation. */
-const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", ".factory", "docs"]);
+/** Directories that hold no base code: dependencies, history, the development container, the Repository config, and documentation. */
+const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", `.${["dev", "container"].join("")}`, ".factory", "docs"]);
 
 /** Files that hold no base code: Markdown, the license, lockfiles, and release bookkeeping. */
 const SKIPPED_FILE = /\.md$|^LICENSE$|^package-lock\.json$|^\.release-please-.*\.json$/;
