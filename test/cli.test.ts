@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { jobNames } from "../cli.ts";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = base;
@@ -86,6 +87,23 @@ describe("the job list", () => {
       workflowJobs().filter((job) => !listed.includes(job)),
       [],
     );
+  });
+});
+
+describe("the manifest", () => {
+  it("lists exactly its job names in the unknown-job error", () => {
+    assert.deepEqual(listedJobs(run(RUN, ["no-such-job"])), jobNames());
+  });
+
+  it("fails a job without a required input and names the variable", () => {
+    const result = run(RUN, ["spec:blocked"], { RUN_URL: "https://example.test/run" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /ISSUE_NUMBER/);
+  });
+
+  it("keeps the wording for an input of the wrong form", () => {
+    assert.match(run(RUN, ["review:prepare"], { PR_NUMBER: "x", FACTORY_APP_SLUG: "a", OUT_DIR: "/tmp/x" }).stderr, /PR_NUMBER must be a positive integer/);
+    assert.match(run(RUN, ["address:prepare"], { PR_NUMBER: "1", REVIEW_RUN: "abc", OUT_DIR: "/tmp/x" }).stderr, /REVIEW_RUN must be a run id/);
   });
 });
 
