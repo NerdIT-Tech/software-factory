@@ -5,6 +5,10 @@
 
 /** The only secret that an agent job may hold. */
 export const AGENT_CREDENTIAL = "CLAUDE_CODE_OAUTH_TOKEN";
+/** The environment that holds the agent credential. */
+export const AGENT_ENVIRONMENT = "factory-agent";
+/** The environment that holds the push credential. */
+export const PUSH_ENVIRONMENT = "factory-publish";
 
 export const MODELS = {
   sonnet: "claude-sonnet-5-5",

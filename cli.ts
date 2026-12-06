@@ -18,7 +18,7 @@ import { implementAgent, implementClaim, implementNext, implementPublish, implem
 import { reviewAgent, reviewPrepare, reviewPublish, type PrInfo } from "./pr-review/jobs.ts";
 import { ReviewSchema } from "./pr-review/review-output.ts";
 import { requireEnv, setOutput } from "./shared/env.ts";
-import { AGENT_CREDENTIAL } from "./shared/role.ts";
+import { AGENT_CREDENTIAL, AGENT_ENVIRONMENT, PUSH_ENVIRONMENT } from "./shared/role.ts";
 import type { Violation } from "./shared/workflow-rules.ts";
 import type { RepoConfig } from "./shared/config.ts";
 import { gh, git } from "./shared/gh.ts";
@@ -271,8 +271,8 @@ const CREDENTIAL_VARIABLES: Readonly<Record<Credential, readonly string[]>> = {
 const CREDENTIAL_ENVIRONMENT: Readonly<Record<Credential, string | undefined>> = {
   none: undefined,
   default: undefined,
-  agent: "factory-agent",
-  push: "factory-publish",
+  agent: AGENT_ENVIRONMENT,
+  push: PUSH_ENVIRONMENT,
 };
 
 const effectiveEnv = (def: JobDef): Readonly<Record<string, EnvDecl>> => ({ ...SHARED_ENV, ...def.env });
@@ -686,16 +686,44 @@ function checkFiles(w: Workflow, job: string, steps: FactoryStep[], available: S
   }
 }
 
-/** Checks that every `steps.<id>.outputs.<name>` reference names an output that the step's factory job declares. */
-function checkOutputs(w: Workflow, job: string, jobValue: Json, steps: FactoryStep[]): void {
-  const factoryById = new Map(steps.flatMap(({ step, name }) => (typeof step["id"] === "string" ? [[step["id"], name] as const] : [])));
+/** Returns the factory job that each step id of a workflow job runs. */
+function factoryStepIds(w: Workflow, job: string): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const step of w.stepsOf(job)) {
+    const name = w.factoryOf(step);
+    if (name !== undefined && w.manifest[name] !== undefined && typeof step["id"] === "string") ids.set(step["id"], name);
+  }
+  return ids;
+}
+
+/** Reports a reference to an output that the factory job doesn't declare, once per output. */
+function checkReference(w: Workflow, job: string, factory: string, output: string, seen: Set<string>): void {
+  const key = `${factory}.${output}`;
+  if ((w.manifest[factory] as JobDef).outputs.includes(output) || seen.has(key)) return;
+  seen.add(key);
+  w.report(job, factory, `uses the output ${output}, which the job doesn't declare`);
+}
+
+/**
+ * Checks that every `steps.<id>.outputs.<name>` and `needs.<job>.outputs.<name>`
+ * reference names an output that the factory job declares. A `needs` reference
+ * follows the earlier workflow job's `outputs:` mapping to the step that sets it.
+ */
+function checkOutputs(w: Workflow, job: string, jobValue: Json): void {
+  const text = JSON.stringify(jobValue);
+  const own = factoryStepIds(w, job);
   const seen = new Set<string>();
-  for (const match of JSON.stringify(jobValue).matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g)) {
-    const [reference, id, output] = match as unknown as [string, string, string];
-    const factory = factoryById.get(id);
-    if (factory !== undefined && !(w.manifest[factory] as JobDef).outputs.includes(output) && !seen.has(reference)) {
-      seen.add(reference);
-      w.report(job, factory, `uses the output ${output}, which the job doesn't declare`);
+  for (const match of text.matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g)) {
+    const factory = own.get(match[1] as string);
+    if (factory !== undefined) checkReference(w, job, factory, match[2] as string, seen);
+  }
+  for (const match of text.matchAll(/needs\.([\w-]+)\.outputs\.([\w-]+)/g)) {
+    const mapped = asRecord(asRecord(w.jobs[match[1] as string])["outputs"])[match[2] as string];
+    if (typeof mapped !== "string") continue;
+    const upstream = factoryStepIds(w, match[1] as string);
+    for (const inner of mapped.matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g)) {
+      const factory = upstream.get(inner[1] as string);
+      if (factory !== undefined) checkReference(w, job, factory, inner[2] as string, seen);
     }
   }
 }
@@ -759,7 +787,7 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
 
     for (const step of known) checkInputs(w, job, jobValue, step);
     checkFiles(w, job, known, downloadedBy(w, job, uploads));
-    checkOutputs(w, job, jobValue, known);
+    checkOutputs(w, job, jobValue);
     if (known.length === 0) continue;
     const names = [...new Set(known.map(({ name }) => name))];
     checkPermissions(w, job, jobValue, names);

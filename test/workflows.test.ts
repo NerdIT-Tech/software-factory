@@ -156,6 +156,28 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
       assert.match(violations[0]?.message ?? "", pattern);
     });
   }
+  it("accepts a workflow that ignores a declared output", () => {
+    const text = workflow().replace("    outputs:\n      go: ${{ steps.prepare.outputs.go }}\n", "");
+    assert.deepEqual(checkWorkflow("inline.yml", text), []);
+  });
+  it("accepts a required input that the workflow job's env supplies", () => {
+    const text = workflow().replace('PR_NUMBER: "1"', "").replace("    outputs:", '    env:\n      PR_NUMBER: "1"\n    outputs:');
+    assert.deepEqual(checkWorkflow("inline.yml", text), []);
+  });
+  it("accepts a required input that the workflow's env supplies", () => {
+    const text = workflow().replace('PR_NUMBER: "1"', "").replace("jobs:", 'env:\n  PR_NUMBER: "1"\njobs:');
+    assert.deepEqual(checkWorkflow("inline.yml", text), []);
+  });
+  it("reports a needs reference whose workflow job maps an undeclared output", () => {
+    const text = workflow({ outputs: "gone" }).replace("    needs: prepare\n", "    needs: prepare\n    if: needs.prepare.outputs.go == 'true'\n");
+    const violations = checkWorkflow("inline.yml", text);
+    assert.deepEqual(
+      violations.map(({ job }) => job),
+      ["prepare", "agent"],
+      JSON.stringify(violations),
+    );
+    assert.match(violations[1]?.message ?? "", /^factory job review:prepare: uses the output gone/);
+  });
   it("reports exactly one violation for a missing required input", () => {
     const text = workflow().replace("PR_NUMBER: \"1\"", "");
     const violations = checkWorkflow("inline.yml", text);
