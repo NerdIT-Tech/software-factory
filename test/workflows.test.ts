@@ -138,7 +138,7 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
     { title: "an undeclared output", opts: { outputs: "gone" }, pattern: /uses the output gone/, job: "prepare", factory: "review:prepare" },
     { title: "a misspelled upload path", opts: { upload: "diff.pach" }, pattern: /uploads diff\.pach/, job: "prepare", factory: "review:prepare" },
     { title: "a missing download", opts: { download: false }, pattern: /needs pr\.json, diff\.patch/, job: "agent", factory: "review:agent" },
-    { title: "two values of OUT_DIR", opts: { extraOutDir: "/other" }, pattern: /OUT_DIR has more than one value/, job: "prepare, agent", factory: "review:prepare" },
+    { title: "two values of OUT_DIR", opts: { extraOutDir: "/other" }, pattern: /OUT_DIR has more than one value/, job: "prepare", factory: "review:prepare" },
     { title: "an extra permission", opts: { permissions: longPermissions }, pattern: /permission actions/, job: "prepare", factory: "review:prepare" },
     { title: "a wrong environment", opts: { environment: "factory-publish" }, pattern: /environment is factory-publish/, job: "agent", factory: "review:agent" },
     { title: "an unknown job", opts: { job: "review:prepar" }, pattern: /doesn't declare job review:prepar/, job: "prepare", factory: "review:prepar" },

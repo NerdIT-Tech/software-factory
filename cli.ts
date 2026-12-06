@@ -174,7 +174,7 @@ export const MANIFEST = {
     permissions: { contents: "read", issues: "read", actions: "write" },
   },
   "review:prepare": {
-    env: { PR_NUMBER: requiredInput("positive-integer"), FACTORY_APP_SLUG: requiredInput(), OUT_DIR: requiredInput() },
+    env: { FACTORY_APP_SLUG: requiredInput(), PR_NUMBER: requiredInput("positive-integer"), OUT_DIR: requiredInput() },
     runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["go", "head_sha"],
     reads: {},
@@ -391,7 +391,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
     await specApply(host, {
       issue: io.readJson<Issue>("issue.json"),
       result: io.readJson<SpecResult>("result.json"),
-      ...(specBase === undefined ? {} : { specBase }),
+      ...(specBase === undefined || specBase === "" ? {} : { specBase }),
     });
   },
 
@@ -582,9 +582,10 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
   }
   const outDirs = new Set(outDirSetters.keys());
   if (outDirs.size > 1) {
+    // One violation, which names the first workflow job that sets a value and lists the others in the message.
     const setters = [...new Set([...outDirSetters.values()].flatMap((set) => [...set]))];
-    const jobsSet = setters.filter((name) => name !== "workflow");
-    report(jobsSet.length > 0 ? jobsSet.join(", ") : "workflow", undefined, `OUT_DIR has more than one value: ${[...outDirs].join(", ")}`);
+    const named = setters.find((name) => name !== "workflow") ?? "workflow";
+    report(named, undefined, `OUT_DIR has more than one value: ${[...outDirs].join(", ")}; set in ${setters.join(", ")}`);
   }
   const outDir = [...outDirs][0];
 
