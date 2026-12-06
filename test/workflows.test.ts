@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkWorkflow, credentialOf, jobsRunBy } from "../cli.ts";
+import { checkWorkflow, credentialOf, jobNames, jobsRunBy } from "../cli.ts";
 import { agentJobsIn, checkAgentJobs, checkSecretEnvironments, labelLiteralsIn } from "../shared/workflow-rules.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 
@@ -69,6 +69,15 @@ describe("label spelling", () => {
     );
     const offenders = files.flatMap((path) => labelLiteralsIn(readFileSync(path, "utf8")).map((label) => `${relative(root, path)}: ${label}`));
     assert.deepEqual(offenders, []);
+  });
+});
+
+describe("the jobs that the workflows run", () => {
+  it("are all in the manifest's job list", () => {
+    const listed = new Set(jobNames());
+    for (const name of readdirSync(directory).filter((file) => /^factory-.*\.yml$/.test(file))) {
+      for (const job of jobsRunBy(read(name))) assert.ok(listed.has(job), `${name} runs ${job}, which the manifest doesn't list`);
+    }
   });
 });
 

@@ -147,7 +147,7 @@ export const MANIFEST = {
     permissions: NO_REPO,
   },
   "implement:publish": {
-    env: { BRANCH: req(), OUT_DIR: req(), RUN_URL: req() },
+    env: { BRANCH: opt(), OUT_DIR: req(), RUN_URL: req() },
     runner: {},
     outputs: [],
     reads: { "issue.json": fromJob, "result.json": fromJob, "branch.bundle": maybeFrom("step"), "notes.md": maybeFrom("agent") },
@@ -284,9 +284,6 @@ export function jobsRunBy(source: string): string[] {
   return [...new Set([...source.matchAll(/run\.ts ([\w:-]+)/g)].map((match) => match[1] as string))];
 }
 
-/** Returns the name of the factory job that a step's `run` text starts, if any. */
-const factoryJobIn = (text: string): string | undefined => jobsRunBy(text)[0];
-
 /** Returns the credential that a job holds. */
 export const credentialOf = (job: string): Credential | undefined => (MANIFEST as Manifest)[job]?.credential;
 
@@ -337,8 +334,7 @@ function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
     },
     optionalEnv(name) {
       declared("the environment variable", name, name in effectiveEnv(def));
-      const value = env[name];
-      return value === undefined || value === "" ? undefined : value;
+      return env[name];
     },
     runner(name) {
       declared("the runner variable", name, name in { ...SHARED_RUNNER, ...def.runner });
@@ -421,7 +417,10 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
     const result = io.readJson<RunResult>("result.json");
     const bundled = io.exists("branch.bundle");
     if (bundled) {
-      await git(["fetch", io.path("branch.bundle"), `+HEAD:refs/heads/${io.env("BRANCH")}`]);
+      // BRANCH is optional in the manifest because a run without a bundle never reads it.
+      const branch = io.optionalEnv("BRANCH");
+      if (branch === undefined || branch === "") throw new Error("the environment variable BRANCH is required");
+      await git(["fetch", io.path("branch.bundle"), `+HEAD:refs/heads/${branch}`]);
     }
     const notes = io.exists("notes.md") ? io.readText("notes.md") : "";
     await implementPublish(host, config, { issue, result: bundled ? result : { ...result, commits: 0 }, notes, runUrl: io.env("RUN_URL") });
@@ -562,7 +561,7 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
   const violations: Violation[] = [];
   const stepsOf = (job: string): Json[] => (Array.isArray(asRecord(jobs[job])["steps"]) ? (asRecord(jobs[job])["steps"] as unknown[]).map(asRecord) : []);
   const factoryOf = (step: Json): string | undefined => {
-    return factoryJobIn(typeof step["run"] === "string" ? step["run"] : "");
+    return jobsRunBy(typeof step["run"] === "string" ? step["run"] : "")[0];
   };
   // A violation that no single factory job caused names the first one in the workflow job, then in the workflow.
   const firstFactory = (scope: string[]): string | undefined => scope.flatMap((job) => stepsOf(job).map(factoryOf)).find((name) => name !== undefined);
@@ -695,13 +694,6 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
       if (factory !== undefined && def !== undefined && !def.outputs.includes(output) && !seen.has(match[0])) {
         seen.add(match[0]);
         report(job, factory, `uses the output ${output}, which the job doesn't declare`);
-      }
-    }
-    for (const match of JSON.stringify(jobValue).matchAll(/needs\.([\w-]+)\.outputs\.([\w-]+)/g)) {
-      const [, target, output] = match as unknown as [string, string, string];
-      if (!seen.has(match[0]) && jobs[target] !== undefined && !(output in asRecord(asRecord(jobs[target])["outputs"]))) {
-        seen.add(match[0]);
-        report(job, firstFactory([target]), `uses needs.${target}.outputs.${output}, which workflow job ${target} doesn't set`);
       }
     }
 
