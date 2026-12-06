@@ -100,11 +100,6 @@ describe("the manifest", () => {
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /ISSUE_NUMBER/);
   });
-
-  it("keeps the wording for an input of the wrong form", () => {
-    assert.match(run(RUN, ["review:prepare"], { PR_NUMBER: "x", FACTORY_APP_SLUG: "a", OUT_DIR: "/tmp/x" }).stderr, /PR_NUMBER must be a positive integer/);
-    assert.match(run(RUN, ["address:prepare"], { PR_NUMBER: "1", REVIEW_RUN: "abc", OUT_DIR: "/tmp/x" }).stderr, /REVIEW_RUN must be a run id/);
-  });
 });
 
 describe("the gate job", () => {

@@ -6,8 +6,8 @@
 // directory, builds the real host with the credentials the job holds, reads
 // its inputs from environment variables and artifact files, runs, and writes
 // its outputs. Every job declares its interface once, in MANIFEST, and reads
-// and writes only through that declaration. Jobs hand results to later jobs only through files in OUT_DIR,
-// which the workflow uploads.
+// and writes only through that declaration. Jobs hand results to later jobs
+// only through files in OUT_DIR, which the workflow uploads.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -201,7 +201,7 @@ export const MANIFEST = {
     permissions: { contents: "read", "pull-requests": "write", issues: "write", actions: "write" },
   },
   "address:prepare": {
-    env: { PR_NUMBER: req("positive-integer"), REVIEW_RUN: req("run-id"), OUT_DIR: req() },
+    env: { REVIEW_RUN: req("run-id"), PR_NUMBER: req("positive-integer"), OUT_DIR: req() },
     runner: { GITHUB_OUTPUT: outputFile },
     outputs: ["go", "head_sha"],
     // It downloads the review artifact from another run with `gh run download`.
@@ -277,15 +277,18 @@ const CREDENTIAL_ENVIRONMENT: Readonly<Record<Credential, string | undefined>> =
 const effectiveEnv = (def: JobDef): Readonly<Record<string, EnvDecl>> => ({ ...SHARED_ENV, ...def.env });
 
 /** Returns the names of the jobs that the manifest declares. */
-export const jobNames = (manifest: Manifest = MANIFEST): string[] => Object.keys(manifest);
+export const jobNames = (): string[] => Object.keys(MANIFEST);
 
 /** Returns the names of the factory jobs that a workflow's text runs through `run.ts`. Needs no YAML parser. */
 export function jobsRunBy(source: string): string[] {
   return [...new Set([...source.matchAll(/run\.ts ([\w:-]+)/g)].map((match) => match[1] as string))];
 }
 
+/** Returns the name of the factory job that a step's `run` text starts, if any. */
+const factoryJobIn = (text: string): string | undefined => /run\.ts ([\w:-]+)/.exec(text)?.[1];
+
 /** Returns the credential that a job holds. */
-export const credentialOf = (job: string, manifest: Manifest = MANIFEST): Credential | undefined => manifest[job]?.credential;
+export const credentialOf = (job: string): Credential | undefined => (MANIFEST as Manifest)[job]?.credential;
 
 const listOf = (values: readonly string[]): string =>
   values.length < 2 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} or ${values[values.length - 1]}`;
@@ -504,6 +507,10 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 };
 
+/** Runs one job. The single cast widens the table's per-job `Io` types to the shared one, which the manifest already guarantees. */
+const runJob = (name: JobName, io: Io<JobDef>, context: Context): Promise<void> =>
+  (JOBS[name] as unknown as (io: Io<JobDef>, context: Context) => Promise<void>)(io, context);
+
 /** Runs the job that `argv` names, or throws an error that lists the valid jobs. Checks the name before it reads the environment. */
 export async function main(argv: readonly string[]): Promise<void> {
   const name = argv[0] ?? "";
@@ -520,8 +527,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     dispatchRef: config.defaultBranch,
     ...(process.env["APP_TOKEN"] === undefined ? {} : { pushToken: process.env["APP_TOKEN"] }),
   });
-  const run = JOBS[name as JobName] as unknown as (io: Io<JobDef>, context: Context) => Promise<void>;
-  await run(createIo(def, process.env), { host, config });
+  await runJob(name as JobName, createIo(def, process.env), { host, config });
 }
 
 // ---------------------------------------------------------------------------
@@ -554,13 +560,15 @@ export function checkWorkflow(file: string, source: string, manifest: Manifest =
   const document = asRecord(parseYaml(source));
   const jobs = asRecord(document["jobs"]);
   const violations: Violation[] = [];
-  const report = (job: string | undefined, factory: string | undefined, message: string): void => {
-    violations.push({ file, job, message: factory === undefined ? message : `factory job ${factory}: ${message}` });
-  };
   const stepsOf = (job: string): Json[] => (Array.isArray(asRecord(jobs[job])["steps"]) ? (asRecord(jobs[job])["steps"] as unknown[]).map(asRecord) : []);
   const factoryOf = (step: Json): string | undefined => {
-    const run = typeof step["run"] === "string" ? step["run"] : "";
-    return /run\.ts ([\w:-]+)/.exec(run)?.[1];
+    return factoryJobIn(typeof step["run"] === "string" ? step["run"] : "");
+  };
+  // A violation that no single factory job caused names the first one in the workflow job, or in the workflow.
+  const firstFactory = (scope: string[]): string | undefined => scope.flatMap((job) => stepsOf(job).map(factoryOf)).find((name) => name !== undefined);
+  const report = (job: string | undefined, factory: string | undefined, message: string): void => {
+    const named = factory ?? firstFactory(job === undefined ? Object.keys(jobs) : [job]);
+    violations.push({ file, job, message: named === undefined ? message : `factory job ${named}: ${message}` });
   };
 
   // OUT_DIR has one value across the workflow.

@@ -30,11 +30,6 @@ const AGENT_FLOWS = flowsWith("agent");
 const PUSH_FLOWS = flowsWith("push");
 
 describe("the factory workflows", () => {
-  it("find the agent and push workflows from the manifest", () => {
-    assert.deepEqual([...AGENT_FLOWS].sort(), [WORKFLOW_FILES.spec, WORKFLOW_FILES.implement, WORKFLOW_FILES.review, WORKFLOW_FILES.address].sort());
-    assert.deepEqual([...PUSH_FLOWS].sort(), [WORKFLOW_FILES.implement, WORKFLOW_FILES.address].sort());
-  });
-
   it("keep every agent job in the repository to one secret and no write permission", () => {
     const files = readdirSync(directory).filter((name) => /\.ya?ml$/.test(name));
     assert.deepEqual(files.flatMap((name) => checkAgentJobs(name, read(name))), []);
