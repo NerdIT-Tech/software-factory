@@ -1,8 +1,8 @@
 // The base must stay free of anything specific to the repository it runs in,
 // so that it can later move into a package that other repositories share.
-// Only the repository config (repo/) may name the repository, its components,
-// or its domain. This test derives those names at run time, so it doesn't
-// spell them itself.
+// Only the repository config, which lives outside the base in .factory/, may
+// name the repository, its components, or its domain. This test derives those
+// names at run time, so it doesn't spell them itself.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,12 +15,8 @@ import { WORKFLOW_FILES } from "../shared/workflows.ts";
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(base, "..");
 
-/** Directories under the base that hold repository-specific code or nothing of ours. */
-const EXCLUDED = new Set(["repo", "node_modules"]);
-
 function walk(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
-    if (EXCLUDED.has(entry) && directory === base) return [];
     if (entry === "node_modules") return [];
     const path = join(directory, entry);
     return statSync(path).isDirectory() ? walk(path) : [path];
@@ -67,6 +63,19 @@ function forbidden(): { term: string; pattern: RegExp }[] {
   ];
 }
 
+/**
+ * The one place the base may name the owner: the package name, in the manifest
+ * and its lockfile entry. The package name `@<owner>/software-factory` is the
+ * public identity that adopters install, so it can't avoid the owner. This
+ * removes only that `"name"` field before the scan, so every other mention in
+ * those two files still fails the check.
+ */
+const PACKAGE_FILES = new Set([join(base, "package.json"), join(base, "package-lock.json")]);
+function withoutPackageName(path: string, text: string): string {
+  if (!PACKAGE_FILES.has(path)) return text;
+  return text.replace(/"name": "@[^/"]+\/software-factory"/g, '"name": ""');
+}
+
 describe("the factory base", () => {
   it("finds component ids to check against", () => {
     assert.ok(componentIds().length > 0, "expected at least one directory under src/");
@@ -76,11 +85,11 @@ describe("the factory base", () => {
     assert.equal(repositoryNames().length, 2);
   });
 
-  it("names no repository, component, or domain outside repo/, nor in its workflows", () => {
+  it("names no repository, component, or domain outside .factory/, nor in its workflows", () => {
     const terms = forbidden();
     const workflows = Object.values(WORKFLOW_FILES).map((name) => join(root, ".github", "workflows", name));
     const hits = [...walk(base), ...workflows].flatMap((path) => {
-      const text = readFileSync(path, "utf8");
+      const text = withoutPackageName(path, readFileSync(path, "utf8"));
       return terms.filter(({ pattern }) => pattern.test(text)).map(({ term }) => `${relative(root, path)}: ${term}`);
     });
     assert.deepEqual(hits, []);
