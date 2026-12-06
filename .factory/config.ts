@@ -17,6 +17,9 @@ const publishedSurface: DoorRule = ({ paths }) => {
 };
 
 /** The areas of the base, by top-level directory. The first match wins. */
+const DOCS = "docs";
+const DEPS = "deps";
+
 const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^spec\//, "spec"],
   [/^implement\//, "implement"],
@@ -29,12 +32,12 @@ const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^(?:contract|testing|cli|run)\.ts$|^bin\//, "cli"],
   [/^\.(?:github|devcontainer)\//, "ci"],
   [/^release-please|^\.release-please/, "release"],
-  [/^docs\/|^[^/]+\.md$/, "docs"],
+  [/^docs\/|^[^/]+\.md$/, DOCS],
 ];
 
 function areaOf(path: string): string {
   // `deps` is the fallback for every path that `AREAS` doesn't map: `test/`, the lockfile, and so on.
-  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
+  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? DEPS;
 }
 
 /**
@@ -44,13 +47,13 @@ function areaOf(path: string): string {
  */
 function prScope(paths: readonly string[]): ScopeResult {
   const areas = new Set(paths.map(areaOf));
-  for (const minor of ["docs", "deps"]) {
+  for (const minor of [DOCS, DEPS]) {
     if (areas.size > 1) areas.delete(minor);
   }
   if (areas.size > 1) {
     return { error: `the change spans several areas: ${[...areas].sort().join(", ")}` };
   }
-  return { scope: [...areas][0] ?? "docs" };
+  return { scope: [...areas][0] ?? DOCS };
 }
 
 export const config: RepoConfig = {

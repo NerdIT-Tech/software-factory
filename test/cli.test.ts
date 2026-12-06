@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { jobNames } from "../cli.ts";
+import { jobNames } from "../shared/manifest.ts";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = base;

@@ -10,7 +10,7 @@
 //      lifecycle.ts to decide edits, so a label can't change in two places.
 
 import { parse } from "yaml";
-import { CREDENTIAL_ENVIRONMENT, CREDENTIAL_VARIABLES, effectiveEnv, jobsRunBy, type Access, type JobDef, type Manifest } from "../cli.ts";
+import { CREDENTIAL_ENVIRONMENT, CREDENTIAL_VARIABLES, effectiveEnv, jobsRunBy, type Access, type JobDef, type Manifest } from "./manifest.ts";
 import { LABELS } from "./labels.ts";
 import { AGENT_CREDENTIAL } from "./role.ts";
 
@@ -110,7 +110,6 @@ export function labelLiteralsIn(text: string): string[] {
 const asRecord = (value: unknown): Json => (isRecord(value) ? value : {});
 const stringMap = (value: unknown): Record<string, string> =>
   Object.fromEntries(Object.entries(asRecord(value)).map(([key, item]) => [key, String(item)]));
-
 
 const globToRegExp = (glob: string): RegExp => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
 

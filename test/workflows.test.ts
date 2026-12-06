@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { credentialOf, jobNames, jobsRunBy, MANIFEST } from "../cli.ts";
+import { credentialOf, jobNames, jobsRunBy, MANIFEST } from "../shared/manifest.ts";
 import { agentJobsIn, checkAgentJobs, checkWorkflow as checkAgainstManifest, checkSecretEnvironments, labelLiteralsIn } from "../shared/workflow-rules.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 
