@@ -17,6 +17,14 @@ describe("prScope", () => {
     assert.deepEqual(config.prScope(["spec/index.ts", "docs/adrs/0001-layers.md"]), { scope: "spec" });
   });
 
+  it("lets deps give way to another area", () => {
+    assert.deepEqual(config.prScope(["shared/workflow-rules.ts", "test/workflows.test.ts"]), { scope: "shared" });
+  });
+
+  it("keeps deps when it is the only area", () => {
+    assert.deepEqual(config.prScope(["test/workflows.test.ts"]), { scope: "deps" });
+  });
+
   it("refuses a change that spans several areas", () => {
     assert.ok("error" in config.prScope(["spec/index.ts", "shared/gh.ts"]));
   });

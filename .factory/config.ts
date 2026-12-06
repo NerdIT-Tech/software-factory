@@ -36,10 +36,16 @@ function areaOf(path: string): string {
   return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
 }
 
-/** One Conventional Commit scope for a change. `docs` gives way to any other area. */
+/**
+ * One Conventional Commit scope for a change. `docs` and `deps` (which holds
+ * `test/`, the lockfile, and other unmapped paths) give way to any other area,
+ * so a change and its tests share one scope.
+ */
 function prScope(paths: readonly string[]): ScopeResult {
   const areas = new Set(paths.map(areaOf));
-  if (areas.size > 1) areas.delete("docs");
+  for (const minor of ["docs", "deps"]) {
+    if (areas.size > 1) areas.delete(minor);
+  }
   if (areas.size > 1) {
     return { error: `the change spans several areas: ${[...areas].sort().join(", ")}` };
   }
