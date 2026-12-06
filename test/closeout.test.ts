@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { closeout } from "../closeout/jobs.ts";
+import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { FakeHost } from "./fake-host.ts";
 
 function agentPr(host: FakeHost): { issue: number; pr: number; branch: string } {
   const issue = host.addIssue({ title: "x", body: "x", labels: [LABELS.prOpen, LABELS.candidate] });
-  const branch = `agent/issue-${issue}`;
+  const branch = branchFor(issue);
   const pr = host.addPr({ title: "x", body: `Closes #${issue}.`, branch });
   return { issue, pr, branch };
 }
@@ -33,7 +34,7 @@ describe("the closeout flow", () => {
   it("leaves a person's pull request alone", async () => {
     const host = new FakeHost();
     const { issue } = agentPr(host);
-    await closeout(host, { prNumber: 99, branch: "agent/issue-1e2", merged: true });
+    await closeout(host, { prNumber: 99, branch: `feature/issue-${issue}`, merged: true });
     assert.equal(stageOf(host.issue(issue).labels), "PrOpen");
   });
 

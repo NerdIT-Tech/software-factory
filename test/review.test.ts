@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
@@ -24,11 +25,11 @@ function verdict(door: Door, options: { standards?: number; reason?: string } = 
   });
 }
 
-/** An agent pull request on branch agent/issue-<n> that changes `files`. */
+/** An agent pull request on the branch that `branchFor` returns for the issue that changes `files`. */
 function agentPr(host: FakeHost, files: Record<string, string>): number {
   const issue = host.addIssue({ title: "Make it fast", body: "## Acceptance criteria\n- [ ] fast", labels: [LABELS.prOpen] });
-  host.commit(`agent/issue-${issue}`, "feat: build it", files);
-  return host.addPr({ title: "feat(widget): make it fast", body: `Closes #${issue}.`, branch: `agent/issue-${issue}`, author: "factory-app" });
+  host.commit(branchFor(issue), "feat: build it", files);
+  return host.addPr({ title: "feat(widget): make it fast", body: `Closes #${issue}.`, branch: branchFor(issue), author: "factory-app" });
 }
 
 function passingChecks(host: FakeHost, pr: number): void {

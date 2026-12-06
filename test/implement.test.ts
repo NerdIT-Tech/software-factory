@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { STOP_SIGNALS } from "../implement/outcome.ts";
+import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
 import { stageOf } from "../shared/lifecycle.ts";
@@ -25,8 +26,11 @@ const COMPLETE = "<promise>COMPLETE</promise>";
 /** A scripted implementer that commits `files` to the issue's branch and prints `stdout`. */
 function builds(files: Files, stdout = COMPLETE) {
   return (_request: unknown, host: FakeHost) => {
-    const branch = [...host.issueStore.values()].find((issue) => issue.labels.includes(LABELS.inProgress));
-    host.commit(`agent/issue-${branch?.number}`, "feat: build it", files);
+    const issue = [...host.issueStore.values()].find((candidate) => candidate.labels.includes(LABELS.inProgress));
+    if (issue === undefined) {
+      throw new Error("no issue is in progress");
+    }
+    host.commit(branchFor(issue.number), "feat: build it", files);
     return stdout;
   };
 }
@@ -44,7 +48,7 @@ describe("the implement flow", () => {
     const number = queued(host);
     host.script("implementer", builds({ "pkg/widget/main.txt": "v2", "tests/widget/main.test": "ok" }));
     await runImplement(host, config, start);
-    const pr = host.prForBranch(`agent/issue-${number}`);
+    const pr = host.prForBranch(branchFor(number));
     assert.equal(pr?.title, "feat(widget): make the widget fast");
     assert.match(pr?.body ?? "", new RegExp(`Closes #${number}\\.`));
     assert.equal(pr?.base, "main");
@@ -56,7 +60,7 @@ describe("the implement flow", () => {
     const number = queued(host, "Fix the widget", ["bug"]);
     host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
     await runImplement(host, config, start);
-    assert.equal(host.prForBranch(`agent/issue-${number}`)?.title, "fix(widget): fix the widget");
+    assert.equal(host.prForBranch(branchFor(number))?.title, "fix(widget): fix the widget");
   });
 
   it("runs the implementer at high effort and denies never-edit paths", async () => {
@@ -88,7 +92,7 @@ describe("the implement flow", () => {
     const number = queued(host);
     host.script("implementer", builds({ "config/settings.txt": "x" }));
     await runImplement(host, config, start);
-    const pr = host.prForBranch(`agent/issue-${number}`);
+    const pr = host.prForBranch(branchFor(number));
     assert.equal(pr?.title, "feat(tooling): make the widget fast");
     assert.match(pr?.body ?? "", /human review/);
   });
@@ -172,7 +176,7 @@ describe("the implement flow", () => {
   it("refuses to overwrite someone else's commits on the agent branch", async () => {
     const host = new FakeHost();
     const number = queued(host);
-    host.commit(`agent/issue-${number}`, "wip", { "pkg/widget/main.txt": "mine" }, "someone@example.invalid");
+    host.commit(branchFor(number), "wip", { "pkg/widget/main.txt": "mine" }, "someone@example.invalid");
     await runImplement(host, config, start);
     assert.deepEqual(host.agentCalls, []);
     assert.match(host.issue(number).comments.at(-1) ?? "", /foreign-commits/);

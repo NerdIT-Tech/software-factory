@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { branchFor } from "../shared/branch.ts";
 import type { AgentRequest } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
 import { FakeHost } from "./fake-host.ts";
@@ -28,8 +29,8 @@ function fixes(files: Record<string, string> = { "docs/guide.md": "fixed" }, tra
 /** A docs-only agent pull request with passing checks. */
 function docsPr(host: FakeHost): number {
   const issue = host.addIssue({ title: "Document it", body: "## Acceptance criteria\n- [ ] documented", labels: [LABELS.prOpen] });
-  host.commit(`agent/issue-${issue}`, "docs: document it", { "docs/guide.md": "draft" });
-  const pr = host.addPr({ title: "docs(tooling): document it", body: `Closes #${issue}.`, branch: `agent/issue-${issue}`, author: "factory-app" });
+  host.commit(branchFor(issue), "docs: document it", { "docs/guide.md": "draft" });
+  const pr = host.addPr({ title: "docs(tooling): document it", body: `Closes #${issue}.`, branch: branchFor(issue), author: "factory-app" });
   host.pr(pr).checks = [{ name: "lint", workflow: "ci", bucket: "pass", link: "https://example.invalid/c/1" }];
   return pr;
 }
@@ -75,8 +76,8 @@ describe("the address flow", () => {
     const host = new FakeHost();
     host.baseTree = { "pkg/widget/name.txt": "widget" };
     const issue = host.addIssue({ title: "Rename", body: "x", labels: [LABELS.prOpen] });
-    host.commit(`agent/issue-${issue}`, "feat: rename", { "pkg/widget/name.txt": "gizmo" });
-    const pr = host.addPr({ title: "feat(widget): rename", body: `Closes #${issue}.`, branch: `agent/issue-${issue}`, author: "factory-app" });
+    host.commit(branchFor(issue), "feat: rename", { "pkg/widget/name.txt": "gizmo" });
+    const pr = host.addPr({ title: "feat(widget): rename", body: `Closes #${issue}.`, branch: branchFor(issue), author: "factory-app" });
     host.pr(pr).checks = [{ name: "unit", workflow: "ci", bucket: "pass", link: "https://example.invalid/c/1" }];
     host.script("reviewer", findings);
     assert.equal(await reviewThenAddress(host, pr), false);

@@ -8,6 +8,7 @@
 //
 // A failed run retries once (the next job dispatches it), then blocks the issue.
 
+import { branchFor } from "../shared/branch.ts";
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
@@ -16,7 +17,6 @@ import { LABELS } from "../shared/labels.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
-import { branchFor } from "./branch.ts";
 import { guardChanges } from "./guard.ts";
 import { ALL_SIGNALS, describeOutcome, eventFor, judge } from "./outcome.ts";
 import { commitTypeFor, prBody, prTitle } from "./pr-body.ts";

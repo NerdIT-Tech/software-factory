@@ -1,7 +1,7 @@
 // Facts about a pull request that the review flow needs, and the text that
 // describes it to the reviewer.
 
-import { BRANCH_PREFIX } from "../implement/branch.ts";
+import { issueOfBranch } from "../shared/branch.ts";
 
 /** Returns the number of the issue that `body` says this pull request closes, fixes, or is part of. */
 export function specIssueNumber(body: string): number | undefined {
@@ -11,7 +11,7 @@ export function specIssueNumber(body: string): number | undefined {
 
 /** Reports whether the factory's implementer opened a pull request from `branch`. */
 export function isAgentBranch(branch: string): boolean {
-  return branch.startsWith(BRANCH_PREFIX);
+  return issueOfBranch(branch) !== undefined;
 }
 
 export interface ReviewCandidate {

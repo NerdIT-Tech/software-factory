@@ -2,23 +2,10 @@
 // when an agent pull request closes. A merged pull request finishes its issue;
 // a pull request closed without merging blocks its issue for a person.
 
-import { BRANCH_PREFIX } from "../implement/branch.ts";
+import { issueOfBranch } from "../shared/branch.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent } from "../shared/issue.ts";
 import { stageOf } from "../shared/lifecycle.ts";
-
-/** Returns the issue number that an agent branch works on, or undefined for any other branch. */
-export function issueOfBranch(branch: string): number | undefined {
-  if (!branch.startsWith(BRANCH_PREFIX)) {
-    return undefined;
-  }
-  const suffix = branch.slice(BRANCH_PREFIX.length);
-  // Accept decimal digits only. Number("1e2") is 100, and a branch name must not reach another issue.
-  if (!/^[1-9]\d{0,8}$/.test(suffix)) {
-    return undefined;
-  }
-  return Number(suffix);
-}
 
 /** Moves the pull request's issue off the pr-open stage. Returns what it did, for the log. */
 export async function closeout(host: FactoryHost, input: { readonly prNumber: number; readonly branch: string; readonly merged: boolean }): Promise<string> {
