@@ -5,7 +5,7 @@
 // files it writes (null deletes a file). A pull request's head sha names its
 // branch and commit count, so a revision of that sha reads the branch's tree.
 
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
 import type { AgentRequest, CheckResult, FactoryHost, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
@@ -280,7 +280,7 @@ export class FakeHost implements FactoryHost {
       const reply = await this.run(request);
       return { commits: this.commitCount() - before, stdout: String(reply) };
     },
-    runForObject: async <T>(request: AgentRequest, _tag: string, schema: ZodType<T, ZodTypeDef, unknown>) => {
+    runForObject: async <T>(request: AgentRequest, _tag: string, schema: ZodType<T>) => {
       const reply = await this.run(request);
       return { output: schema.parse(reply) };
     },

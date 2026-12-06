@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Output, claudeCode, run } from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import type { RevisionReader } from "./config.ts";
 import { ensureLabels } from "./ensure-labels.ts";
 import type { ExecOptions } from "./exec.ts";
@@ -251,7 +251,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
         const result = await run(common(request));
         return { commits: result.commits.length, stdout: result.stdout };
       },
-      runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T, ZodTypeDef, unknown>) => {
+      runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
         const result = await run({ ...common(request), output: Output.object({ tag, schema, maxRetries: 1 }) });
         return { output: result.output as T };
       },

@@ -3,7 +3,7 @@
 // Sandcastle runner, and git. Tests use a fake host that keeps issues, pull
 // requests, and branches in memory.
 
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import type { RevisionReader } from "./config.ts";
 import type { Issue } from "./issue.ts";
 import type { Edit } from "./lifecycle.ts";
@@ -127,7 +127,7 @@ export interface FactoryHost {
     /** Runs the agent and returns the number of commits it made and its output. */
     runForCommits(request: AgentRequest): Promise<{ readonly commits: number; readonly stdout: string }>;
     /** Runs the agent and returns the JSON inside `<tag>...</tag>`, validated against `schema`. */
-    runForObject<T>(request: AgentRequest, tag: string, schema: ZodType<T, ZodTypeDef, unknown>): Promise<{ readonly output: T }>;
+    runForObject<T>(request: AgentRequest, tag: string, schema: ZodType<T>): Promise<{ readonly output: T }>;
   };
   /** Starts a workflow on the default branch. */
   dispatch(workflow: string, inputs: Readonly<Record<string, string>>): Promise<void>;
