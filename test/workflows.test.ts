@@ -6,13 +6,14 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkWorkflow, credentialOf, jobNames, jobsRunBy } from "../cli.ts";
-import { agentJobsIn, checkAgentJobs, checkSecretEnvironments, labelLiteralsIn } from "../shared/workflow-rules.ts";
+import { credentialOf, jobNames, jobsRunBy, MANIFEST } from "../cli.ts";
+import { agentJobsIn, checkAgentJobs, checkWorkflow as checkAgainstManifest, checkSecretEnvironments, labelLiteralsIn } from "../shared/workflow-rules.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = base;
 const directory = join(root, ".github", "workflows");
+const checkWorkflow = (file: string, source: string) => checkAgainstManifest(file, source, MANIFEST);
 const read = (name: string): string => readFileSync(join(directory, name), "utf8");
 
 function walk(path: string): string[] {

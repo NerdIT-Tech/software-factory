@@ -33,6 +33,7 @@ const AREAS: readonly (readonly [RegExp, string])[] = [
 ];
 
 function areaOf(path: string): string {
+  // `deps` is the fallback for every path that `AREAS` doesn't map: `test/`, the lockfile, and so on.
   return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
 }
 
