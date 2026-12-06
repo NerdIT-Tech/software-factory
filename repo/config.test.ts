@@ -5,12 +5,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { LABELS } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
+import { templatePath } from "../spec/spec-template.ts";
 import { FakeHost, type Files } from "../test/fake-host.ts";
 import { runAddress, runImplement, runReview, runSpec } from "../test/harness.ts";
 import { config } from "./config.ts";
@@ -438,9 +439,14 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 
 /** Runs the spec flow on a Candidate with one scripted specifier reply of one or more specs. Returns the host and the issue number. */
 async function specifyAll(...specs: string[]) {
+  return specifyLabeled([], ...specs);
+}
+
+/** Runs the spec flow on an issue that also carries `labels`. */
+async function specifyLabeled(labels: readonly string[], ...specs: string[]) {
   const host = new FakeHost();
   host.baseTree = baseTree();
-  const number = host.addIssue({ title: "Do it", body: "a note", labels: [LABELS.spec] });
+  const number = host.addIssue({ title: "Do it", body: "a note", labels: [LABELS.spec, ...labels] });
   host.script("specifier", () => `<specs>\n${specs.map((spec) => `<spec>\n${spec}\n</spec>`).join("\n")}\n</specs>`);
   await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
   return { host, number };
@@ -456,6 +462,20 @@ describe("the repository config's spec rules, through the spec flow", () => {
   it("accepts a spec for an existing Feature that lists its tests and ends with the fixed criteria", async () => {
     const issue = await specify(specFor("widget-cache", ["src/widget-cache/install.sh", "test/widget-cache/test.sh"]));
     assert.equal(stageOf(issue.labels), "Specced");
+  });
+
+  it("gives a bug the bug Spec template: no user stories, implementation decisions, or out of scope", async () => {
+    const full = specFor("widget-cache", ["src/widget-cache/install.sh", "test/widget-cache/test.sh"]);
+    const bug = full.replace(/## (User stories|Implementation decisions|Out of scope)\n[^\n]*\n/g, "");
+    const { host, number } = await specifyLabeled(["bug"], bug);
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.doesNotMatch(host.agentCalls[0]?.prompt ?? "", /### User stories/);
+  });
+
+  it("names only spec templates that exist", () => {
+    for (const [, name] of config.spec.templates) {
+      assert.ok(existsSync(templatePath(name)), `no template ${name}`);
+    }
   });
 
   it("writes one Spec per scope: the first into the issue, each other into a new Specced issue that links back", async () => {

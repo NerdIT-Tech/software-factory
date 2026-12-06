@@ -17,6 +17,7 @@ import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { composeBody, filesOf, originalNoteOf, specProblems } from "./spec-output.ts";
+import { loadTemplate, templateNameFor } from "./spec-template.ts";
 
 export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue };
 
@@ -54,7 +55,9 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
 /** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
 export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly cwd?: string }): Promise<SpecResult> {
   const { issue } = input;
-  const prompt = loadPrompt("specifier", { ...repoValues(config), ISSUE_NUMBER: String(issue.number), ISSUE_CONTEXT: formatIssue(issue) });
+  const values = repoValues(config);
+  const template = loadTemplate(templateNameFor(issue.labels, config), values);
+  const prompt = loadPrompt("specifier", { ...values, ISSUE_NUMBER: String(issue.number), ISSUE_CONTEXT: formatIssue(issue), TEMPLATE: template.text });
   try {
     const run = await host.agent.runForText(
       agentRequest(config, { role: "specifier", access: "read-only", prompt, name: `spec-${issue.number}`, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) }),
@@ -68,7 +71,7 @@ export async function specAgent(host: FactoryHost, config: RepoConfig, input: { 
     const specs: ScopedSpec[] = [];
     for (const [index, text] of texts.entries()) {
       const label = texts.length === 1 ? "" : `spec ${index + 1}: `;
-      problems.push(...(await specProblems(text, config, host.git.revision("HEAD"))).map((problem) => `${label}${problem}`));
+      problems.push(...(await specProblems(text, template.required, config, host.git.revision("HEAD"))).map((problem) => `${label}${problem}`));
       const scoped = config.prScope(filesOf(text));
       if ("scope" in scoped) {
         if (specs.some((spec) => spec.scope === scoped.scope)) {

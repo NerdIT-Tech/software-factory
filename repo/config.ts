@@ -302,6 +302,7 @@ export const config: RepoConfig = {
   priorityLabels: [],
   reviewChecks: { workflows: ["Test Dev Container Features in Containers"], timeoutSeconds: 3600 },
   spec: {
+    templates: [["bug", "bug"]],
     finalCriteria,
     extraSections: async (input) => ((await isNewFeature(input)) ? NEW_FEATURE_SECTIONS : []),
     extraProblems,

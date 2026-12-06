@@ -4,17 +4,6 @@
 
 import type { RepoConfig, RevisionReader } from "../shared/config.ts";
 
-export const REQUIRED_HEADINGS = [
-  "Problem statement",
-  "Solution",
-  "User stories",
-  "Implementation decisions",
-  "Testing decisions",
-  "Files",
-  "Acceptance criteria",
-  "Out of scope",
-] as const;
-
 function headingsIn(spec: string): string[] {
   return [...spec.matchAll(/^##\s+(.+?)\s*$/gm)].map((match) => (match[1] ?? "").toLowerCase());
 }
@@ -54,12 +43,13 @@ function criteriaOf(spec: string): string[] {
 
 /**
  * Returns each rule that `spec` breaks. An empty list means the spec is usable.
- * `base` reads the default branch, for repository rules that depend on what exists.
+ * `required` lists the spec template's required headings. `base` reads the
+ * default branch, for repository rules that depend on what exists.
  */
-export async function specProblems(spec: string, config: RepoConfig, base: RevisionReader): Promise<string[]> {
+export async function specProblems(spec: string, required: readonly string[], config: RepoConfig, base: RevisionReader): Promise<string[]> {
   const problems: string[] = [];
   const present = headingsIn(spec);
-  for (const heading of REQUIRED_HEADINGS) {
+  for (const heading of required) {
     if (!present.includes(heading.toLowerCase())) {
       problems.push(`missing the "## ${heading}" section`);
     }
@@ -101,22 +91,32 @@ export async function specProblems(spec: string, config: RepoConfig, base: Revis
   return problems;
 }
 
+const NOTE_SUMMARY = "<summary>The note this spec replaced</summary>";
+
 /**
  * Returns the issue body: an optional hidden line that records the commit the
- * spec was written against, the spec, then the original note under its own heading.
+ * spec was written against, the spec, then the original note under its own
+ * heading, collapsed so that it stays out of the way while a person reviews.
  */
 export function composeBody(spec: string, originalNote: string, base?: string): string {
   const note = originalNote.trim();
   const body = spec.trim();
   const marker = base === undefined ? "" : `<!-- spec-base: ${base} -->\n`;
-  return `${marker}${note === "" ? body : `${body}\n\n## Original note\n\n${note}`}`;
+  const collapsed = `<details>\n${NOTE_SUMMARY}\n\n${note}\n\n</details>`;
+  return `${marker}${note === "" ? body : `${body}\n\n## Original note\n\n${collapsed}`}`;
 }
 
 const MARKERS = /^(?:<!-- spec-(?:base|checked): [0-9a-f]{7,40} -->[ \t]*\n?)+/;
+/** Only the wrapper that composeBody writes, so a note that is itself a details block survives. */
+const COLLAPSED = new RegExp(`^<details>\\n${escapeRegExp(NOTE_SUMMARY)}([\\s\\S]*)</details>$`);
 
 /** Returns the original note from a body that composeBody wrote, or the whole body when it has none. */
 export function originalNoteOf(body: string): string {
   const text = body.trimStart().replace(MARKERS, "");
   const marker = /^##\s+Original note\s*$/im.exec(text);
-  return marker === null ? text.trim() : text.slice(marker.index + marker[0].length).trim();
+  if (marker === null) {
+    return text.trim();
+  }
+  const note = text.slice(marker.index + marker[0].length).trim();
+  return (COLLAPSED.exec(note)?.[1] ?? note).trim();
 }

@@ -45,68 +45,24 @@ output is the `<spec>` tag at the end of this prompt.
 
 Write the spec in the Google developer documentation style.
 
+## How much to write
+
+Leave implementation to the implementer. Focus on scoping, and make sure the
+spec is well defined: an implementer knows what to change, what not to change,
+and how a reviewer will check it.
+
+- State each fact once. Don't repeat it in another section.
+- Don't restate the issue. The factory keeps it below the spec.
+- Cite a recorded decision only when it decides something about this change.
+  The implementer reads the repository's standing rules without your help.
+
 ## Spec template
 
 Write these sections in this order. Use these exact headings, because scripts
-read `## Files` and `## Acceptance criteria`.
+read them. You can leave out a section marked "(optional)" when it has nothing
+to add. When you include it, write its heading without "(optional)".
 
-### Problem statement
-
-The problem, from the point of view of the person who has it: a user or a
-maintainer.
-
-### Solution
-
-The solution, from the same point of view.
-
-### User stories
-
-A numbered list that covers every behavior of the change. Each story has this
-form: "As an <actor>, I want <feature>, so that <benefit>."
-
-### Implementation decisions
-
-A list of the decisions you made: the modules to build or change, their
-interfaces, contracts, and architectural choices. Don't include code snippets
-here, because they go stale fast. State which recorded decision each one
-follows.
-
-### Testing decisions
-
-- What makes a good test here: it checks external behavior through a public
-  interface, and it doesn't check implementation details.
-- The seams under test.
-- Prior art: the existing tests that the new tests should resemble.
-
-### Files
-
-A bullet list of the repository paths that the change will probably touch. Use
-one path per bullet. List a path only when you expect to change it or depend
-on it.
-
-### Acceptance criteria
-
-A checklist of observable results. Rules:
-
-- Write each item so that a reviewer can verify it without asking you.
-- For a bug, the first item is a failing test that reproduces the bug.
-- End with these items, exactly and in this order, with `<scope>` replaced by
-  the spec's one scope:
-
-{{FINAL_CRITERIA}}
-
-### Out of scope
-
-What the change must not do. Include any breaking change: agents never ship
-one, so a spec that needs one must say that the work stops there. In this
-repository, a breaking change is:
-
-{{BREAKING}}
-
-### Further notes
-
-Anything else the implementer needs. Mention each recorded decision you found
-that applies.
+{{TEMPLATE}}
 
 ## Repository rules for specs
 

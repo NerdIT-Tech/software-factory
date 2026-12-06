@@ -51,6 +51,7 @@ export const fixtureConfig: RepoConfig = {
   priorityLabels: ["urgent"],
   reviewChecks: { workflows: ["ci"], timeoutSeconds: 60 },
   spec: {
+    templates: [["bug", "bug"]],
     finalCriteria: (scope) => ["`make check` passes.", `The \`ci\` workflow passes for \`${scope}\`.`],
     extraSections: async (input) => ((await newComponents(input)).length > 0 ? ["Test kind"] : []),
     extraProblems: (input) =>

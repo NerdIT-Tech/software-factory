@@ -82,6 +82,12 @@ export interface RepoConfig {
     readonly timeoutSeconds: number;
   };
   readonly spec: {
+    /**
+     * Maps an issue label to a spec template, a file under
+     * `prompts/spec-templates/`. The first label that matches wins, and an
+     * issue that no rule matches gets the full template.
+     */
+    readonly templates: readonly (readonly [label: string, template: string])[];
     /** The fixed acceptance criteria that end every spec for `scope`, in order. */
     finalCriteria(scope: string): readonly string[];
     /** The extra `##` sections that this spec must have (for example, for a new component). */

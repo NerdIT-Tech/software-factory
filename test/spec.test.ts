@@ -36,10 +36,29 @@ Make it fast.
 
 const reply = (spec: string) => () => `<specs>\n<spec>\n${spec}\n</spec>\n</specs>`;
 
-function setup(): { host: FakeHost; number: number } {
+const BUG = `## Problem statement
+The widget crashes on empty input.
+
+## Solution
+Return an empty result instead.
+
+## Testing decisions
+- Call the widget with empty input.
+
+## Files
+- pkg/widget/main.txt
+- tests/widget/main.test
+
+## Acceptance criteria
+- [ ] A test calls the widget with empty input and fails before the fix.
+- [ ] \`make check\` passes.
+- [ ] The \`ci\` workflow passes for \`widget\`.
+`;
+
+function setup(labels: string[] = []): { host: FakeHost; number: number } {
   const host = new FakeHost();
   host.baseTree = { "pkg/widget/main.txt": "v1" };
-  const number = host.addIssue({ title: "Make the widget fast", body: "it is slow", labels: [LABELS.spec] });
+  const number = host.addIssue({ title: "Make the widget fast", body: "it is slow", labels: [LABELS.spec, ...labels] });
   return { host, number };
 }
 
@@ -51,7 +70,60 @@ describe("the spec flow", () => {
     const issue = host.issue(number);
     assert.equal(stageOf(issue.labels), "Specced");
     assert.match(issue.body, /^## Problem statement/);
-    assert.match(issue.body, /## Original note\n\nit is slow$/);
+    assert.match(issue.body, /## Original note\n\n<details>\n<summary>[^<]+<\/summary>\n\nit is slow\n\n<\/details>$/);
+  });
+
+  it("keeps the original note, once, when a person asks for the spec again", async () => {
+    const { host, number } = setup();
+    host.script("specifier", reply(GOOD), reply(GOOD.replace("Make it fast.", "Make it faster.")));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    host.issue(number).labels = [LABELS.spec];
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    const body = host.issue(number).body;
+    assert.match(body, /Make it faster\./);
+    assert.doesNotMatch(body, /Make it fast\./);
+    assert.equal(body.match(/it is slow/g)?.length, 1);
+    assert.match(body, /<details>\n<summary>[^<]+<\/summary>\n\nit is slow\n\n<\/details>$/);
+  });
+
+  it("gives a bug the bug Spec template, with no user stories", async () => {
+    const { host, number } = setup(["bug"]);
+    host.script("specifier", reply(BUG));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    const prompt = host.agentCalls[0]?.prompt ?? "";
+    assert.doesNotMatch(prompt, /User stories/);
+    assert.match(prompt, /### Testing decisions/);
+  });
+
+  it("accepts a spec that includes an optional section or leaves it out", async () => {
+    for (const spec of [BUG, `${BUG}\n## Out of scope\n- Other widgets.\n`]) {
+      const { host, number } = setup(["bug"]);
+      host.script("specifier", reply(spec));
+      await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+      assert.equal(stageOf(host.issue(number).labels), "Specced");
+    }
+  });
+
+  it("keeps a note that is itself a details block as written", async () => {
+    const host = new FakeHost();
+    host.baseTree = { "pkg/widget/main.txt": "v1" };
+    const note = "<details>\n<summary>Logs</summary>\n\nboom\n</details>";
+    const number = host.addIssue({ title: "Crash", body: note, labels: [LABELS.spec] });
+    host.script("specifier", reply(GOOD), reply(GOOD));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    host.issue(number).labels = [LABELS.spec];
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(host.issue(number).body.split(note).length, 2);
+  });
+
+  it("gives an issue with no template rule the full Spec template", async () => {
+    const { host, number } = setup();
+    host.script("specifier", reply(BUG));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.match(host.agentCalls[0]?.prompt ?? "", /### User stories/);
+    assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /## User stories/);
   });
 
   it("ignores a label that doesn't start the flow", async () => {
