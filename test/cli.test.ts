@@ -1,4 +1,4 @@
-// The command-line surface: `tsx .sandcastle/run.ts <job>` and the
+// The command-line surface: `tsx run.ts <job>` and the
 // `software-factory <job>` command must run the same jobs, and the package
 // manifest must export only the entry points an adopter imports.
 
@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
-const root = join(base, "..");
+const root = base;
 const tsx = join(base, "node_modules", ".bin", "tsx");
 
 const RUN = "run.ts";

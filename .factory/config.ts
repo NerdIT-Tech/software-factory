@@ -1,0 +1,83 @@
+// This repository's config for its own factory base: the only code outside the
+// base that knows about this repository. The base loads it from
+// .factory/config.ts at run time. The RepoConfig type comes from the base's
+// contract entry point, contract.ts.
+//
+// The base is also the first adopter of itself: it changes the code that other
+// repositories install, so a change to its published surface is a one-way door.
+
+import type { DoorRule, RepoConfig, ScopeResult } from "../contract.ts";
+
+/** The base's published surface: the entry points, the command, and the package manifest. */
+const PUBLISHED_SURFACE: readonly RegExp[] = [/^contract\.ts$/, /^testing\.ts$/, /^bin\//, /^package\.json$/, /^prompts\//];
+
+const publishedSurface: DoorRule = ({ paths }) => {
+  const touched = paths.find((path) => PUBLISHED_SURFACE.some((pattern) => pattern.test(path)));
+  return touched === undefined ? undefined : { door: "one-way", reason: `it changes the published surface in ${touched}` };
+};
+
+/** The areas of the base, by top-level directory. The first match wins. */
+const AREAS: readonly (readonly [RegExp, string])[] = [
+  [/^spec\//, "spec"],
+  [/^implement\//, "implement"],
+  [/^pr-review\//, "review"],
+  [/^address-review\//, "address"],
+  [/^closeout\//, "closeout"],
+  [/^setup\//, "setup"],
+  [/^prompts\//, "prompts"],
+  [/^shared\//, "shared"],
+  [/^(?:contract|testing|cli|run)\.ts$|^bin\//, "cli"],
+  [/^\.github\//, "ci"],
+  [/^release-please|^\.release-please/, "release"],
+  [/^docs\/|^[^/]+\.md$/, "docs"],
+];
+
+function areaOf(path: string): string {
+  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
+}
+
+/** One Conventional Commit scope for a change. `docs` gives way to any other area. */
+function prScope(paths: readonly string[]): ScopeResult {
+  const areas = new Set(paths.map(areaOf));
+  if (areas.size > 1) areas.delete("docs");
+  if (areas.size > 1) {
+    return { error: `the change spans several areas: ${[...areas].sort().join(", ")}` };
+  }
+  return { scope: [...areas][0] ?? "docs" };
+}
+
+export const config: RepoConfig = {
+  defaultBranch: "main",
+  tiers: {
+    neverEdit: [".github/workflows/", ".release-please-manifest.json", "CHANGELOG.md"],
+    humanReview: [".github/", ".factory/", "docs/adrs/", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md", ".release-please-config.json"],
+  },
+  doorRules: [publishedSurface],
+  scaffold: () => ({}),
+  verifyCommands: ["npm run typecheck", "npm test"],
+  prScope,
+  commitTypes: [
+    ["bug", "fix"],
+    ["documentation", "docs"],
+    ["enhancement", "feat"],
+  ],
+  defaultCommitType: "feat",
+  priorityLabels: [],
+  reviewChecks: { workflows: ["ci"], timeoutSeconds: 1800 },
+  spec: {
+    templates: [["bug", "bug"]],
+    finalCriteria: (scope) => ["`npm run typecheck` passes.", "`npm test` passes.", `The \`ci\` workflow passes for the \`${scope}\` area.`],
+    extraSections: () => [],
+    extraProblems: () => [],
+  },
+  promptContext: {
+    standards:
+      "Read `AGENTS.md`, `GLOSSARY.md`, and every ADR in `docs/adrs/` whose `applies_to` glob matches a path that you change. Cite the rule `id` (for example, `R-FACTORY-001`) wherever a rule decides something.",
+    testing:
+      "Run `npm run typecheck` and `npm test`. Flow tests use the fake host from `testing.ts` and the fixture config in `test/fixture-config.ts`; they never call GitHub or a model.",
+    breaking:
+      "A change to `contract.ts`, `testing.ts`, the `software-factory` command, the package manifest, or a role prompt changes what adopting repositories see. Removing or renaming an export or a command is breaking.",
+    door: "A change to the published surface (`contract.ts`, `testing.ts`, `bin/`, `package.json`, or `prompts/`) is one-way, because adopting repositories pin a release tag and read it. A change to a protected path in the human-review tier is also one-way.",
+    specRules: "A Spec targets exactly one area of the base: spec, implement, review, address, closeout, setup, prompts, shared, cli, ci, release, or docs.",
+  },
+};

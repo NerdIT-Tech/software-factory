@@ -10,7 +10,7 @@ import { agentJobsIn, checkAgentJobs, checkSecretEnvironments, labelLiteralsIn }
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
-const root = join(base, "..");
+const root = base;
 const directory = join(root, ".github", "workflows");
 const read = (name: string): string => readFileSync(join(directory, name), "utf8");
 

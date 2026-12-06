@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
-const root = join(base, "..");
+const root = base;
 const factory = join(root, ".factory");
 const entryPoints = new Set([join(base, "contract.ts"), join(base, "testing.ts")]);
 
@@ -27,10 +27,10 @@ function specifiersIn(source: string): string[] {
   return [...source.matchAll(pattern)].map((match) => match[1] as string);
 }
 
-/** Whether `target` is a file of the base other than an entry point. */
+/** Whether `target` is a file of the base other than an entry point or a file of the Repository config. */
 function isInternalToBase(target: string): boolean {
-  const insideBase = target === base || target.startsWith(base + "/");
-  return insideBase && !entryPoints.has(target);
+  const insideFactory = target === factory || target.startsWith(factory + "/");
+  return !insideFactory && !entryPoints.has(target);
 }
 
 describe(".factory/ imports from the base", () => {

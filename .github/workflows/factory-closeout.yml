@@ -1,0 +1,55 @@
+# Closes out an agent pull request when it ends. A merge finishes its issue,
+# and a close without merging blocks the issue for a person.
+#
+# Jobs and their credentials:
+#   closeout  moves the issue's labels with the default token. It runs no model.
+#
+# The job checks out the base branch and runs its scripts, so the pull request
+# can't change the scripts that handle it. Label names live in
+# shared/labels.ts. This file names none.
+name: factory-closeout
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: factory-closeout-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  closeout:
+    name: Close out the pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # An agent branch in this repository is the only pull request this applies to.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'agent/issue-') }}
+    permissions:
+      contents: read  # checkout
+      issues: write  # move the issue's labels
+      pull-requests: read  # look for another open pull request
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Close out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: node_modules/.bin/tsx run.ts closeout

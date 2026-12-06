@@ -1,4 +1,4 @@
-// The factory's command-line dispatch, shared by `tsx .sandcastle/run.ts <job>`
+// The factory's command-line dispatch, shared by `tsx run.ts <job>`
 // and the `software-factory <job>` command. Both entry points call `main`, so
 // they run the same jobs from one table.
 //

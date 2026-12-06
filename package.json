@@ -1,11 +1,12 @@
 {
   "name": "@nerdit-tech/software-factory",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
     "software-factory": "./bin/software-factory.mjs"
   },
-  "description": "The software factory: agent workflows that turn triaged issues into reviewed pull requests. Only .factory/ imports from it, through its entry points.",
+  "description": "The software factory: agent workflows that turn triaged issues into reviewed pull requests. A Repository config in .factory/ imports from it through its entry points.",
   "exports": {
     "./contract": "./contract.ts",
     "./testing": "./testing.ts"
@@ -15,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --test-reporter=spec \"**/*.test.ts\" \"../.factory/**/*.test.ts\""
+    "test": "tsx --test --test-reporter=spec \"**/*.test.ts\" \".factory/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
