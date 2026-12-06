@@ -232,9 +232,17 @@ set_env_var() {
 }
 
 # app_field SLUG JQ prints one field of a GitHub App, or nothing when gh can't
-# read the App.
+# read the App. On an HTTP error, gh prints the error body to stdout, so the
+# function discards all output unless gh exits successfully.
 app_field() {
-  gh api "apps/$1" --jq "$2" 2>/dev/null || true
+  local out
+  out="$(gh api "apps/$1" --jq "$2" 2>/dev/null)" || return 0
+  printf '%s\n' "$out"
+}
+
+# is_app_id VALUE succeeds when VALUE is a numeric GitHub App ID.
+is_app_id() {
+  [[ "$1" =~ ^[0-9]+$ ]]
 }
 
 LABELS_HINT="labels (npm ci --prefix .sandcastle && .sandcastle/node_modules/.bin/tsx .sandcastle/setup/labels.ts)"
@@ -314,6 +322,7 @@ while [[ -z "$FACTORY_APP_SLUG" ]]; do
 done
 set_var FACTORY_APP_SLUG "$FACTORY_APP_SLUG"
 FACTORY_APP_ID="$(app_field "$FACTORY_APP_SLUG" .id)"
+is_app_id "$FACTORY_APP_ID" || FACTORY_APP_ID=""
 APP_OWNER="$(app_field "$FACTORY_APP_SLUG" .owner.login)"
 if [[ "$(app_field "$FACTORY_APP_SLUG" .owner.type)" == "Organization" ]]; then
   APP_SETTINGS="https://github.com/organizations/$APP_OWNER/settings/apps/$FACTORY_APP_SLUG"
@@ -352,8 +361,9 @@ if [[ -n "$FACTORY_APP_ID" ]]; then
   say "The App ID is $FACTORY_APP_ID."
 else
   open_url "$APP_SETTINGS"
-  while [[ -z "$FACTORY_APP_ID" ]]; do
+  until is_app_id "$FACTORY_APP_ID"; do
     ask FACTORY_APP_ID "Paste the App ID from the top of the App's settings page:"
+    is_app_id "$FACTORY_APP_ID" || warn "The App ID must be digits only."
   done
 fi
 set_env_var "$PUBLISH_ENV" FACTORY_APP_ID "$FACTORY_APP_ID"
