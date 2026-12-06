@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { LABELS } from "../shared/labels.ts";
+import { FakeHost } from "./fake-host.ts";
+import { fixtureConfig as config } from "./fixture-config.ts";
+import { runReview } from "./harness.ts";
+
+type Door = "one-way" | "two-way";
+
+/** A scripted reviewer answer. */
+function verdict(door: Door, options: { standards?: number; reason?: string } = {}) {
+  return () => ({
+    summary: "Looks fine.",
+    door: { kind: door, reason: options.reason ?? "" },
+    standards: Array.from({ length: options.standards ?? 0 }, (_, index) => ({
+      file: "pkg/widget/main.txt",
+      line: 1,
+      severity: "should",
+      body: `Fix thing ${index + 1}.`,
+      rule: "RULES.md",
+    })),
+    spec: [],
+    specSource: "issue #1",
+  });
+}
+
+/** An agent pull request on branch agent/issue-<n> that changes `files`. */
+function agentPr(host: FakeHost, files: Record<string, string>): number {
+  const issue = host.addIssue({ title: "Make it fast", body: "## Acceptance criteria\n- [ ] fast", labels: [LABELS.prOpen] });
+  host.commit(`agent/issue-${issue}`, "feat: build it", files);
+  return host.addPr({ title: "feat(widget): make it fast", body: `Closes #${issue}.`, branch: `agent/issue-${issue}`, author: "factory-app" });
+}
+
+function passingChecks(host: FakeHost, pr: number): void {
+  host.pr(pr).checks = [{ name: "widget (unit)", workflow: "ci", bucket: "pass", link: "https://example.invalid/c/1" }];
+}
+
+describe("the review flow", () => {
+  it("posts a two-way review and dispatches the addresser for actionable findings", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way", { standards: 1 }));
+    await runReview(host, config, pr);
+    assert.match(host.pr(pr).reviews[0]?.body ?? "", /Door: two-way/);
+    assert.deepEqual(host.pr(pr).labels, [LABELS.doorTwoWay]);
+    const dispatches = host.takeDispatches();
+    assert.equal(dispatches[0]?.workflow, "factory-address-review.yml");
+    assert.equal(dispatches[0]?.inputs["pr"], String(pr));
+  });
+
+  it("lets a door rule make the change one-way even when the reviewer says two-way, and never runs the addresser", async () => {
+    const host = new FakeHost();
+    host.baseTree = { "pkg/widget/name.txt": "widget" };
+    const pr = agentPr(host, { "pkg/widget/name.txt": "gizmo" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way", { standards: 1 }));
+    await runReview(host, config, pr);
+    assert.ok(host.pr(pr).labels.includes(LABELS.doorOneWay));
+    assert.ok(host.pr(pr).labels.includes(LABELS.needsHuman));
+    assert.match(host.pr(pr).reviews[0]?.body ?? "", /renames the component/);
+    assert.deepEqual(host.takeDispatches(), []);
+  });
+
+  it("lets the reviewer raise the door to one-way", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("one-way", { reason: "It changes a default." }));
+    await runReview(host, config, pr);
+    assert.ok(host.pr(pr).labels.includes(LABELS.doorOneWay));
+    assert.match(host.pr(pr).reviews[0]?.body ?? "", /It changes a default/);
+  });
+
+  it("makes a human-review change one-way and marks it for human review", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "config/settings.txt": "x" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    assert.ok(host.pr(pr).labels.includes(LABELS.doorOneWay));
+    assert.ok(host.pr(pr).labels.includes(LABELS.humanReview));
+  });
+
+  it("counts a failing check as an unmet criterion and tells the reviewer", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    host.pr(pr).checks = [
+      { name: "widget (unit)", workflow: "ci", bucket: "fail", link: "https://example.invalid/c/2" },
+      { name: "spelling", workflow: "lint", bucket: "fail", link: "https://example.invalid/c/3" },
+    ];
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    assert.match(host.agentCalls[0]?.prompt ?? "", /widget \(unit\)/);
+    const body = host.pr(pr).reviews[0]?.body ?? "";
+    assert.match(body, /\*\*missing\*\*.*widget \(unit\)/);
+    assert.doesNotMatch(body, /spelling/);
+    assert.equal(host.takeDispatches()[0]?.workflow, "factory-address-review.yml");
+  });
+
+  it("counts a check that never finishes as an unmet criterion", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    host.pr(pr).checks = [{ name: "widget (unit)", workflow: "ci", bucket: "pending", link: "https://example.invalid/c/4" }];
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    assert.match(host.pr(pr).reviews[0]?.body ?? "", /\*\*missing\*\*.*didn't finish/);
+  });
+
+  it("reviews the first time at high effort and later at medium", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way"), verdict("two-way"));
+    await runReview(host, config, pr);
+    await runReview(host, config, pr);
+    assert.deepEqual(
+      host.agentCalls.map((call) => call.setting.effort),
+      ["high", "medium"],
+    );
+  });
+
+  it("reviews a person's pull request but never addresses it", async () => {
+    const host = new FakeHost();
+    host.commit("fix-widget", "fix: widget", { "pkg/widget/main.txt": "v2" }, "someone@example.invalid");
+    const pr = host.addPr({ title: "fix(widget): widget", body: "", branch: "fix-widget" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way", { standards: 2 }));
+    await runReview(host, config, pr);
+    assert.equal(host.pr(pr).reviews.length, 1);
+    assert.deepEqual(host.takeDispatches(), []);
+  });
+
+  for (const [what, change] of [
+    ["a draft", { draft: true }],
+    ["a fork", { headRepository: "someone/fork" }],
+    ["a bot", { author: "dependabot[bot]" }],
+  ] as const) {
+    it(`skips ${what}`, async () => {
+      const host = new FakeHost();
+      const pr = host.addPr({ title: "x", body: "", branch: "x", ...change });
+      await runReview(host, config, pr);
+      assert.deepEqual(host.agentCalls, []);
+      assert.equal(host.pr(pr).reviews.length, 0);
+    });
+  }
+
+  it("keeps every finding when GitHub rejects the inline comments", async () => {
+    const host = new FakeHost();
+    host.rejectInlineComments = true;
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way", { standards: 1 }));
+    await runReview(host, config, pr);
+    assert.match(host.pr(pr).reviews[0]?.body ?? "", /Fix thing 1/);
+  });
+});

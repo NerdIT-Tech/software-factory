@@ -1,0 +1,38 @@
+// Builds the pull request title and body for an implemented issue. The title
+// is a Conventional Commit header, `type(scope): subject`, and the body links
+// the issue.
+
+import type { RepoConfig } from "../shared/config.ts";
+
+const MAX_TITLE_LENGTH = 100;
+
+/** Returns the Conventional Commit type for `labels`, or undefined when none maps and there is no default. */
+export function commitTypeFor(labels: readonly string[], config: RepoConfig): string | undefined {
+  return config.commitTypes.find(([label]) => labels.includes(label))?.[1] ?? config.defaultCommitType;
+}
+
+/** Removes leading `[Tag]` markers and lowercases an ordinary first word. */
+export function subjectFrom(issueTitle: string): string {
+  const stripped = issueTitle.replace(/^(\s*\[[^\]]*\])+\s*/, "").trim();
+  if (stripped.length > 1 && /^[A-Z][a-z]/.test(stripped)) {
+    return stripped.charAt(0).toLowerCase() + stripped.slice(1);
+  }
+  return stripped;
+}
+
+/** Returns the pull request title. */
+export function prTitle(type: string, scope: string, issueTitle: string): string {
+  const title = `${type}(${scope}): ${subjectFrom(issueTitle)}`;
+  return title.length <= MAX_TITLE_LENGTH ? title : `${title.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…`;
+}
+
+/** Returns the pull request body: the issue link, the agent's notes, and the attribution line. */
+export function prBody(issueNumber: number, notes: string): string {
+  const trimmed = notes.trim();
+  const sections = [`Closes #${issueNumber}.`];
+  if (trimmed !== "") {
+    sections.push(`## Notes\n\n${trimmed}`);
+  }
+  sections.push("🤖 Generated with [Claude Code](https://claude.com/claude-code)");
+  return sections.join("\n\n");
+}

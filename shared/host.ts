@@ -1,0 +1,136 @@
+// The factory host: the one seam through which every flow reaches GitHub, the
+// agent runner, and git. The real host (real-host.ts) uses the GitHub CLI, the
+// Sandcastle runner, and git. Tests use a fake host that keeps issues, pull
+// requests, and branches in memory.
+
+import type { ZodType, ZodTypeDef } from "zod";
+import type { RevisionReader } from "./config.ts";
+import type { Issue } from "./issue.ts";
+import type { Edit } from "./lifecycle.ts";
+import type { Permissions } from "./permissions.ts";
+import type { RoleName, Setting } from "./role.ts";
+
+/** One agent invocation, with its role's setting and permissions already resolved. */
+export interface AgentRequest {
+  readonly role: RoleName;
+  readonly situation: string;
+  readonly setting: Setting;
+  readonly permissions: Permissions;
+  readonly prompt: string;
+  /** The name that shows in the run log. */
+  readonly name: string;
+  /** Signals that end the run early. */
+  readonly completionSignals?: readonly string[];
+  /** Seconds of silence before the run fails. */
+  readonly idleTimeoutSeconds?: number;
+  /**
+   * The directory to run in. Use a trusted checkout, never the code under
+   * review, because the agent runtime loads hooks and settings from it.
+   */
+  readonly cwd?: string;
+  /** Untrusted directories the agent may read and edit besides `cwd`. */
+  readonly addDirs?: readonly string[];
+}
+
+export interface PrView {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+  readonly author: string;
+  readonly branch: string;
+  readonly headSha: string;
+  readonly baseRef: string;
+  readonly labels: readonly string[];
+  readonly draft: boolean;
+  /** "owner/name" of the head repository. */
+  readonly headRepository: string;
+  readonly state: "OPEN" | "CLOSED" | "MERGED";
+  /** Each commit's full message, oldest first. */
+  readonly commits: readonly string[];
+  /** The paths the pull request changes. */
+  readonly files: readonly string[];
+}
+
+export type CheckBucket = "pass" | "fail" | "pending" | "skipping" | "cancel";
+
+export interface CheckResult {
+  readonly name: string;
+  readonly workflow: string;
+  readonly bucket: CheckBucket;
+  readonly link: string;
+}
+
+export interface InlineComment {
+  readonly path: string;
+  readonly line: number;
+  readonly side: "RIGHT";
+  readonly body: string;
+}
+
+export interface ReviewPost {
+  readonly commitId: string;
+  readonly body: string;
+  readonly comments: readonly InlineComment[];
+}
+
+export interface FactoryHost {
+  /** The repository, as "owner/name". */
+  readonly repository: string;
+  /** The slug of the GitHub App that pushes the factory's branches and opens its pull requests. */
+  readonly appSlug: string;
+  readonly issues: {
+    view(number: number): Promise<Issue>;
+    /** Lists open issues that carry `label`. */
+    list(label: string): Promise<Issue[]>;
+    setBody(number: number, body: string): Promise<void>;
+    /** Opens an issue with `labels`, creating any factory label the repository lacks. Returns its number. */
+    create(input: { readonly title: string; readonly body: string; readonly labels: readonly string[] }): Promise<number>;
+    comment(number: number, body: string): Promise<void>;
+    /** Applies a label edit, creating any factory label the repository lacks. */
+    editLabels(number: number, edit: Edit): Promise<void>;
+  };
+  readonly prs: {
+    view(number: number): Promise<PrView>;
+    diff(number: number): Promise<string>;
+    /** The bodies of the reviews posted so far. */
+    reviewBodies(number: number): Promise<string[]>;
+    /** The pull request's check runs right now. */
+    checks(number: number): Promise<CheckResult[]>;
+    /** Posts a review. Returns false when GitHub rejects it. */
+    postReview(number: number, review: ReviewPost): Promise<boolean>;
+    editLabels(number: number, edit: Edit): Promise<void>;
+    comment(number: number, body: string): Promise<void>;
+    /** The numbers of the open pull requests from `branch`. */
+    openForBranch(branch: string): Promise<number[]>;
+    /** Opens a pull request with the push credential, so its workflows run. */
+    create(input: { readonly head: string; readonly base: string; readonly title: string; readonly body: string }): Promise<void>;
+  };
+  readonly git: {
+    /** The author emails of the commits on `branch` that `base` lacks. Empty when the branch doesn't exist. */
+    branchAuthorEmails(base: string, branch: string): Promise<string[]>;
+    /** The paths that differ between `base` and `head` (three-dot). A rename lists both its old and its new path. */
+    changedPaths(base: string, head: string): Promise<string[]>;
+    /** The full messages of the commits in `base..head`. */
+    commitMessages(base: string, head: string): Promise<string[]>;
+    mergeBase(a: string, b: string): Promise<string>;
+    revision(ref: string): RevisionReader;
+    /** Adds one commit to local `branch` that writes `files` (path to content) on top of its tree. */
+    commitFiles(branch: string, message: string, files: Readonly<Record<string, string>>): Promise<void>;
+    /** Replaces the commits in `base..ref` with one commit that has `message` and the same tree. */
+    squash(base: string, ref: string, message: string): Promise<void>;
+    /** Pushes `localRef` to `branch` on the remote with the push credential. */
+    push(localRef: string, branch: string): Promise<void>;
+  };
+  readonly agent: {
+    /** Runs the agent and returns the text inside `<tag>...</tag>` from its output. */
+    runForText(request: AgentRequest, tag: string): Promise<{ readonly output: string }>;
+    /** Runs the agent and returns the number of commits it made and its output. */
+    runForCommits(request: AgentRequest): Promise<{ readonly commits: number; readonly stdout: string }>;
+    /** Runs the agent and returns the JSON inside `<tag>...</tag>`, validated against `schema`. */
+    runForObject<T>(request: AgentRequest, tag: string, schema: ZodType<T, ZodTypeDef, unknown>): Promise<{ readonly output: T }>;
+  };
+  /** Starts a workflow on the default branch. */
+  dispatch(workflow: string, inputs: Readonly<Record<string, string>>): Promise<void>;
+  /** Waits. The fake host returns at once. */
+  sleep(seconds: number): Promise<void>;
+}

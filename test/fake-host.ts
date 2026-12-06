@@ -1,0 +1,321 @@
+// An in-memory factory host for flow tests. It keeps issues, pull requests,
+// branches, and dispatches, and runs scripted agents instead of a model.
+//
+// Branches are overlays on one base tree: each commit records a message and the
+// files it writes (null deletes a file). A pull request's head sha names its
+// branch and commit count, so a revision of that sha reads the branch's tree.
+
+import type { ZodType, ZodTypeDef } from "zod";
+import type { RevisionReader } from "../shared/config.ts";
+import type { AgentRequest, CheckResult, FactoryHost, PrView, ReviewPost } from "../shared/host.ts";
+import { AGENT_EMAIL } from "../shared/identity.ts";
+import type { Issue } from "../shared/issue.ts";
+import type { Edit } from "../shared/lifecycle.ts";
+import type { RoleName } from "../shared/role.ts";
+
+export type Files = Readonly<Record<string, string | null>>;
+
+interface Commit {
+  readonly message: string;
+  readonly files: Files;
+  readonly author: string;
+}
+
+interface FakeIssue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  createdAt: string;
+  comments: string[];
+}
+
+export interface FakePr {
+  number: number;
+  title: string;
+  body: string;
+  author: string;
+  branch: string;
+  base: string;
+  labels: string[];
+  draft: boolean;
+  headRepository: string;
+  state: "OPEN" | "CLOSED" | "MERGED";
+  comments: string[];
+  reviews: ReviewPost[];
+  checks: CheckResult[];
+}
+
+/** What a scripted agent run returns: text for a text or commit run, or an object for an object run. */
+export type AgentReply = string | object;
+export type AgentHandler = (request: AgentRequest, host: FakeHost) => AgentReply | Promise<AgentReply>;
+
+const REPOSITORY = "owner/repo";
+const APP_SLUG = "factory-app";
+
+export class FakeHost implements FactoryHost {
+  readonly repository = REPOSITORY;
+  readonly appSlug = APP_SLUG;
+  readonly issueStore = new Map<number, FakeIssue>();
+  readonly prStore = new Map<number, FakePr>();
+  readonly branches = new Map<string, Commit[]>();
+  readonly dispatches: { workflow: string; inputs: Readonly<Record<string, string>> }[] = [];
+  readonly pushes: { localRef: string; branch: string }[] = [];
+  readonly agentCalls: AgentRequest[] = [];
+  /** Reviews GitHub rejects when they carry inline comments, as it does when a line misses the diff. */
+  rejectInlineComments = false;
+  baseTree: Record<string, string> = {};
+  private readonly scripts = new Map<RoleName, AgentHandler[]>();
+  private nextNumber = 1;
+
+  // ----- Test setup -------------------------------------------------------
+
+  addIssue(input: { title: string; body: string; labels?: string[]; comments?: string[] }): number {
+    const number = this.nextNumber++;
+    this.issueStore.set(number, {
+      number,
+      title: input.title,
+      body: input.body,
+      labels: [...(input.labels ?? [])],
+      createdAt: new Date(Date.UTC(2026, 0, number)).toISOString(),
+      comments: [...(input.comments ?? [])],
+    });
+    return number;
+  }
+
+  addPr(input: { title: string; body: string; branch: string; author?: string; labels?: string[]; draft?: boolean; headRepository?: string }): number {
+    const number = this.nextNumber++;
+    this.prStore.set(number, {
+      number,
+      title: input.title,
+      body: input.body,
+      author: input.author ?? "a-person",
+      branch: input.branch,
+      base: "main",
+      labels: [...(input.labels ?? [])],
+      draft: input.draft ?? false,
+      headRepository: input.headRepository ?? REPOSITORY,
+      state: "OPEN",
+      comments: [],
+      reviews: [],
+      checks: [],
+    });
+    return number;
+  }
+
+  /** Adds a commit to a branch, creating the branch when it doesn't exist. */
+  commit(branch: string, message: string, files: Files, author = AGENT_EMAIL): void {
+    const commits = this.branches.get(branch) ?? [];
+    commits.push({ message, files, author });
+    this.branches.set(branch, commits);
+  }
+
+  /** Queues scripted runs for a role. Each agent call takes the next one. */
+  script(role: RoleName, ...handlers: AgentHandler[]): void {
+    this.scripts.set(role, [...(this.scripts.get(role) ?? []), ...handlers]);
+  }
+
+  issue(number: number): FakeIssue {
+    const issue = this.issueStore.get(number);
+    if (issue === undefined) throw new Error(`no issue #${number}`);
+    return issue;
+  }
+
+  pr(number: number): FakePr {
+    const pr = this.prStore.get(number);
+    if (pr === undefined) throw new Error(`no pull request #${number}`);
+    return pr;
+  }
+
+  /** Returns the open pull request from `branch`, if any. */
+  prForBranch(branch: string): FakePr | undefined {
+    return [...this.prStore.values()].find((pr) => pr.branch === branch && pr.state === "OPEN");
+  }
+
+  /** Takes and returns the dispatches recorded so far. */
+  takeDispatches(): { workflow: string; inputs: Readonly<Record<string, string>> }[] {
+    return this.dispatches.splice(0);
+  }
+
+  // ----- Trees ------------------------------------------------------------
+
+  private headSha(branch: string): string {
+    return `${branch}@${this.branches.get(branch)?.length ?? 0}`;
+  }
+
+  private tree(ref: string): Record<string, string> {
+    const branch = ref.includes("@") ? ref.slice(0, ref.lastIndexOf("@")) : ref;
+    const count = ref.includes("@") ? Number(ref.slice(ref.lastIndexOf("@") + 1)) : Infinity;
+    const tree = { ...this.baseTree };
+    for (const commit of (this.branches.get(branch) ?? []).slice(0, count)) {
+      for (const [path, content] of Object.entries(commit.files)) {
+        if (content === null) delete tree[path];
+        else tree[path] = content;
+      }
+    }
+    return tree;
+  }
+
+  /** The commits on `head` after `base`, where base is a head sha of the same branch or anything else (meaning the base tree). */
+  private commitsBetween(base: string, head: string): Commit[] {
+    const branch = head.includes("@") ? head.slice(0, head.lastIndexOf("@")) : head;
+    const all = this.branches.get(branch) ?? [];
+    if (base.startsWith(`${branch}@`)) {
+      return all.slice(Number(base.slice(base.lastIndexOf("@") + 1)));
+    }
+    return all;
+  }
+
+  private prView(pr: FakePr): PrView {
+    const commits = this.branches.get(pr.branch) ?? [];
+    const files = [...new Set(commits.flatMap((commit) => Object.keys(commit.files)))];
+    return {
+      number: pr.number,
+      title: pr.title,
+      body: pr.body,
+      author: pr.author,
+      branch: pr.branch,
+      headSha: this.headSha(pr.branch),
+      baseRef: pr.base,
+      labels: [...pr.labels],
+      draft: pr.draft,
+      headRepository: pr.headRepository,
+      state: pr.state,
+      commits: commits.map((commit) => commit.message),
+      files,
+    };
+  }
+
+  // ----- FactoryHost ------------------------------------------------------
+
+  readonly issues: FactoryHost["issues"] = {
+    view: async (number) => snapshot(this.issue(number)),
+    list: async (label) => [...this.issueStore.values()].filter((issue) => issue.labels.includes(label)).map(snapshot),
+    setBody: async (number, body) => {
+      this.issue(number).body = body;
+    },
+    create: async ({ title, body, labels }) => this.addIssue({ title, body, labels: [...labels] }),
+    comment: async (number, body) => {
+      this.issue(number).comments.push(body);
+    },
+    editLabels: async (number, edit) => {
+      applyEdit(this.issue(number).labels, edit);
+    },
+  };
+
+  readonly prs: FactoryHost["prs"] = {
+    view: async (number) => this.prView(this.pr(number)),
+    diff: async (number) => {
+      const view = this.prView(this.pr(number));
+      return view.files.map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,1 @@\n+changed\n`).join("");
+    },
+    reviewBodies: async (number) => this.pr(number).reviews.map((review) => review.body),
+    checks: async (number) => [...this.pr(number).checks],
+    postReview: async (number, review) => {
+      if (this.rejectInlineComments && review.comments.length > 0) return false;
+      this.pr(number).reviews.push(review);
+      return true;
+    },
+    editLabels: async (number, edit) => {
+      applyEdit(this.pr(number).labels, edit);
+    },
+    comment: async (number, body) => {
+      this.pr(number).comments.push(body);
+    },
+    openForBranch: async (branch) => [...this.prStore.values()].filter((pr) => pr.branch === branch && pr.state === "OPEN").map((pr) => pr.number),
+    create: async ({ head, base, title, body }) => {
+      if (!this.pushes.some((push) => push.branch === head)) {
+        throw new Error(`branch ${head} was never pushed`);
+      }
+      const number = this.addPr({ title, body, branch: head, author: `${APP_SLUG}[bot]` });
+      this.pr(number).base = base;
+    },
+  };
+
+  readonly git: FactoryHost["git"] = {
+    branchAuthorEmails: async (_base, branch) => (this.branches.get(branch) ?? []).map((commit) => commit.author),
+    changedPaths: async (base, head) => [...new Set(this.commitsBetween(base, head).flatMap((commit) => Object.keys(commit.files)))],
+    commitMessages: async (base, head) => this.commitsBetween(base, head).map((commit) => commit.message),
+    mergeBase: async () => "base",
+    revision: (ref): RevisionReader => ({
+      readFile: async (path) => this.tree(ref)[path],
+      list: async (dir) => {
+        const prefix = dir.endsWith("/") ? dir : `${dir}/`;
+        const names = Object.keys(this.tree(ref))
+          .filter((path) => path.startsWith(prefix))
+          .map((path) => path.slice(prefix.length).split("/")[0] ?? "");
+        return [...new Set(names)].sort();
+      },
+    }),
+    commitFiles: async (branch, message, files) => {
+      this.commit(branch, message, files);
+    },
+    squash: async (base, ref, message) => {
+      const kept = (this.branches.get(ref) ?? []).length - this.commitsBetween(base, ref).length;
+      const commits = this.branches.get(ref) ?? [];
+      const files = Object.assign({}, ...commits.slice(kept).map((commit) => commit.files)) as Files;
+      this.branches.set(ref, [...commits.slice(0, kept), { message, files, author: AGENT_EMAIL }]);
+    },
+    push: async (localRef, branch) => {
+      this.pushes.push({ localRef, branch });
+      if (localRef !== branch) {
+        // An address round: its commits land on the pull request's branch.
+        const commits = this.branches.get(localRef) ?? [];
+        this.branches.set(branch, [...(this.branches.get(branch) ?? []), ...commits]);
+        this.branches.delete(localRef);
+      }
+    },
+  };
+
+  readonly agent: FactoryHost["agent"] = {
+    runForText: async (request, tag) => {
+      const reply = await this.run(request);
+      const text = String(reply);
+      const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
+      if (match === null) throw new Error(`the agent's output has no <${tag}> tag`);
+      return { output: (match[1] ?? "").trim() };
+    },
+    runForCommits: async (request) => {
+      const before = this.commitCount();
+      const reply = await this.run(request);
+      return { commits: this.commitCount() - before, stdout: String(reply) };
+    },
+    runForObject: async <T>(request: AgentRequest, _tag: string, schema: ZodType<T, ZodTypeDef, unknown>) => {
+      const reply = await this.run(request);
+      return { output: schema.parse(reply) };
+    },
+  };
+
+  async dispatch(workflow: string, inputs: Readonly<Record<string, string>>): Promise<void> {
+    this.dispatches.push({ workflow, inputs });
+  }
+
+  async sleep(): Promise<void> {}
+
+  private commitCount(): number {
+    return [...this.branches.values()].reduce((total, commits) => total + commits.length, 0);
+  }
+
+  private async run(request: AgentRequest): Promise<AgentReply> {
+    this.agentCalls.push(request);
+    const handler = this.scripts.get(request.role)?.shift();
+    if (handler === undefined) {
+      throw new Error(`no scripted run left for the ${request.role}`);
+    }
+    return handler(request, this);
+  }
+}
+
+function snapshot(issue: FakeIssue): Issue {
+  return { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
+}
+
+function applyEdit(labels: string[], edit: Edit): void {
+  for (const name of edit.remove) {
+    const index = labels.indexOf(name);
+    if (index >= 0) labels.splice(index, 1);
+  }
+  for (const name of edit.add) {
+    if (!labels.includes(name)) labels.push(name);
+  }
+}

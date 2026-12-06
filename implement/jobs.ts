@@ -1,0 +1,167 @@
+// The implement flow's jobs. factory-implement.yml runs one issue at a time:
+//
+//   claim    default token, no model: pick the next issue, preflight it, mark it picked
+//   agent    agent credential, edit access in a token-free checkout: build it
+//   publish  push credential, no model: check the diff, push, open the pull request
+//   recover  default token, no model: the agent job itself died
+//   next     default token, no model: dispatch another run while issues are queued
+//
+// A failed run retries once (the next job dispatches it), then blocks the issue.
+
+import type { RepoConfig } from "../shared/config.ts";
+import type { FactoryHost } from "../shared/host.ts";
+import { AGENT_EMAIL } from "../shared/identity.ts";
+import { applyEvent, formatIssue, type Issue } from "../shared/issue.ts";
+import { LABELS } from "../shared/labels.ts";
+import { loadPrompt, repoValues } from "../shared/prompt.ts";
+import { agentRequest } from "../shared/runner.ts";
+import { WORKFLOW_FILES } from "../shared/workflows.ts";
+import { branchFor } from "./branch.ts";
+import { guardChanges } from "./guard.ts";
+import { ALL_SIGNALS, describeOutcome, eventFor, judge } from "./outcome.ts";
+import { commitTypeFor, prBody, prTitle } from "./pr-body.ts";
+import { pickable } from "./queue.ts";
+import { refusalFor } from "./refuse.ts";
+
+export type ClaimResult = { readonly picked: false } | { readonly picked: true; readonly issue: Issue; readonly branch: string };
+
+export interface RunResult {
+  readonly commits: number;
+  /** The tail of the agent's output, which holds its signal and reason. */
+  readonly stdout: string;
+}
+
+const MAX_STDOUT = 20_000;
+
+/** The claim job: picks the next issue, refuses one that isn't safe to start, and marks it picked. */
+export async function implementClaim(host: FactoryHost, config: RepoConfig): Promise<ClaimResult> {
+  const issue = pickable(await host.issues.list(LABELS.implement), config.priorityLabels)[0];
+  if (issue === undefined) {
+    return { picked: false };
+  }
+  const branch = branchFor(issue.number);
+  const refusal = refusalFor(
+    {
+      body: issue.body,
+      labels: issue.labels,
+      hasOpenPr: (await host.prs.openForBranch(branch)).length > 0,
+      branchAuthorEmails: await host.git.branchAuthorEmails(config.defaultBranch, branch),
+      agentEmail: AGENT_EMAIL,
+    },
+    config,
+  );
+  if (refusal !== undefined) {
+    await applyEvent(host, issue.number, "stopped");
+    await host.issues.comment(issue.number, `The implementer didn't start (${refusal.reason}). ${refusal.detail}`);
+    return { picked: false };
+  }
+  await applyEvent(host, issue.number, "picked");
+  return { picked: true, issue, branch };
+}
+
+/** The agent job: runs the implementer. A runner error becomes a failed run. */
+export async function implementAgent(
+  host: FactoryHost,
+  config: RepoConfig,
+  input: { readonly issue: Issue; readonly notesFile: string; readonly cwd?: string },
+): Promise<RunResult> {
+  const { issue } = input;
+  const prompt = loadPrompt("implementer", {
+    ...repoValues(config),
+    ISSUE_NUMBER: String(issue.number),
+    ISSUE_CONTEXT: formatIssue(issue),
+    BRANCH: branchFor(issue.number),
+    NOTES_FILE: input.notesFile,
+  });
+  try {
+    const run = await host.agent.runForCommits(
+      agentRequest(config, {
+        role: "implementer",
+        access: "edit",
+        prompt,
+        name: `implement-${issue.number}`,
+        completionSignals: ALL_SIGNALS,
+        idleTimeoutSeconds: 900,
+        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+      }),
+    );
+    return { commits: run.commits, stdout: run.stdout.slice(-MAX_STDOUT) };
+  } catch (error) {
+    return { commits: 0, stdout: `<reason>${error instanceof Error ? error.message : String(error)}</reason>` };
+  }
+}
+
+/**
+ * The publish job: judges the run, checks the real diff, and either opens the
+ * pull request or reports why not. The agent's commits must already be on the
+ * local `branch` (the workflow fetches them from the agent job's bundle).
+ */
+export async function implementPublish(
+  host: FactoryHost,
+  config: RepoConfig,
+  input: { readonly issue: Issue; readonly result: RunResult; readonly notes: string; readonly runUrl: string },
+): Promise<void> {
+  const { issue, result } = input;
+  const branch = branchFor(issue.number);
+  let outcome = judge(result.stdout, result.commits);
+  let humanReview = false;
+  let scope = "";
+  if (outcome.kind === "complete") {
+    const paths = await host.git.changedPaths(`origin/${config.defaultBranch}`, branch);
+    const guard = guardChanges(paths, config.tiers);
+    const scoped = config.prScope(paths);
+    if (guard.kind === "refuse") {
+      outcome = { kind: "stopped", signal: "SPEC_PROTECTED", reason: guard.reason };
+    } else if ("error" in scoped) {
+      await applyEvent(host, issue.number, "stopped");
+      await host.issues.comment(issue.number, `The factory didn't open a pull request: a pull request has one scope, but ${scoped.error}.\n\nRun: ${input.runUrl}`);
+      return;
+    } else {
+      humanReview = guard.humanReview;
+      scope = scoped.scope;
+    }
+  }
+  if (outcome.kind !== "complete") {
+    const planned = await applyEvent(host, issue.number, eventFor(outcome));
+    const next = planned.to === "Recovering" ? " The factory retries once." : "";
+    await host.issues.comment(issue.number, `${describeOutcome(outcome)}${next}\n\nRun: ${input.runUrl}`);
+    return;
+  }
+  const type = commitTypeFor(issue.labels, config);
+  if (type === undefined) {
+    throw new Error(`issue #${issue.number} maps to no commit type, which the preflight check should have refused`);
+  }
+  const scaffold = await config.scaffold({
+    base: host.git.revision(`origin/${config.defaultBranch}`),
+    head: host.git.revision(branch),
+    paths: await host.git.changedPaths(`origin/${config.defaultBranch}`, branch),
+  });
+  if (Object.keys(scaffold).length > 0) {
+    await host.git.commitFiles(branch, `chore(${scope}): add ${Object.keys(scaffold).sort().join(", ")}`, scaffold);
+  }
+  const review = humanReview ? "This change touches paths that need human review.\n\n" : "";
+  await host.git.push(branch, branch);
+  await host.prs.create({
+    head: branch,
+    base: config.defaultBranch,
+    title: prTitle(type, scope, issue.title),
+    body: prBody(issue.number, `${review}${input.notes}`),
+  });
+  await applyEvent(host, issue.number, "pr-opened");
+}
+
+/** The recover job: the agent job died, so the run counts as failed. */
+export async function implementRecover(host: FactoryHost, input: { readonly issueNumber: number; readonly runUrl: string }): Promise<void> {
+  const planned = await applyEvent(host, input.issueNumber, "run-failed");
+  const next = planned.to === "Recovering" ? "The factory retries once." : "A person must decide what happens next.";
+  await host.issues.comment(input.issueNumber, `The workflow run stopped before the implementer finished. ${next}\n\nRun: ${input.runUrl}`);
+}
+
+/** The next job: dispatches another run while pickable issues remain. Returns how many remain. */
+export async function implementNext(host: FactoryHost, config: RepoConfig): Promise<number> {
+  const queued = pickable(await host.issues.list(LABELS.implement), config.priorityLabels);
+  if (queued.length > 0) {
+    await host.dispatch(WORKFLOW_FILES.implement, {});
+  }
+  return queued.length;
+}
