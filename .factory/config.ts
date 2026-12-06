@@ -16,10 +16,10 @@ const publishedSurface: DoorRule = ({ paths }) => {
   return touched === undefined ? undefined : { door: "one-way", reason: `it changes the published surface in ${touched}` };
 };
 
-/** The areas of the base, by top-level directory. The first match wins. */
-const DOCS = "docs";
-const DEPS = "deps";
+/** The minor areas: they give way to any other area in a change. */
+const MINOR_AREAS: readonly string[] = ["docs", "deps"];
 
+/** The areas of the base, by top-level directory. The first match wins. */
 const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^spec\//, "spec"],
   [/^implement\//, "implement"],
@@ -32,12 +32,12 @@ const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^(?:contract|testing|cli|run)\.ts$|^bin\//, "cli"],
   [/^\.(?:github|devcontainer)\//, "ci"],
   [/^release-please|^\.release-please/, "release"],
-  [/^docs\/|^[^/]+\.md$/, DOCS],
+  [/^docs\/|^[^/]+\.md$/, "docs"],
 ];
 
 function areaOf(path: string): string {
   // `deps` is the fallback for every path that `AREAS` doesn't map: `test/`, the lockfile, and so on.
-  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? DEPS;
+  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
 }
 
 /**
@@ -47,13 +47,13 @@ function areaOf(path: string): string {
  */
 function prScope(paths: readonly string[]): ScopeResult {
   const areas = new Set(paths.map(areaOf));
-  for (const minor of [DOCS, DEPS]) {
+  for (const minor of MINOR_AREAS) {
     if (areas.size > 1) areas.delete(minor);
   }
   if (areas.size > 1) {
     return { error: `the change spans several areas: ${[...areas].sort().join(", ")}` };
   }
-  return { scope: [...areas][0] ?? DOCS };
+  return { scope: [...areas][0] ?? "docs" };
 }
 
 export const config: RepoConfig = {
