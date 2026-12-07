@@ -48,8 +48,20 @@ _Avoid_: status, state, phase
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
 _Avoid_: risk level, severity
 
+**Flow**:
+One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Steps, and its Slots mark where a Repository config may add Steps.
+_Avoid_: pipeline, workflow (reserve for the GitHub Actions file)
+
+**Step**:
+One job of a Flow. It has a name, a declared interface (the Job manifest's entry for it), and a run behavior. The Factory base and a Repository config both supply Steps. A Step is not a workflow step, which is one line in a workflow file.
+_Avoid_: stage, task, plugin
+
+**Slot**:
+A named extension point at a fixed position in a Flow. The Factory base defines each Slot and fixes the one credential class and the maximum permissions of the Steps in it. A Repository config registers its own Steps for a Slot.
+_Avoid_: hook, extension point
+
 **Agent step**:
-A workflow step that runs a factory job whose manifest credential is `agent`. It is the only step where a model runs and the only step that holds the model credential.
+A workflow step that runs a Step whose manifest credential is `agent`. It is the only workflow step where a model runs and the only one that holds the model credential.
 _Avoid_: model step, AI step
 
 **Deterministic job**:
