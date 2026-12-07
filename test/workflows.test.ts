@@ -7,7 +7,19 @@ import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { credentialOf, jobNames, jobsRunBy, MANIFEST } from "../shared/manifest.ts";
-import { agentJobsIn, checkAgentJobs, checkWorkflow as checkAgainstManifest, checkSecretEnvironments, labelLiteralsIn } from "../shared/workflow-rules.ts";
+import {
+  agentJobsIn,
+  checkAgentJobs,
+  checkBaseline,
+  checkStepRules,
+  checkWorkflow as checkAgainstManifest,
+  checkSecretEnvironments,
+  labelLiteralsIn,
+  ORG_ACTIONS_REPOSITORY,
+  type BaselineEntry,
+  type StepRule,
+  type StepViolation,
+} from "../shared/workflow-rules.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -185,5 +197,143 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
     assert.equal(violations.length, 1);
     assert.equal(violations[0]?.job, "prepare");
     assert.match(violations[0]?.message ?? "", /^factory job review:prepare: leaves out the required input PR_NUMBER/);
+  });
+});
+
+// R-FACTORY-003: a model runs only in an Agent step, and every other step is a
+// pinned action or a one-line call into tested TypeScript.
+describe("the step rules (R-FACTORY-003)", () => {
+  const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const inline = (steps: string, jobExtra = ""): string => `
+name: inline
+on: workflow_dispatch
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+${jobExtra}    steps:
+${steps}`;
+  const rules = (steps: string, jobExtra?: string) => checkStepRules("inline.yml", inline(steps, jobExtra), MANIFEST).map(({ rule }) => rule);
+
+  it("accepts a clean workflow", () => {
+    const steps = `      - name: Checkout
+        uses: actions/checkout@${SHA}  # v7.0.1
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Check
+        run: npm run typecheck
+      - name: Gate
+        run: node_modules/.bin/tsx run.ts gate
+      - name: Local
+        uses: ./.github/actions/setup
+      - name: Release
+        uses: googleapis/release-please-action@${SHA}  # v5.0.0
+      - name: Agent
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: x
+        run: node_modules/.bin/tsx run.ts spec:agent
+`;
+    assert.deepEqual(checkStepRules("inline.yml", inline(steps), MANIFEST), []);
+  });
+
+  it("reports a multi-line run", () => {
+    assert.deepEqual(rules("      - name: Two lines\n        run: |\n          npm ci\n          npm test\n"), ["one-line-run"]);
+  });
+
+  it("reports a git command in run", () => {
+    assert.deepEqual(rules('      - name: Branch\n        run: git checkout -b "$BRANCH"\n'), ["one-line-run"]);
+  });
+
+  it("reports the model credential in a step that isn't an Agent step", () => {
+    const steps = "      - name: Leak\n        env:\n          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n        run: npm run typecheck\n";
+    assert.deepEqual(rules(steps), ["model-credential"]);
+  });
+
+  it("reports the model credential that a job's env passes to a step that isn't an Agent step", () => {
+    const steps = "      - name: Check\n        run: npm run typecheck\n";
+    assert.deepEqual(rules(steps, "    env:\n      CLAUDE_CODE_OAUTH_TOKEN: x\n"), ["model-credential"]);
+  });
+
+  it("reports an action that isn't pinned by a full commit SHA", () => {
+    assert.deepEqual(rules("      - uses: actions/checkout@v4\n"), ["action-pin"]);
+  });
+
+  it("reports a pinned action that has no version comment", () => {
+    assert.deepEqual(rules(`      - uses: actions/checkout@${SHA}\n`), ["action-pin"]);
+  });
+
+  it("reports an action on no tier", () => {
+    assert.deepEqual(rules(`      - uses: someone/else-action@${SHA}  # v1.0.0\n`), ["action-tier"]);
+  });
+
+  it("reports a tier 2 reference with a floating branch", () => {
+    assert.deepEqual(rules(`      - uses: ${ORG_ACTIONS_REPOSITORY}/actions/setup@main\n`), ["action-pin"]);
+  });
+
+  it("accepts a tier 2 reference with a component tag", () => {
+    assert.deepEqual(rules(`      - uses: ${ORG_ACTIONS_REPOSITORY}/actions/setup@setup-factory-v1.2.3\n`), []);
+  });
+
+  it("checks a reusable workflow that a job calls", () => {
+    const source = `
+name: inline
+on: workflow_dispatch
+permissions: {}
+jobs:
+  call:
+    uses: ${ORG_ACTIONS_REPOSITORY}/.github/workflows/ci.yml@main
+`;
+    assert.deepEqual(checkStepRules("inline.yml", source, MANIFEST).map(({ rule }) => rule), ["action-pin"]);
+  });
+
+  it("names the file, the job, the step, and the rule in each violation", () => {
+    const [violation] = checkStepRules("inline.yml", inline("      - name: Branch\n        run: git checkout -b x\n"), MANIFEST);
+    assert.equal(violation?.file, "inline.yml");
+    assert.equal(violation?.job, "build");
+    assert.equal(violation?.step, "Branch");
+    assert.equal(violation?.rule, "one-line-run");
+    assert.match(violation?.message ?? "", /inline\.yml.*build.*Branch.*one-line-run/);
+  });
+
+  it("identifies a step by its name, so an unrelated step that moves it doesn't change it", () => {
+    const before = checkStepRules("inline.yml", inline("      - run: npm ci\n      - name: Branch\n        run: git x\n"), MANIFEST);
+    const after = checkStepRules("inline.yml", inline("      - run: npm ci\n      - run: npm run test\n      - name: Branch\n        run: git x\n"), MANIFEST);
+    assert.deepEqual(before.map(({ step }) => step), after.map(({ step }) => step));
+  });
+});
+
+// Today's workflows break R-FACTORY-003. Each entry below is one known
+// violation. A later change that fixes a step deletes its entry. The list only shrinks.
+const BASELINE: BaselineEntry[] = [
+  { file: "ci.yml", rule: "one-line-run", job: "check", step: "Test" },
+  { file: "factory-address-review.yml", rule: "one-line-run", job: "agent", step: "Install dependencies" },
+  { file: "factory-address-review.yml", rule: "one-line-run", job: "agent", step: "Set the commit identity" },
+  { file: "factory-address-review.yml", rule: "one-line-run", job: "agent", step: "Bundle the commits" },
+  { file: "factory-implement.yml", rule: "one-line-run", job: "agent", step: "Install dependencies" },
+  { file: "factory-implement.yml", rule: "one-line-run", job: "agent", step: "Create the branch under the agent's identity" },
+  { file: "factory-implement.yml", rule: "one-line-run", job: "agent", step: "Bundle the commits" },
+  { file: "factory-pr-review.yml", rule: "one-line-run", job: "agent", step: "Install dependencies" },
+  { file: "factory-spec.yml", rule: "one-line-run", job: "agent", step: "Install dependencies" },
+];
+
+describe("the step rule baseline", () => {
+  const entry = (rule: string, job: string, step: string): BaselineEntry => ({ file: "x.yml", rule, job, step });
+  const violation = (rule: StepRule, job: string, step: string): StepViolation => ({ file: "x.yml", job, step, rule, message: "" });
+
+  it("accepts violations that match the baseline exactly", () => {
+    assert.deepEqual(checkBaseline([violation("one-line-run", "a", "Go")], [entry("one-line-run", "a", "Go")]), []);
+  });
+
+  it("reports a violation that the baseline doesn't list", () => {
+    assert.equal(checkBaseline([violation("one-line-run", "a", "Go")], []).length, 1);
+  });
+
+  it("reports a baseline entry that no longer violates", () => {
+    assert.equal(checkBaseline([], [entry("one-line-run", "a", "Go")]).length, 1);
+  });
+
+  it("holds exactly the violations of the real workflows", () => {
+    const files = readdirSync(directory).filter((name) => /\.ya?ml$/.test(name));
+    assert.deepEqual(checkBaseline(files.flatMap((name) => checkStepRules(name, read(name), MANIFEST)), BASELINE), []);
   });
 });

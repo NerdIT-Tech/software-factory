@@ -6,7 +6,7 @@ status: accepted
 
 # Three layers: Factory base, Org layer, Repository config
 
-MUST: Keep this repository's code, prompts, and tests free of any adopting repository's name, components, or domain. Only a Repository config names them.
+MUST: Keep the code, prompts, tests, and workflows that this package ships free of the owner's name and of any adopting repository's name, components, or domain. Only a Repository config names them. This repository's own `.github/` and `.factory/` are outside this rule.
 MUST: Give each adopting repository one Repository config, in its root `.factory/` directory. The config imports from the base only through the `contract.ts` and `testing.ts` entry points.
 MUST: Distribute the base as a git dependency that the adopting repository pins to a release tag, for example `github:NerdIT-Tech/software-factory#v0.1.0`. A branch or a commit hash is not a valid pin.
 MUST: Let a Repository config add rules and tighten Org layer rules. A Repository config never contradicts or loosens an Org layer rule.
@@ -23,6 +23,8 @@ Repositories that run the factory had to copy `.sandcastle/` and keep the copies
 - The **Repository config** holds what one repository decides for itself.
 
 A git tag gives adopters a fixed version to read and a deliberate step to update it. Running this repository from its latest release means the factory reviews its own changes with a version that a person already approved.
+
+This repository's own `.github/` workflows run the factory on itself and don't ship in the package. They may name the owner, for example to call the organization's shared actions (R-FACTORY-003). A reusable workflow that the package ships lives outside `.github/` and stays under the rule.
 
 ## Verify
 

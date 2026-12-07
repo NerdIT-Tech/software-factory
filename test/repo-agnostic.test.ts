@@ -2,8 +2,13 @@
 // or to the repositories that adopt it. Only the Repository config, which
 // lives in .factory/, may name a repository and its domain. Documentation may
 // name the owner and the adopters, so this test scans code, prompts, and
-// workflows, not Markdown. The terms are built from parts, so this file
+// tests, not Markdown. The terms are built from parts, so this file
 // doesn't contain them.
+//
+// R-FACTORY-001 binds what the package ships. This repository's own .github/
+// workflows run the factory on itself and aren't shipped, so they may name the
+// owner, for example to call its shared actions. A reusable workflow that the
+// package ships lives outside .github/ and stays under the rule.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -13,8 +18,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Directories that hold no base code: dependencies, history, the development container, the Repository config, and documentation. */
-const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", `.${["dev", "container"].join("")}`, ".factory", "docs"]);
+/** Directories that hold no shipped code: dependencies, history, the development container, this repository's own workflows, the Repository config, and documentation. */
+const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", `.${["dev", "container"].join("")}`, ".github", ".factory", "docs"]);
 
 /** Files that hold no base code: Markdown, the license, lockfiles, and release bookkeeping. */
 const SKIPPED_FILE = /\.md$|^LICENSE$|^package-lock\.json$|^\.release-please-.*\.json$/;
@@ -51,7 +56,7 @@ describe("the factory base", () => {
     assert.ok(walk(root).some((path) => path.endsWith("run.ts")));
   });
 
-  it("names neither its owner nor an adopter outside .factory/", () => {
+  it("names neither its owner nor an adopter outside .github/ and .factory/", () => {
     const hits = walk(root).flatMap((path) => {
       const text = withoutPackageName(path, readFileSync(path, "utf8"));
       return FORBIDDEN.filter(({ pattern }) => pattern.test(text)).map(({ term }) => `${relative(root, path)}: ${term}`);

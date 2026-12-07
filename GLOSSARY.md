@@ -47,3 +47,11 @@ _Avoid_: status, state, phase
 **Door**:
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
 _Avoid_: risk level, severity
+
+**Agent step**:
+A workflow step that runs a factory job whose manifest credential is `agent`. It is the only step where a model runs and the only step that holds the model credential.
+_Avoid_: model step, AI step
+
+**Deterministic job**:
+A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
+_Avoid_: script, plain job
