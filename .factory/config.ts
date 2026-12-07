@@ -16,6 +16,12 @@ const publishedSurface: DoorRule = ({ paths }) => {
   return touched === undefined ? undefined : { door: "one-way", reason: `it changes the published surface in ${touched}` };
 };
 
+/** The area of every path that `AREAS` doesn't map: `test/`, the lockfile, and so on. */
+const FALLBACK_AREA = "deps";
+
+/** The minor areas: they give way to any other area in a change. */
+const MINOR_AREAS: readonly string[] = ["docs", FALLBACK_AREA];
+
 /** The areas of the base, by top-level directory. The first match wins. */
 const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^spec\//, "spec"],
@@ -33,13 +39,19 @@ const AREAS: readonly (readonly [RegExp, string])[] = [
 ];
 
 function areaOf(path: string): string {
-  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
+  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? FALLBACK_AREA;
 }
 
-/** One Conventional Commit scope for a change. `docs` gives way to any other area. */
+/**
+ * One Conventional Commit scope for a change. `docs` and `deps` (which holds
+ * `test/`, the lockfile, and other unmapped paths) give way to any other area,
+ * so a change and its tests share one scope.
+ */
 function prScope(paths: readonly string[]): ScopeResult {
   const areas = new Set(paths.map(areaOf));
-  if (areas.size > 1) areas.delete("docs");
+  for (const minor of MINOR_AREAS) {
+    if (areas.size > 1) areas.delete(minor);
+  }
   if (areas.size > 1) {
     return { error: `the change spans several areas: ${[...areas].sort().join(", ")}` };
   }
