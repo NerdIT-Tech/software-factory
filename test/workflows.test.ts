@@ -240,6 +240,19 @@ ${steps}`;
     assert.deepEqual(rules("      - name: Two lines\n        run: |\n          npm ci\n          npm test\n"), ["one-line-run"]);
   });
 
+  it("reports a chained or piped command in run", () => {
+    for (const run of ["npm ci && git push", "npm run x | sh", "npm ci; rm -rf x", "npm run x $(whoami)", "npm run x > out"]) {
+      assert.deepEqual(rules(`      - name: Chain\n        run: ${run}\n`), ["one-line-run"], run);
+    }
+  });
+
+  it("reports the model credential passed to a reusable workflow job", () => {
+    const job = (extra: string) => `name: t\non: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/actions/x\n${extra}`;
+    for (const extra of ["    secrets:\n      CLAUDE_CODE_OAUTH_TOKEN: x\n", "    secrets: inherit\n"]) {
+      assert.deepEqual(checkStepRules("inline.yml", job(extra), MANIFEST).map(({ rule }) => rule), ["model-credential"]);
+    }
+  });
+
   it("reports a git command in run", () => {
     assert.deepEqual(rules('      - name: Branch\n        run: git checkout -b "$BRANCH"\n'), ["one-line-run"]);
   });
@@ -317,7 +330,7 @@ const BASELINE: BaselineEntry[] = [
 ];
 
 describe("the step rule baseline", () => {
-  const entry = (rule: string, job: string, step: string): BaselineEntry => ({ file: "x.yml", rule, job, step });
+  const entry = (rule: StepRule, job: string, step: string): BaselineEntry => ({ file: "x.yml", rule, job, step });
   const violation = (rule: StepRule, job: string, step: string): StepViolation => ({ file: "x.yml", job, step, rule, message: "" });
 
   it("accepts violations that match the baseline exactly", () => {

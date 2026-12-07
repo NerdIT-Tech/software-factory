@@ -16,7 +16,7 @@ MUST: Take every action from one of three tiers, and prefer them in this order:
 
 MUST: Make each deterministic job safe to run again. Give it a test that runs it twice against the fake host and checks that the second run changes nothing.
 MUST NOT: Use an action that is on no tier. Adding an action to the allowlist is a deliberate change to `shared/workflow-rules.ts`.
-SHOULD: Remove a baseline entry in the change that fixes its step, and never add one.
+MUST NOT: Add a baseline entry. The test fails on a stale entry, so remove an entry in the change that fixes its step.
 
 ## Allowlist
 

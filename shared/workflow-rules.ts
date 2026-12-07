@@ -382,7 +382,7 @@ export type StepRule = "one-line-run" | "model-credential" | "action-pin" | "act
 /** One known violation. The step is identified by its job and name, so moving a step doesn't change it. */
 export interface BaselineEntry {
   readonly file: string;
-  readonly rule: string;
+  readonly rule: StepRule;
   readonly job: string;
   readonly step: string;
 }
@@ -397,6 +397,8 @@ export const ORG_ACTIONS_REPOSITORY = `${ORG_OWNER}/.github`;
 const TIER_1_ALLOWLIST: ReadonlySet<string> = new Set(["jdx/mise-action", "googleapis/release-please-action"]);
 
 const ONE_LINE_RUN = /^(node_modules\/\.bin\/tsx run\.ts [\w:-]+|npm run [\w:-]+|npm ci)(\s|$)/;
+/** Shell operators and substitutions that turn a one-line call into a script. */
+const SHELL_OPERATORS = /&&|\|\||[;|<>`]|\$\(/;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 const VERSION_COMMENT = /^\s*v?\d+(\.\d+)+/;
 /** A component version tag: `<component>-v<major>.<minor>.<patch>`. */
@@ -463,13 +465,19 @@ export function checkStepRules(file: string, source: string, manifest: Manifest)
 
   for (const [job, jobValue] of Object.entries(jobs)) {
     const jobData = asRecord(jobValue);
-    if (typeof jobData["uses"] === "string") checkUses(job, "(reusable workflow)", jobData["uses"], commentOn(document.getIn(["jobs", job], true), "uses"));
+    if (typeof jobData["uses"] === "string") {
+      checkUses(job, "(reusable workflow)", jobData["uses"], commentOn(document.getIn(["jobs", job], true), "uses"));
+      const passed = JSON.stringify([data["env"], jobData["with"], jobData["secrets"]]);
+      if (passed.includes(AGENT_CREDENTIAL) || jobData["secrets"] === "inherit") {
+        report(job, "(reusable workflow)", "model-credential", `${AGENT_CREDENTIAL} reaches a job that isn't an Agent step`);
+      }
+    }
     const steps = Array.isArray(jobData["steps"]) ? (jobData["steps"] as unknown[]).map(asRecord) : [];
     const stepNodes = document.getIn(["jobs", job, "steps"], true);
     steps.forEach((step, index) => {
       const label = stepLabel(step, index);
       const run = typeof step["run"] === "string" ? step["run"] : undefined;
-      if (run !== undefined && (run.trim().includes("\n") || !ONE_LINE_RUN.test(run.trim()))) {
+      if (run !== undefined && (run.trim().includes("\n") || !ONE_LINE_RUN.test(run.trim()) || SHELL_OPERATORS.test(run))) {
         report(job, label, "one-line-run", "a run step must be one line that starts with node_modules/.bin/tsx run.ts <job>, npm run <script>, or npm ci");
       }
       const factory = jobsRunBy(run ?? "")[0];
