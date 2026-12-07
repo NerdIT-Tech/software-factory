@@ -85,7 +85,7 @@ An ordered set of loosely coupled Steps that a job runs, where each Step takes t
 _Avoid_: stage, pipeline
 
 **Deterministic job**:
-A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
+A Step that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
 _Avoid_: script, plain job
 
 ### Issue relationships
