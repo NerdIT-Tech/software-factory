@@ -23,7 +23,8 @@ The issue is the spec.
 
    {{STANDARDS}}
 
-2. Read the code and tests that the spec's "Files" section names.
+2. Read the code and tests that the spec's "Files" and "Depends on" sections
+   name. Don't change a path that only "Depends on" lists.
 3. If a comment on the issue says a previous run failed, fix that cause first.
 4. Check that the spec still applies. If the code changed so that it doesn't,
    stop with `SPEC_STALE`.
