@@ -85,8 +85,8 @@ An ordered set of loosely coupled Steps that a job runs, where each Step takes t
 _Avoid_: stage, pipeline
 
 **Deterministic job**:
-A Step that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
-_Avoid_: script, plain job
+A Step that holds no model credential. It is the counterpart of an Agent step. It is safe to run again, so a second run against the same state changes nothing.
+_Avoid_: script, plain job, deterministic step
 
 ### Issue relationships
 
