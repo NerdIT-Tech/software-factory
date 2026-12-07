@@ -3,8 +3,16 @@
 // Spelling follows the convention "namespace: value", with a space after the
 // colon. The names match the other factories that share this base.
 //
-// Only lifecycle.ts writes these labels. The guard in workflows.test.ts fails
-// when any other file contains one of these names.
+// These files write labels:
+// - shared/lifecycle.ts returns the edits. shared/issue.ts applies the issue
+//   edits, and pr-review/jobs.ts and address-review/jobs.ts apply the pull
+//   request edits.
+// - spec/jobs.ts creates each extra spec issue with the candidate label.
+// - address-review/jobs.ts adds the human-review label itself.
+// - shared/ensure-labels.ts creates the labels in the repository.
+//
+// The guard in workflows.test.ts fails when any other file contains one of
+// these names.
 
 export const LABELS = {
   // Issue status. An issue carries at most one of these at a time.

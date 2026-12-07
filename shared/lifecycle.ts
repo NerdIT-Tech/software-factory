@@ -206,32 +206,10 @@ export function isPickable(labels: readonly string[]): boolean {
 // Pull requests
 // ---------------------------------------------------------------------------
 
-export const PR_STAGES = ["Open", "Reviewed", "Addressing1", "Addressing2", "NeedsHuman", "Merged", "Closed"] as const;
-export type PrStage = (typeof PR_STAGES)[number];
-
 /** The addresser gets this many rounds on a pull request. */
 export const MAX_ADDRESS_ROUNDS = 2;
 
 export type Door = "one-way" | "two-way";
-
-export interface PrFacts {
-  readonly labels: readonly string[];
-  /** The number of address rounds already pushed. */
-  readonly addressRounds: number;
-  readonly merged: boolean;
-  readonly closed: boolean;
-}
-
-/** Returns the pull request's stage. The first matching rule wins. */
-export function prStageOf(facts: PrFacts): PrStage {
-  if (facts.merged) return "Merged";
-  if (facts.closed) return "Closed";
-  if (facts.labels.includes(L.needsHuman)) return "NeedsHuman";
-  if (facts.addressRounds >= MAX_ADDRESS_ROUNDS) return "Addressing2";
-  if (facts.addressRounds === 1) return "Addressing1";
-  if (facts.labels.includes(L.doorOneWay) || facts.labels.includes(L.doorTwoWay)) return "Reviewed";
-  return "Open";
-}
 
 /** Returns the label edit that a review makes: set the door, and set or clear the human-review mark. */
 export function reviewEdit(labels: readonly string[], door: Door, humanReview: boolean): Edit {
@@ -260,9 +238,4 @@ export function addressDecision(door: Door, addressRounds: number): "address" | 
     return "needs-human";
   }
   return "address";
-}
-
-/** Returns the edit that marks a spec as drifted, or an empty edit when it already is. */
-export function driftEdit(labels: readonly string[]): Edit {
-  return { add: labels.includes(L.drifted) ? [] : [L.drifted], remove: [] };
 }

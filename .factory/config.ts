@@ -57,9 +57,9 @@ function prScope(paths: readonly string[]): ScopeResult {
   for (const minor of MINOR_AREAS) {
     if (areas.size > 1) areas.delete(minor);
   }
-  const others = [...areas].filter((area) => !HUB_AREAS.includes(area));
-  if (others.length <= 1) return { scope: others[0] ?? [...areas][0] ?? "docs" };
-  return { error: `the change spans several areas: ${others.sort().join(", ")}` };
+  const nonHubAreas = [...areas].filter((area) => !HUB_AREAS.includes(area));
+  if (nonHubAreas.length <= 1) return { scope: nonHubAreas[0] ?? [...areas][0] ?? "docs" };
+  return { error: `the change spans several areas: ${[...nonHubAreas].sort().join(", ")}` };
 }
 
 export const config: RepoConfig = {
