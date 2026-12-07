@@ -65,5 +65,5 @@ A workflow step that runs a Step whose manifest credential is `agent`. It is the
 _Avoid_: model step, AI step
 
 **Deterministic job**:
-A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
+A Step that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
 _Avoid_: script, plain job
