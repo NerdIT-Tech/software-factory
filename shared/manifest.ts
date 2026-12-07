@@ -47,7 +47,7 @@ const requiredRunnerVariable = { required: true } as const;
 const NO_REPO = { contents: "read" } as const;
 
 /** Settings that every job shares: `main` reads them for every job. A job's own declaration wins. */
-export const SHARED_ENV: Readonly<Record<string, EnvDecl>> = { FACTORY_APP_SLUG: optionalInput(), APP_TOKEN: optionalInput() };
+const SHARED_ENV: Readonly<Record<string, EnvDecl>> = { FACTORY_APP_SLUG: optionalInput(), APP_TOKEN: optionalInput() };
 export const SHARED_RUNNER: Readonly<Record<string, { readonly required: boolean }>> = { GITHUB_REPOSITORY: requiredRunnerVariable };
 
 export const MANIFEST = {

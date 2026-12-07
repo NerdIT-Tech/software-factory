@@ -16,8 +16,11 @@ const publishedSurface: DoorRule = ({ paths }) => {
   return touched === undefined ? undefined : { door: "one-way", reason: `it changes the published surface in ${touched}` };
 };
 
+/** The area of every path that `AREAS` doesn't map: `test/`, the lockfile, and so on. */
+const FALLBACK_AREA = "deps";
+
 /** The minor areas: they give way to any other area in a change. */
-const MINOR_AREAS: readonly string[] = ["docs", "deps"];
+const MINOR_AREAS: readonly string[] = ["docs", FALLBACK_AREA];
 
 /** The areas of the base, by top-level directory. The first match wins. */
 const AREAS: readonly (readonly [RegExp, string])[] = [
@@ -36,8 +39,7 @@ const AREAS: readonly (readonly [RegExp, string])[] = [
 ];
 
 function areaOf(path: string): string {
-  // `deps` is the fallback for every path that `AREAS` doesn't map: `test/`, the lockfile, and so on.
-  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? "deps";
+  return AREAS.find(([pattern]) => pattern.test(path))?.[1] ?? FALLBACK_AREA;
 }
 
 /**
