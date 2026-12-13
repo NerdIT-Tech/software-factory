@@ -33,7 +33,7 @@ The body of an issue after the specifier expands it. A Spec targets exactly one 
 _Avoid_: ticket, requirements document, feature request
 
 **Spec scope**:
-The behavior that a Spec's user stories, acceptance criteria, and testing decisions require. The Spec's "Out of scope" section is binding. The implementer builds the Spec scope and nothing more, and the reviewer reports anything beyond it.
+The behavior that a Spec's user stories, acceptance criteria, and testing decisions require. The Spec's "Out of scope" section is binding. The implementer builds the Spec scope and nothing more, and the reviewer reports anything beyond it. When a Spec has Stories, each pull request covers one Story, so work from another Story counts as out of scope.
 _Avoid_: requirements, boundary
 
 **Spec template**:
@@ -43,6 +43,10 @@ _Avoid_: spec format, spec schema
 **Stage**:
 Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.
 _Avoid_: status, state, phase
+
+**Blocked**:
+The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent.
+_Avoid_: stuck, failed
 
 **Door**:
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
@@ -55,3 +59,29 @@ _Avoid_: model step, AI step
 **Deterministic job**:
 A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
 _Avoid_: script, plain job
+
+### Issue relationships
+
+**Dependency**:
+A link that says one issue can't start until another issue is done. It is GitHub's native "blocked by" link, whether the factory or a person adds it, in this repository or another one.
+_Avoid_: blocked (reserve for the Blocked stage), prerequisite, relates to
+
+**Blocker**:
+The issue that a Dependency waits on. Any issue can be a Blocker, including a Parent, an issue that the factory doesn't track, or an issue in another repository. A Blocker is cleared only when it closes as completed. Its stage doesn't matter.
+_Avoid_: blocking issue, prerequisite
+
+**Broken dependency**:
+A Dependency whose Blocker closed as not planned or as a duplicate, so the work it promised never happened. A person decides what the waiting issue needs next.
+_Avoid_: cleared, resolved
+
+**Waiting**:
+The condition of an issue that has a Blocker that isn't cleared, either its own or one that belongs to its Parent.
+_Avoid_: blocked (reserve for the Blocked stage), pending
+
+**Parent**:
+An issue whose body is a Spec and whose sub-issues are that Spec's Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent, and only its direct sub-issues are Stories. The factory ignores any other sub-issue link. A Parent doesn't set the order of its Stories. Only a Dependency does.
+_Avoid_: epic, umbrella, tracking issue
+
+**Story**:
+A sub-issue of a Parent that holds one user story from the Parent's Spec and that story's acceptance criteria. The Parent's Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
+_Avoid_: child, task, sub-task
