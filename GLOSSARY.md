@@ -33,7 +33,7 @@ The body of an issue after the specifier expands it. A Spec targets exactly one 
 _Avoid_: ticket, requirements document, feature request
 
 **Spec scope**:
-The behavior that a Spec's user stories, acceptance criteria, and testing decisions require. The Spec's "Out of scope" section is binding. The implementer builds the Spec scope and nothing more, and the reviewer reports anything beyond it. When a Spec has Stories, each pull request covers one Story, so work from another Story counts as out of scope.
+The behavior that a Spec's user stories, acceptance criteria, and testing decisions require. The Spec's "Out of scope" section is binding. The implementer builds the Spec scope and nothing more, and the reviewer reports anything beyond it. When a Spec has Stories, each pull request covers one Story. That Story's Spec scope is its user story and acceptance criteria, plus the Parent's testing decisions that test them, and the Parent's "Out of scope" section binds it. Work from another Story is out of scope.
 _Avoid_: requirements, boundary
 
 **Spec template**:
