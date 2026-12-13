@@ -11,7 +11,7 @@
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, formatIssue, type Issue } from "../shared/issue.ts";
-import { LABELS } from "../shared/labels.ts";
+import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
@@ -98,14 +98,24 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
     return;
   }
   await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(issue.body), input.specBase));
-  await applyEvent(host, issue.number, "spec-finished");
+  const current = await host.issues.view(issue.number);
+  // A run that repeats on the same result finds the issue already Specced.
+  if (stageOf(current.labels) !== "Specced") {
+    await applyEvent(host, issue.number, "spec-finished");
+  }
+  const wanted = scopeLabel(first.scope);
+  const stale = current.labels.filter((label) => isScopeLabel(label) && label !== wanted);
+  const missing = current.labels.includes(wanted) ? [] : [wanted];
+  if (missing.length > 0 || stale.length > 0) {
+    await host.issues.editLabels(issue.number, { add: missing, remove: stale });
+  }
   const opened: number[] = [];
   for (const spec of others) {
     opened.push(
       await host.issues.create({
         title: `${issue.title} (${spec.scope})`,
         body: composeBody(spec.text, `Split from #${issue.number}.`, input.specBase),
-        labels: [LABELS.candidate],
+        labels: [LABELS.candidate, scopeLabel(spec.scope)],
       }),
     );
   }
