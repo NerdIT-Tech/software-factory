@@ -105,18 +105,13 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   if (!repeated) {
     await applyEvent(host, issue.number, "spec-finished");
   }
-  const wanted = scopeLabel(first.scope);
-  const stale = current.labels.filter((label) => isScopeLabel(label) && label !== wanted);
-  const needsWanted = !current.labels.includes(wanted);
-  if (needsWanted || stale.length > 0) {
-    await host.issues.editLabels(issue.number, { add: needsWanted ? [wanted] : [], remove: stale });
-  }
+  await syncScopeLabel(host, current, first.scope);
   // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
   const note = `Split from #${issue.number}.`;
-  const existing = await host.issues.list(LABELS.candidate);
+  const openCandidates = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
   for (const spec of others) {
-    const found = existing.find((other) => other.labels.includes(scopeLabel(spec.scope)) && other.body.includes(note));
+    const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && other.body.includes(note));
     opened.push(
       found?.number ??
         (await host.issues.create({
@@ -127,7 +122,20 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
     );
   }
   const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${opened.map((number) => `#${number}`).join(", ")}.`;
-  await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split} Review it. To start the implementer, add the implement label.`);
+  // A repeat run already told the reader; a second comment would only duplicate it.
+  if (!repeated) {
+    await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split} Review it. To start the implementer, add the implement label.`);
+  }
+}
+
+/** Gives the issue the scope label of its spec and removes any other scope label. Changes nothing when the labels already match. */
+async function syncScopeLabel(host: FactoryHost, issue: Issue, scope: string): Promise<void> {
+  const scopeLabelToAdd = scopeLabel(scope);
+  const staleScopeLabels = issue.labels.filter((label) => isScopeLabel(label) && label !== scopeLabelToAdd);
+  const missing = !issue.labels.includes(scopeLabelToAdd);
+  if (missing || staleScopeLabels.length > 0) {
+    await host.issues.editLabels(issue.number, { add: missing ? [scopeLabelToAdd] : [], remove: staleScopeLabels });
+  }
 }
 
 /** The blocked job: the agent job failed or was cancelled, so no result exists. */
