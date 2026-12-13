@@ -10,14 +10,13 @@
 
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
-import { applyEvent, formatIssue, type Issue } from "../shared/issue.ts";
+import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
-import { loadPrompt, repoValues } from "../shared/prompt.ts";
-import { agentRequest } from "../shared/runner.ts";
+import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
-import { composeBody, filesOf, originalNoteOf, specProblems } from "./spec-output.ts";
-import { loadTemplate, templateNameFor } from "./spec-template.ts";
+import { composeBody, originalNoteOf } from "./spec-output.ts";
+import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs } from "./steps.ts";
 
 export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue };
 
@@ -34,10 +33,11 @@ export interface SpecResult {
   readonly specs?: readonly ScopedSpec[];
 }
 
-/** Returns the text of each `<spec>` block inside the specifier's `<specs>` output. */
-function specBlocks(output: string): string[] {
-  return [...output.matchAll(/<spec>([\s\S]*?)<\/spec>/g)].map((match) => (match[1] ?? "").trim());
-}
+/** Picks the template and fills the prompt. An error here is a bug in the factory, so it isn't a spec problem. */
+const prepareGroup = stepGroup("spec:prepare", selectTemplate, buildPrompt);
+
+/** Runs the specifier, then checks its output and assigns each spec its scope. */
+const checkGroup = stepGroup("spec:check", runSpecifier, parseOutput, validateSpecs, assignScopes);
 
 /** The fetch job: reads the issue and decides whether the spec flow may run on it. */
 export async function specFetch(host: FactoryHost, input: { readonly issueNumber: number }): Promise<FetchResult> {
@@ -54,35 +54,12 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
 
 /** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
 export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly cwd?: string }): Promise<SpecResult> {
-  const { issue } = input;
-  const values = repoValues(config);
-  const template = loadTemplate(templateNameFor(issue.labels, config), values);
-  const prompt = loadPrompt("specifier", { ...values, ISSUE_NUMBER: String(issue.number), ISSUE_CONTEXT: formatIssue(issue), TEMPLATE: template.text });
+  const prepared = await prepareGroup.run(host, { config, issue: input.issue, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
   try {
-    const run = await host.agent.runForText(
-      agentRequest(config, { role: "specifier", access: "read-only", prompt, name: `spec-${issue.number}`, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) }),
-      "specs",
-    );
-    const texts = specBlocks(run.output);
-    if (texts.length === 0) {
-      return { ok: false, problems: ["the output has no <spec> block inside <specs>"] };
-    }
-    const problems: string[] = [];
-    const specs: ScopedSpec[] = [];
-    for (const [index, text] of texts.entries()) {
-      const label = texts.length === 1 ? "" : `spec ${index + 1}: `;
-      problems.push(...(await specProblems(text, template.required, config, host.git.revision("HEAD"))).map((problem) => `${label}${problem}`));
-      const scoped = config.prScope(filesOf(text));
-      if ("scope" in scoped) {
-        if (specs.some((spec) => spec.scope === scoped.scope)) {
-          problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
-        }
-        specs.push({ text, scope: scoped.scope });
-      }
-    }
-    return problems.length === 0 ? { ok: true, problems, specs } : { ok: false, problems };
+    return await checkGroup.run(host, prepared);
   } catch (error) {
-    return { ok: false, problems: [error instanceof Error ? error.message : String(error)] };
+    const cause = error instanceof StepError ? error.cause : error;
+    return { ok: false, problems: [cause instanceof Error ? cause.message : String(cause)] };
   }
 }
 
