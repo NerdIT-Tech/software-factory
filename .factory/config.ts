@@ -22,6 +22,9 @@ const FALLBACK_AREA = "deps";
 /** The minor areas: they give way to any other area in a change. */
 const MINOR_AREAS: readonly string[] = ["docs", FALLBACK_AREA];
 
+/** The hub areas: they give way to one other area in a change, but not to two. */
+const HUB_AREAS: readonly string[] = ["shared"];
+
 /** The areas of the base, by top-level directory. The first match wins. */
 const AREAS: readonly (readonly [RegExp, string])[] = [
   [/^spec\//, "spec"],
@@ -45,17 +48,18 @@ function areaOf(path: string): string {
 /**
  * One Conventional Commit scope for a change. `docs` and `deps` (which holds
  * `test/`, the lockfile, and other unmapped paths) give way to any other area,
- * so a change and its tests share one scope.
+ * so a change and its tests share one scope. `shared` gives way to exactly one
+ * other area, so a change to `shared/` and one job group takes the job group's
+ * scope; two job groups are still refused.
  */
 function prScope(paths: readonly string[]): ScopeResult {
   const areas = new Set(paths.map(areaOf));
   for (const minor of MINOR_AREAS) {
     if (areas.size > 1) areas.delete(minor);
   }
-  if (areas.size > 1) {
-    return { error: `the change spans several areas: ${[...areas].sort().join(", ")}` };
-  }
-  return { scope: [...areas][0] ?? "docs" };
+  const nonHubAreas = [...areas].filter((area) => !HUB_AREAS.includes(area));
+  if (nonHubAreas.length <= 1) return { scope: nonHubAreas[0] ?? [...areas][0] ?? "docs" };
+  return { error: `the change spans several areas: ${[...nonHubAreas].sort().join(", ")}` };
 }
 
 export const config: RepoConfig = {
@@ -90,6 +94,7 @@ export const config: RepoConfig = {
     breaking:
       "A change to `contract.ts`, `testing.ts`, the `software-factory` command, the package manifest, or a role prompt changes what adopting repositories see. Removing or renaming an export or a command is breaking.",
     door: "A change to the published surface (`contract.ts`, `testing.ts`, `bin/`, `package.json`, or `prompts/`) is one-way, because adopting repositories pin a release tag and read it. A change to a protected path in the human-review tier is also one-way.",
-    specRules: "A Spec targets exactly one area of the base: spec, implement, review, address, closeout, setup, prompts, shared, cli, ci, release, or docs.",
+    specRules:
+      "A Spec targets exactly one area of the base: spec, implement, review, address, closeout, setup, prompts, shared, cli, ci, release, or docs. `docs` and `deps` give way to any one area. `shared` gives way to one other area, so a change to `shared/` and one job group takes the job group's scope.",
   },
 };

@@ -178,6 +178,13 @@ describe("the spec flow", () => {
     assert.match(host.issue(number).comments.at(-1) ?? "", /several scopes/);
   });
 
+  it("accepts a spec whose Depends on lists a path in another scope", async () => {
+    const { host, number } = setup();
+    host.script("specifier", reply(GOOD.replace("## Acceptance criteria", "## Depends on\n- pkg/gadget/main.txt\n\n## Acceptance criteria")));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+  });
+
   it("requires the repository's extra sections and rules", async () => {
     const { host, number } = setup();
     const newComponent = GOOD.replaceAll("widget", "gadget").replace("- tests/gadget/main.test\n", "");

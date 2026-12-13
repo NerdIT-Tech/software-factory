@@ -18,7 +18,14 @@ behavior wins when two documented behaviors conflict.
 ### Files
 
 A bullet list of the repository paths that the fix will probably touch. Use one
-path per bullet. List a path only when you expect to change it or depend on it.
+path per bullet. List a path only when you expect to change it. The scope check
+reads this section.
+
+### Depends on (optional)
+
+A bullet list of the repository paths that the fix reads but doesn't change, one
+path per bullet. The scope check ignores this section, and the implementer
+doesn't change these paths. Leave the section out when there are none.
 
 ### Acceptance criteria
 
