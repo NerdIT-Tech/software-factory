@@ -69,9 +69,11 @@ export interface ParsedSpecs extends InContext {
   readonly problems: readonly string[];
 }
 
-/** One spec that the specifier wrote, with the problems found in it, each already prefixed with its spec number. */
+/** One spec that the specifier wrote, with the problems found in it, each already prefixed with its label. */
 export interface SpecDraft {
   readonly text: string;
+  /** The prefix that names this spec in a problem message, from `specLabel`. */
+  readonly label: string;
   readonly problems: readonly string[];
 }
 
@@ -133,7 +135,7 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
   for (const [index, text] of input.texts.entries()) {
     const label = specLabel(input.texts.length, index);
     const found = await specProblems(text, template.required, config, host.git.revision("HEAD"));
-    drafts.push({ text, problems: found.map((problem) => `${label}${problem}`) });
+    drafts.push({ text, label, problems: found.map((problem) => `${label}${problem}`) });
   }
   return { context: input.context, drafts, problems: input.problems };
 });
@@ -142,13 +144,12 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
 export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSpecs): SpecResult => {
   const problems = [...input.problems];
   const specs: ScopedSpec[] = [];
-  for (const [index, draft] of input.drafts.entries()) {
-    const label = specLabel(input.drafts.length, index);
+  for (const draft of input.drafts) {
     problems.push(...draft.problems);
     const scoped = input.context.config.prScope(filesOf(draft.text));
     if ("scope" in scoped) {
       if (specs.some((spec) => spec.scope === scoped.scope)) {
-        problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
+        problems.push(`${draft.label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
       }
       specs.push({ text: draft.text, scope: scoped.scope });
     }

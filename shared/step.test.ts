@@ -31,29 +31,23 @@ describe("stepGroup", () => {
     });
   });
 
-  it("gives a deterministic step no model runner and an agentic step one", async () => {
-    const seen: Record<string, boolean> = {};
-    const group = stepGroup(
-      "access",
-      deterministicStep("plain", (input: null, host) => {
-        seen["plain"] = (host as { agent?: unknown }).agent !== undefined;
-        return input;
-      }),
-      agenticStep("model", (input: null, host) => {
-        seen["model"] = host.agent !== undefined;
-        return input;
-      }),
-    );
-    await group.run(new FakeHost(), null);
-    assert.deepEqual(seen, { plain: false, model: true });
-  });
-
-  it("lets a deterministic step use every other host member", async () => {
+  it("gives a deterministic step no model runner, but the rest of the host, and an agentic step the runner", async () => {
     const host = new FakeHost();
+    const seen: Record<string, unknown> = {};
     const group = stepGroup(
       "access",
-      deterministicStep("plain", async (_input: null, step) => ({ base: await step.git.mergeBase("main", "feature"), issues: step.issues === host.issues })),
+      deterministicStep("plain", async (input: null, step) => {
+        seen["plain"] = (step as { agent?: unknown }).agent !== undefined;
+        seen["base"] = await step.git.mergeBase("main", "feature");
+        seen["issues"] = step.issues === host.issues;
+        return input;
+      }),
+      agenticStep("model", (input: null, step) => {
+        seen["model"] = step.agent !== undefined;
+        return input;
+      }),
     );
-    assert.deepEqual(await group.run(host, null), { base: "base", issues: true });
+    await group.run(host, null);
+    assert.deepEqual(seen, { plain: false, base: "base", issues: true, model: true });
   });
 });
