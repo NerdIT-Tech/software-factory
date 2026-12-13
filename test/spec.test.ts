@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { LABELS, scopeLabel } from "../shared/labels.ts";
-import { stageOf } from "../shared/lifecycle.ts";
+import { plan, stageOf } from "../shared/lifecycle.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runSpec } from "./harness.ts";
@@ -227,12 +227,28 @@ describe("the spec flow", () => {
     assert.ok(other.labels.includes(LABELS.candidate));
   });
 
+  it("opens no extra issue and posts no second comment when the apply step repeats on a split result", async () => {
+    const { host, number } = setup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    const split = () => `<specs>\n<spec>\n${GOOD}\n</spec>\n<spec>\n${GOOD.replaceAll("widget", "gadget")}\n</spec>\n</specs>`;
+    host.script("specifier", split, split);
+    const result = await specAgent(host, config, { issue: host.issue(number) });
+    await specApply(host, { issue: host.issue(number), result });
+    const before = { labels: [...host.issue(number).labels], comments: host.issue(number).comments.length };
+    await specApply(host, { issue: host.issue(number), result });
+    assert.throws(() => host.issue(number + 2));
+    assert.deepEqual(host.issue(number).labels, before.labels);
+    assert.equal(host.issue(number).comments.length, before.comments);
+  });
+
   it("replaces the old scope label when a new spec changes the scope", async () => {
     const { host, number } = setup();
     host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
     host.script("specifier", reply(GOOD), reply(GOOD.replaceAll("widget", "gadget")));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
-    host.issue(number).labels.splice(0, host.issue(number).labels.length, LABELS.spec, "scope: widget");
+    const asked = plan(host.issue(number).labels, "human-requests-spec");
+    assert.ok(asked);
+    await host.issues.editLabels(number, asked.edit);
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     const scopes = host.issue(number).labels.filter((label) => label.startsWith("scope: "));
     assert.deepEqual(scopes, ["scope: gadget"]);
