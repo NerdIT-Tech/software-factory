@@ -100,8 +100,8 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   const current = await host.issues.view(issue.number);
   // A run that repeats on the same result finds the issue already Specced.
   const repeated = stageOf(current.labels) === "Specced";
+  await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(issue.body), input.specBase));
   if (!repeated) {
-    await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(issue.body), input.specBase));
     await applyEvent(host, issue.number, "spec-finished");
   }
   const wanted = scopeLabel(first.scope);
@@ -109,9 +109,6 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   const missing = current.labels.includes(wanted) ? [] : [wanted];
   if (missing.length > 0 || stale.length > 0) {
     await host.issues.editLabels(issue.number, { add: missing, remove: stale });
-  }
-  if (repeated) {
-    return;
   }
   const opened: number[] = [];
   for (const spec of others) {

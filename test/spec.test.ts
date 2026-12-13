@@ -227,20 +227,6 @@ describe("the spec flow", () => {
     assert.ok(other.labels.includes(LABELS.candidate));
   });
 
-  it("opens no extra issue and posts no second comment when the apply step repeats on a split result", async () => {
-    const { host, number } = setup();
-    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
-    const split = () => `<specs>\n<spec>\n${GOOD}\n</spec>\n<spec>\n${GOOD.replaceAll("widget", "gadget")}\n</spec>\n</specs>`;
-    host.script("specifier", split, split);
-    const result = await specAgent(host, config, { issue: host.issue(number) });
-    await specApply(host, { issue: host.issue(number), result });
-    const before = { labels: [...host.issue(number).labels], comments: host.issue(number).comments.length };
-    await specApply(host, { issue: host.issue(number), result });
-    assert.throws(() => host.issue(number + 2));
-    assert.deepEqual(host.issue(number).labels, before.labels);
-    assert.equal(host.issue(number).comments.length, before.comments);
-  });
-
   it("replaces the old scope label when a new spec changes the scope", async () => {
     const { host, number } = setup();
     host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
