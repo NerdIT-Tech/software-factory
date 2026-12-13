@@ -7,8 +7,6 @@
 
 import type { FactoryHost } from "./host.ts";
 
-export type StepKind = "deterministic" | "agentic";
-
 /** What a deterministic step sees of the host: everything except the model runner. */
 export type DeterministicHost = Omit<FactoryHost, "agent">;
 
@@ -48,7 +46,6 @@ export class StepError extends Error {
 }
 
 export interface StepGroup<In, Out> {
-  readonly name: string;
   run(host: FactoryHost, input: In): Promise<Out>;
 }
 
@@ -79,7 +76,6 @@ export function stepGroup<A, B, C, D, E, F>(
 ): StepGroup<A, F>;
 export function stepGroup(name: string, ...steps: AnyStep[]): StepGroup<unknown, unknown> {
   return {
-    name,
     async run(host, input) {
       let value: unknown = input;
       for (const step of steps) {

@@ -35,7 +35,7 @@ export interface Parsed {
   readonly config: RepoConfig;
   readonly template: SpecTemplate;
   readonly texts: readonly string[];
-  /** Set when the output has no spec. The later steps pass it on. */
+  /** Set when the output has no spec. `texts` is then empty, and `assignScopes` returns this result. */
   readonly failed?: SpecResult;
 }
 
@@ -93,13 +93,12 @@ export const parseOutput = deterministicStep("parse-output", (input: WithOutput)
 
 /** Checks each spec against the template and the repository's rules. */
 export const validateSpecs = deterministicStep("validate-specs", async (input: Parsed, host): Promise<Validated> => {
+  // A failed parse leaves no texts, so this loop has nothing to check.
   const problems: string[][] = [];
-  if (input.failed === undefined) {
-    for (const [index, text] of input.texts.entries()) {
-      const label = specLabel(input.texts.length, index);
-      const found = await specProblems(text, input.template.required, input.config, host.git.revision("HEAD"));
-      problems.push(found.map((problem) => `${label}${problem}`));
-    }
+  for (const [index, text] of input.texts.entries()) {
+    const label = specLabel(input.texts.length, index);
+    const found = await specProblems(text, input.template.required, input.config, host.git.revision("HEAD"));
+    problems.push(found.map((problem) => `${label}${problem}`));
   }
   return { ...input, problems };
 });
