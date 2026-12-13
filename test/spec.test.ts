@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { LABELS, scopeLabel } from "../shared/labels.ts";
+import { specAgent, specApply, specFetch } from "../spec/jobs.ts";
+import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runSpec } from "./harness.ts";
-import { specApply, specFetch, specAgent } from "../spec/jobs.ts";
 
 const GOOD = `## Problem statement
 The widget is slow.
@@ -211,7 +211,7 @@ describe("the spec flow", () => {
     host.script("specifier", reply(GOOD));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     const labels = host.issue(number).labels;
-    assert.ok(labels.includes("scope: widget"));
+    assert.ok(labels.includes(scopeLabel("widget")));
     assert.equal(stageOf(labels), "Specced");
   });
 
@@ -220,10 +220,10 @@ describe("the spec flow", () => {
     host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
     host.script("specifier", () => `<specs>\n<spec>\n${GOOD}\n</spec>\n<spec>\n${GOOD.replaceAll("widget", "gadget")}\n</spec>\n</specs>`);
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
-    assert.ok(host.issue(number).labels.includes("scope: widget"));
-    assert.ok(!host.issue(number).labels.includes("scope: gadget"));
+    assert.ok(host.issue(number).labels.includes(scopeLabel("widget")));
+    assert.ok(!host.issue(number).labels.includes(scopeLabel("gadget")));
     const other = host.issue(number + 1);
-    assert.ok(other.labels.includes("scope: gadget"));
+    assert.ok(other.labels.includes(scopeLabel("gadget")));
     assert.ok(other.labels.includes(LABELS.candidate));
   });
 
@@ -236,20 +236,20 @@ describe("the spec flow", () => {
     assert.ok(asked);
     await host.issues.editLabels(number, asked.edit);
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
-    const scopes = host.issue(number).labels.filter((label) => label.startsWith("scope: "));
-    assert.deepEqual(scopes, ["scope: gadget"]);
+    const scopes = host.issue(number).labels.filter((label) => isScopeLabel(label));
+    assert.deepEqual(scopes, [scopeLabel("gadget")]);
   });
 
   it("leaves the scope labels as they were when the spec run fails or retries", async () => {
-    const { host, number } = setup(["scope: gadget"]);
+    const { host, number } = setup([scopeLabel("gadget")]);
     const noFiles = GOOD.replace(/## Files\n[\s\S]*?\n\n/, "");
     host.script("specifier", reply(noFiles), reply(noFiles));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     assert.equal(stageOf(host.issue(number).labels), "Respeccing");
-    assert.deepEqual(host.issue(number).labels.filter((label) => label.startsWith("scope: ")), ["scope: gadget"]);
+    assert.deepEqual(host.issue(number).labels.filter((label) => isScopeLabel(label)), [scopeLabel("gadget")]);
     await runSpec(host, config, { eventName: "workflow_dispatch", issue: number });
     assert.equal(stageOf(host.issue(number).labels), "Blocked");
-    assert.deepEqual(host.issue(number).labels.filter((label) => label.startsWith("scope: ")), ["scope: gadget"]);
+    assert.deepEqual(host.issue(number).labels.filter((label) => isScopeLabel(label)), [scopeLabel("gadget")]);
   });
 
   it("leaves the same labels when the apply step runs twice on one result", async () => {
@@ -263,6 +263,18 @@ describe("the spec flow", () => {
     await specApply(host, { issue: fetched.issue, result });
     assert.deepEqual([...host.issue(number).labels].sort(), once);
     assert.ok(once.includes(scopeLabel("widget")));
+  });
+
+  it("opens each split issue once when the apply step runs twice on a split result", async () => {
+    const { host, number } = setup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    host.script("specifier", () => `<specs>\n<spec>\n${GOOD}\n</spec>\n<spec>\n${GOOD.replaceAll("widget", "gadget")}\n</spec>\n</specs>`);
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    const result = await specAgent(host, config, { issue: fetched.issue });
+    await specApply(host, { issue: fetched.issue, result });
+    await specApply(host, { issue: fetched.issue, result });
+    assert.equal((await host.issues.list(LABELS.candidate)).filter((issue) => issue.labels.includes(scopeLabel("gadget"))).length, 1);
   });
 
   it("skips an issue that isn't waiting for a spec", async () => {

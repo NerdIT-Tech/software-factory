@@ -97,6 +97,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
     await failSpec(host, issue.number, result.problems);
     return;
   }
+  // Read again: the issue the caller passed may predate an earlier run's label edits.
   const current = await host.issues.view(issue.number);
   // A run that repeats on the same result finds the issue already Specced.
   const repeated = stageOf(current.labels) === "Specced";
@@ -106,18 +107,23 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   }
   const wanted = scopeLabel(first.scope);
   const stale = current.labels.filter((label) => isScopeLabel(label) && label !== wanted);
-  const missing = current.labels.includes(wanted) ? [] : [wanted];
-  if (missing.length > 0 || stale.length > 0) {
-    await host.issues.editLabels(issue.number, { add: missing, remove: stale });
+  const needsWanted = !current.labels.includes(wanted);
+  if (needsWanted || stale.length > 0) {
+    await host.issues.editLabels(issue.number, { add: needsWanted ? [wanted] : [], remove: stale });
   }
+  // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
+  const note = `Split from #${issue.number}.`;
+  const existing = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
   for (const spec of others) {
+    const found = existing.find((other) => other.labels.includes(scopeLabel(spec.scope)) && other.body.includes(note));
     opened.push(
-      await host.issues.create({
-        title: `${issue.title} (${spec.scope})`,
-        body: composeBody(spec.text, `Split from #${issue.number}.`, input.specBase),
-        labels: [LABELS.candidate, scopeLabel(spec.scope)],
-      }),
+      found?.number ??
+        (await host.issues.create({
+          title: `${issue.title} (${spec.scope})`,
+          body: composeBody(spec.text, note, input.specBase),
+          labels: [LABELS.candidate, scopeLabel(spec.scope)],
+        })),
     );
   }
   const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${opened.map((number) => `#${number}`).join(", ")}.`;
