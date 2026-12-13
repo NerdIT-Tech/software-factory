@@ -14,7 +14,7 @@ import type { ExecOptions } from "./exec.ts";
 import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
 import type { AgentRequest, CheckBucket, CheckResult, FactoryHost, PrView } from "./host.ts";
-import { parseIssue } from "./issue.ts";
+import { parseIssue, type Issue } from "./issue.ts";
 import { editArgs, type Edit } from "./lifecycle.ts";
 
 export interface RealHostOptions {
@@ -115,6 +115,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
     await gh([kind, "edit", String(number), ...args]);
   };
 
+  /** The numbers of the open issues that block issue `number`. */
+  const openBlockers = async (number: number): Promise<number[]> => {
+    const result = await gh(["api", `repos/${repository}/issues/${number}/dependencies/blocked_by`, "--paginate", "--jq", '.[] | select(.state == "open") | .number'], { allowFailure: true });
+    return result.exitCode === 0 ? lines(result.stdout).map(Number) : [];
+  };
+  const withBlockers = async (issue: Issue): Promise<Issue> => ({ ...issue, blockedBy: await openBlockers(issue.number) });
+
   const revision = (ref: string): RevisionReader => ({
     readFile: async (path) => {
       const result = await git(["show", `${ref}:${path}`], { allowFailure: true });
@@ -131,10 +138,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
     repository,
     appSlug: options.appSlug,
     issues: {
-      view: async (number) => parseIssue(JSON.parse((await gh(["issue", "view", String(number), "--json", ISSUE_FIELDS])).stdout)),
+      view: async (number) => withBlockers(parseIssue(JSON.parse((await gh(["issue", "view", String(number), "--json", ISSUE_FIELDS])).stdout))),
       list: async (label) => {
         const { stdout } = await gh(["issue", "list", "--state", "open", "--label", label, "--limit", "200", "--json", ISSUE_FIELDS]);
-        return list(JSON.parse(stdout)).map(parseIssue);
+        return Promise.all(list(JSON.parse(stdout)).map((entry) => withBlockers(parseIssue(entry))));
       },
       setBody: async (number, body) => {
         await gh(["issue", "edit", String(number), "--body-file", "-"], { input: body });
@@ -150,6 +157,11 @@ export function realHost(options: RealHostOptions): FactoryHost {
         await gh(["issue", "comment", String(number), "--body-file", "-"], { input: body });
       },
       editLabels: (number, edit) => editIssueOrPr("issue", number, edit),
+      addBlocker: async (number, blocker) => {
+        // The dependency API takes the blocker's database id, not its issue number.
+        const id = (await gh(["api", `repos/${repository}/issues/${blocker}`, "--jq", ".id"])).stdout.trim();
+        await gh(["api", "--method", "POST", `repos/${repository}/issues/${number}/dependencies/blocked_by`, "--input", "-"], { input: JSON.stringify({ issue_id: Number(id) }) });
+      },
     },
     prs: {
       view: async (number): Promise<PrView> => {

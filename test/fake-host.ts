@@ -28,6 +28,9 @@ interface FakeIssue {
   labels: string[];
   createdAt: string;
   comments: string[];
+  state: "open" | "closed";
+  /** The numbers of the issues that block this one, open or closed. */
+  blockers: number[];
 }
 
 export interface FakePr {
@@ -64,6 +67,8 @@ export class FakeHost implements FactoryHost {
   readonly agentCalls: AgentRequest[] = [];
   /** Reviews GitHub rejects when they carry inline comments, as it does when a line misses the diff. */
   rejectInlineComments = false;
+  /** Makes `issues.addBlocker` throw, as it does when the repository or token can't write dependencies. */
+  failBlockers = false;
   baseTree: Record<string, string> = {};
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
@@ -79,6 +84,8 @@ export class FakeHost implements FactoryHost {
       labels: [...(input.labels ?? [])],
       createdAt: new Date(Date.UTC(2026, 0, number)).toISOString(),
       comments: [...(input.comments ?? [])],
+      state: "open",
+      blockers: [],
     });
     return number;
   }
@@ -189,8 +196,8 @@ export class FakeHost implements FactoryHost {
   // ----- FactoryHost ------------------------------------------------------
 
   readonly issues: FactoryHost["issues"] = {
-    view: async (number) => snapshot(this.issue(number)),
-    list: async (label) => [...this.issueStore.values()].filter((issue) => issue.labels.includes(label)).map(snapshot),
+    view: async (number) => this.snapshot(this.issue(number)),
+    list: async (label) => [...this.issueStore.values()].filter((issue) => issue.labels.includes(label)).map((issue) => this.snapshot(issue)),
     setBody: async (number, body) => {
       this.issue(number).body = body;
     },
@@ -200,6 +207,12 @@ export class FakeHost implements FactoryHost {
     },
     editLabels: async (number, edit) => {
       applyEdit(this.issue(number).labels, edit);
+    },
+    addBlocker: async (number, blocker) => {
+      if (this.failBlockers) throw new Error("the host can't write dependencies");
+      this.issue(blocker);
+      const issue = this.issue(number);
+      if (!issue.blockers.includes(blocker)) issue.blockers.push(blocker);
     },
   };
 
@@ -292,6 +305,12 @@ export class FakeHost implements FactoryHost {
 
   async sleep(): Promise<void> {}
 
+  private snapshot(issue: FakeIssue): Issue {
+    const { state: _state, blockers, ...rest } = issue;
+    const blockedBy = blockers.filter((number) => this.issueStore.get(number)?.state === "open");
+    return { ...rest, labels: [...issue.labels], comments: [...issue.comments], blockedBy };
+  }
+
   private commitCount(): number {
     return [...this.branches.values()].reduce((total, commits) => total + commits.length, 0);
   }
@@ -306,9 +325,6 @@ export class FakeHost implements FactoryHost {
   }
 }
 
-function snapshot(issue: FakeIssue): Issue {
-  return { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
-}
 
 function applyEdit(labels: string[], edit: Edit): void {
   for (const name of edit.remove) {

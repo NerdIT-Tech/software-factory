@@ -100,17 +100,24 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(issue.body), input.specBase));
   await applyEvent(host, issue.number, "spec-finished");
   const opened: number[] = [];
+  const unlinked: number[] = [];
   for (const spec of others) {
-    opened.push(
-      await host.issues.create({
-        title: `${issue.title} (${spec.scope})`,
-        body: composeBody(spec.text, `Split from #${issue.number}.`, input.specBase),
-        labels: [LABELS.candidate],
-      }),
-    );
+    const number = await host.issues.create({
+      title: `${issue.title} (${spec.scope})`,
+      body: composeBody(spec.text, `Split from #${issue.number}.`, input.specBase),
+      labels: [LABELS.candidate],
+    });
+    opened.push(number);
+    try {
+      await host.issues.addBlocker(number, issue.number);
+    } catch {
+      unlinked.push(number);
+    }
   }
-  const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${opened.map((number) => `#${number}`).join(", ")}.`;
-  await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split} Review it. To start the implementer, add the implement label.`);
+  const tag = (numbers: readonly number[]) => numbers.map((number) => `#${number}`).join(", ");
+  const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${tag(opened)}.`;
+  const lacking = unlinked.length === 0 ? "" : ` The factory couldn't record that ${tag(unlinked)} is blocked by this issue. Add the dependency by hand.`;
+  await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split}${lacking} Review it. To start the implementer, add the implement label.`);
 }
 
 /** The blocked job: the agent job failed or was cancelled, so no result exists. */

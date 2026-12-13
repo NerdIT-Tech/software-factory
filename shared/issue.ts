@@ -12,13 +12,15 @@ export interface Issue {
   readonly createdAt: string;
   /** The comment bodies, oldest first. */
   readonly comments: readonly string[];
+  /** The numbers of the open issues that block this one. A closed blocker isn't listed. */
+  readonly blockedBy: readonly number[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Validates one issue from `gh ... --json number,title,body,labels,createdAt,comments`. */
+/** Validates one issue from `gh ... --json number,title,body,labels,createdAt,comments`. The blockers come from a separate call, so `blockedBy` starts empty. */
 export function parseIssue(value: unknown): Issue {
   if (!isRecord(value)) {
     throw new Error("an issue must be an object");
@@ -39,7 +41,7 @@ export function parseIssue(value: unknown): Issue {
   const comments = Array.isArray(value["comments"])
     ? value["comments"].flatMap((entry: unknown) => (isRecord(entry) && typeof entry["body"] === "string" ? [entry["body"]] : []))
     : [];
-  return { number, title, body: typeof body === "string" ? body : "", labels: names, createdAt, comments };
+  return { number, title, body: typeof body === "string" ? body : "", labels: names, createdAt, comments, blockedBy: [] };
 }
 
 /**

@@ -205,6 +205,70 @@ describe("the spec flow", () => {
     assert.match(host.issue(number).comments.at(-1) ?? "", /the runner died/);
   });
 
+  describe("when the change spans several scopes", () => {
+    const forScope = (name: string) => GOOD.replaceAll("widget", name);
+    const SCOPES = ["widget", "gadget", "gizmo"];
+
+    function split(count: number): { host: FakeHost; number: number } {
+      const host = new FakeHost();
+      host.baseTree = Object.fromEntries(SCOPES.map((name) => [`pkg/${name}/main.txt`, "v1"]));
+      const number = host.addIssue({ title: "Make it fast", body: "it is slow", labels: [LABELS.spec] });
+      host.script("specifier", () => `<specs>${SCOPES.slice(0, count).map((name) => `<spec>\n${forScope(name)}\n</spec>`).join("\n")}</specs>`);
+      return { host, number };
+    }
+
+    const trigger = (number: number) => ({ eventName: "issues", eventLabel: LABELS.spec, issue: number }) as const;
+
+    it("blocks the new issue by the origin issue", async () => {
+      const { host, number } = split(2);
+      await runSpec(host, config, trigger(number));
+      assert.deepEqual((await host.issues.view(number + 1)).blockedBy, [number]);
+    });
+
+    it("blocks each new issue by the origin issue only", async () => {
+      const { host, number } = split(3);
+      await runSpec(host, config, trigger(number));
+      assert.deepEqual((await host.issues.view(number + 1)).blockedBy, [number]);
+      assert.deepEqual((await host.issues.view(number + 2)).blockedBy, [number]);
+      assert.deepEqual((await host.issues.view(number)).blockedBy, []);
+    });
+
+    it("lists a blocker on both view and list", async () => {
+      const { host, number } = split(2);
+      await runSpec(host, config, trigger(number));
+      const listed = (await host.issues.list(LABELS.candidate)).find((issue) => issue.number === number + 1);
+      assert.deepEqual(listed?.blockedBy, [number]);
+    });
+
+    it("stops listing a blocker that closes", async () => {
+      const { host, number } = split(2);
+      await runSpec(host, config, trigger(number));
+      host.issue(number).state = "closed";
+      assert.deepEqual((await host.issues.view(number + 1)).blockedBy, []);
+      const listed = (await host.issues.list(LABELS.candidate)).find((issue) => issue.number === number + 1);
+      assert.deepEqual(listed?.blockedBy, []);
+    });
+
+    it("keeps the spec and the extra issue when the link fails, and names the issue in the comment", async () => {
+      const { host, number } = split(2);
+      host.failBlockers = true;
+      await runSpec(host, config, trigger(number));
+      assert.equal(stageOf(host.issue(number).labels), "Specced");
+      assert.match(host.issue(number).body, /pkg\/widget\/main\.txt/);
+      assert.equal(host.issue(number + 1).title, "Make it fast (gadget)");
+      assert.deepEqual((await host.issues.view(number + 1)).blockedBy, []);
+      assert.match(host.issue(number).comments.at(-1) ?? "", new RegExp(`#${number + 1}\\b.*by hand`));
+    });
+  });
+
+  it("gives no issue a blocker when the spec doesn't split", async () => {
+    const { host, number } = setup();
+    host.script("specifier", reply(GOOD));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.deepEqual([...host.issueStore.keys()], [number]);
+    assert.deepEqual((await host.issues.view(number)).blockedBy, []);
+  });
+
   it("skips an issue that isn't waiting for a spec", async () => {
     const { host, number } = setup();
     host.issue(number).labels = [LABELS.candidate];

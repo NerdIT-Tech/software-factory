@@ -88,6 +88,8 @@ export interface FactoryHost {
     comment(number: number, body: string): Promise<void>;
     /** Applies a label edit, creating any factory label the repository lacks. */
     editLabels(number: number, edit: Edit): Promise<void>;
+    /** Records that issue `blocker` blocks issue `number`, with GitHub's "blocked by" dependency. */
+    addBlocker(number: number, blocker: number): Promise<void>;
   };
   readonly prs: {
     view(number: number): Promise<PrView>;
