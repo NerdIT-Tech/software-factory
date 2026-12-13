@@ -30,6 +30,8 @@ export interface RealHostOptions {
   readonly cwd?: string;
 }
 
+// The `issueType` field, like `gh issue create --type`, needs GitHub CLI v2.94.0
+// or later (R-FACTORY-004). An older `gh` fails with an unknown-field error.
 const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
 

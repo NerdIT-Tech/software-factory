@@ -1,8 +1,7 @@
 // Spec templates: the set and order of sections that a spec has. A rule in
-// the Repository config picks one from the issue's Issue type
-// (R-FACTORY-004). Each template is one
-// markdown file, which both the specifier's prompt and the spec check read, so
-// the headings are defined in one place.
+// the Repository config picks one from the issue's Issue type (R-FACTORY-004).
+// Each template is one markdown file, which both the specifier's prompt and the
+// spec check read, so the headings are defined in one place.
 
 import { readFileSync } from "node:fs";
 import type { RepoConfig } from "../shared/config.ts";
