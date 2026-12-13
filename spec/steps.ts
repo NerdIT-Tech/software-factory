@@ -37,9 +37,13 @@ export interface SpecContext {
   readonly template: SpecTemplate;
 }
 
-/** The request after `selectTemplate`: the issue and the chosen template. */
-export interface TemplatedRequest {
+/** The base of each type after template selection: it carries the context from step to step. */
+export interface InContext {
   readonly context: SpecContext;
+}
+
+/** The request after `selectTemplate`: the issue and the chosen template. */
+export interface TemplatedRequest extends InContext {
   readonly issue: Issue;
   readonly cwd?: string;
 }
@@ -50,16 +54,18 @@ export interface SpecifierPrompt extends TemplatedRequest {
 }
 
 /** The specifier's raw output, after `runSpecifier`. */
-export interface SpecifierOutput {
-  readonly context: SpecContext;
+export interface SpecifierOutput extends InContext {
   readonly output: string;
 }
 
 /** The spec texts that `parseOutput` found in the output. */
-export interface ParsedSpecs {
-  readonly context: SpecContext;
+export interface ParsedSpecs extends InContext {
   readonly texts: readonly string[];
-  /** The problems of the output as a whole, such as an output with no spec. */
+  /**
+   * The problems of the output as a whole, such as an output with no spec.
+   * A step group doesn't stop early, so a normal failure travels to
+   * `assignScopes` in this list. No step between has to check for it.
+   */
   readonly problems: readonly string[];
 }
 
@@ -70,8 +76,7 @@ export interface SpecDraft {
 }
 
 /** The specs after `validateSpecs`, each with its problems. */
-export interface CheckedSpecs {
-  readonly context: SpecContext;
+export interface CheckedSpecs extends InContext {
   readonly drafts: readonly SpecDraft[];
   /** The problems of the output as a whole, passed on from `parseOutput`. */
   readonly problems: readonly string[];
