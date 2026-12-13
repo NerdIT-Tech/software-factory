@@ -6,6 +6,7 @@
 
 import { readFileSync } from "node:fs";
 import type { RepoConfig } from "../shared/config.ts";
+import { ruleFor } from "../shared/issue.ts";
 import { promptPath, render } from "../shared/prompt.ts";
 
 /** The template for an issue that no rule matches. */
@@ -29,7 +30,7 @@ export function templatePath(name: string): string {
 
 /** Returns the template name for an issue's Issue type. The first rule that matches wins. */
 export function templateNameFor(issueType: string | undefined, config: RepoConfig): string {
-  return config.spec.templates.find(([name]) => name === issueType)?.[1] ?? DEFAULT_TEMPLATE;
+  return ruleFor(config.spec.templates, issueType) ?? DEFAULT_TEMPLATE;
 }
 
 /** Reads a template and fills its placeholders. `values` may hold other keys, which it ignores. */

@@ -91,3 +91,12 @@ export function formatIssue(issue: Issue): string {
     "</issue>",
   ].join("\n");
 }
+
+/**
+ * Returns the value of the first rule whose Issue type matches `issueType`, or
+ * undefined when none does. It is the only place that matches an issue to a
+ * `commitTypes` or `spec.templates` rule (R-FACTORY-004).
+ */
+export function ruleFor<T>(rules: readonly (readonly [issueType: string, value: T])[], issueType: string | undefined): T | undefined {
+  return rules.find(([name]) => name === issueType)?.[1];
+}

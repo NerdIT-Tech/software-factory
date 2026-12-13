@@ -21,5 +21,7 @@ Issue types are shared across the organization, and a repository token usually c
 
 ## Verify
 
+The `rg` command catches only a rule that keys on the label `bug`, `enhancement`, or `documentation`, so a rule that keys on another label passes it. The tests cover the rest: the "ignores a bug label" tests in `test/spec.test.ts` and `test/implement.test.ts` check that a label never picks the Spec template or the commit type, and the `ruleFor` tests in `shared/issue.test.ts` check the one function that matches a rule.
+
     rg -n '\[\s*"(bug|enhancement|documentation)"\s*,' shared spec implement setup .factory --glob '!**/*.test.ts' && echo "FAIL: a rule keys on a classification label"
     npm test

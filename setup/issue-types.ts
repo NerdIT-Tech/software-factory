@@ -15,10 +15,19 @@ export function missingIssueTypes(config: RepoConfig, available: readonly string
   return [...new Set(named)].filter((name) => !available.includes(name));
 }
 
+// GitHub allows an organization far fewer than 100 Issue types, so one page
+// holds them all and a type past the page can't be reported as missing.
 const QUERY = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 100) { nodes { name } } } }";
 
 /** The exit code when the Repository config names an Issue type that the repository lacks. */
 const MISSING_EXIT = 2;
+
+/** Returns a GraphQL node's `name` when it is a string, or undefined. */
+function nameOf(node: unknown): string | undefined {
+  if (typeof node !== "object" || node === null) return undefined;
+  const { name } = node as { name?: unknown };
+  return typeof name === "string" ? name : undefined;
+}
 
 /**
  * Lists the names of the Issue types that `repository` ("owner/name") can use,
@@ -30,7 +39,8 @@ async function issueTypesOf(repository: string): Promise<string[] | undefined> {
   const issueTypes: unknown = JSON.parse(stdout.trim() === "" ? "null" : stdout);
   if (typeof issueTypes !== "object" || issueTypes === null) return undefined;
   const nodes: unknown = (issueTypes as { nodes?: unknown }).nodes;
-  return Array.isArray(nodes) ? nodes.flatMap((node: unknown) => (typeof node === "object" && node !== null && typeof (node as { name?: unknown }).name === "string" ? [(node as { name: string }).name] : [])) : [];
+  if (!Array.isArray(nodes)) return [];
+  return nodes.map(nameOf).filter((name): name is string => name !== undefined);
 }
 
 if (isMain(import.meta.url)) {
