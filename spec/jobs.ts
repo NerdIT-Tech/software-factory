@@ -56,7 +56,7 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
 export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly cwd?: string }): Promise<SpecResult> {
   const { issue } = input;
   const values = repoValues(config);
-  const template = loadTemplate(templateNameFor(issue.labels, config), values);
+  const template = loadTemplate(templateNameFor(issue.issueType, config), values);
   const prompt = loadPrompt("specifier", { ...values, ISSUE_NUMBER: String(issue.number), ISSUE_CONTEXT: formatIssue(issue), TEMPLATE: template.text });
   try {
     const run = await host.agent.runForText(
@@ -118,6 +118,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
           title: `${issue.title} (${spec.scope})`,
           body: composeBody(spec.text, note, input.specBase),
           labels: [LABELS.candidate, scopeLabel(spec.scope)],
+          issueType: issue.issueType,
         })),
     );
   }

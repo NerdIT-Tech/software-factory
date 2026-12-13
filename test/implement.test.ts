@@ -35,8 +35,8 @@ function builds(files: Files, stdout = COMPLETE) {
   };
 }
 
-function queued(host: FakeHost, title = "Make the widget fast", labels: string[] = []): number {
-  return host.addIssue({ title, body: SPEC, labels: [LABELS.implement, ...labels] });
+function queued(host: FakeHost, title = "Make the widget fast", labels: string[] = [], issueType?: string): number {
+  return host.addIssue({ title, body: SPEC, labels: [LABELS.implement, ...labels], issueType });
 }
 
 const start = { eventName: "issues", eventLabel: LABELS.implement } as const;
@@ -55,12 +55,20 @@ describe("the implement flow", () => {
     assert.equal(stageOf(host.issue(number).labels), "PrOpen");
   });
 
-  it("takes the commit type from the issue's labels", async () => {
+  it("takes the commit type from the issue's Issue type", async () => {
+    const host = new FakeHost();
+    const number = queued(host, "Fix the widget", [], "Bug");
+    host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
+    await runImplement(host, config, start);
+    assert.equal(host.prForBranch(branchFor(number))?.title, "fix(widget): fix the widget");
+  });
+
+  it("ignores a bug label, because only the Issue type sets the commit type (R-FACTORY-004)", async () => {
     const host = new FakeHost();
     const number = queued(host, "Fix the widget", ["bug"]);
     host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
     await runImplement(host, config, start);
-    assert.equal(host.prForBranch(branchFor(number))?.title, "fix(widget): fix the widget");
+    assert.equal(host.prForBranch(branchFor(number))?.title, "feat(widget): fix the widget");
   });
 
   it("runs the implementer at high effort and denies never-edit paths", async () => {
@@ -171,6 +179,16 @@ describe("the implement flow", () => {
     assert.deepEqual(host.agentCalls, []);
     assert.equal(stageOf(host.issue(number).labels), "Blocked");
     assert.match(host.issue(number).comments.at(-1) ?? "", /no-spec/);
+  });
+
+  it("refuses an issue whose Issue type maps to no commit type when there is no default", async () => {
+    const host = new FakeHost();
+    const number = queued(host, "Tidy the widget", [], "Task");
+    await runImplement(host, { ...config, defaultCommitType: undefined }, start);
+    assert.deepEqual(host.agentCalls, []);
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, /not-implementable/);
+    assert.match(comment, /Issue types: Bug, Docs/);
   });
 
   it("refuses to overwrite someone else's commits on the agent branch", async () => {

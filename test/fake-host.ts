@@ -26,6 +26,7 @@ interface FakeIssue {
   title: string;
   body: string;
   labels: string[];
+  issueType: string | undefined;
   createdAt: string;
   comments: string[];
 }
@@ -70,13 +71,14 @@ export class FakeHost implements FactoryHost {
 
   // ----- Test setup -------------------------------------------------------
 
-  addIssue(input: { title: string; body: string; labels?: string[]; comments?: string[] }): number {
+  addIssue(input: { title: string; body: string; labels?: string[]; issueType?: string | undefined; comments?: string[] }): number {
     const number = this.nextNumber++;
     this.issueStore.set(number, {
       number,
       title: input.title,
       body: input.body,
       labels: [...(input.labels ?? [])],
+      issueType: input.issueType,
       createdAt: new Date(Date.UTC(2026, 0, number)).toISOString(),
       comments: [...(input.comments ?? [])],
     });
@@ -194,7 +196,7 @@ export class FakeHost implements FactoryHost {
     setBody: async (number, body) => {
       this.issue(number).body = body;
     },
-    create: async ({ title, body, labels }) => this.addIssue({ title, body, labels: [...labels] }),
+    create: async ({ title, body, labels, issueType }) => this.addIssue({ title, body, labels: [...labels], issueType }),
     comment: async (number, body) => {
       this.issue(number).comments.push(body);
     },

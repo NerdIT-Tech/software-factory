@@ -37,8 +37,12 @@ The behavior that a Spec's user stories, acceptance criteria, and testing decisi
 _Avoid_: requirements, boundary
 
 **Spec template**:
-The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's labels. A bug gets a shorter template than other changes.
+The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes.
 _Avoid_: spec format, spec schema
+
+**Issue type**:
+GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
+_Avoid_: kind, category
 
 **Stage**:
 Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.

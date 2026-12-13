@@ -30,7 +30,7 @@ export interface RealHostOptions {
   readonly cwd?: string;
 }
 
-const ISSUE_FIELDS = "number,title,body,labels,createdAt,comments";
+const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
 
 type Json = Record<string, unknown>;
@@ -139,9 +139,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
       setBody: async (number, body) => {
         await gh(["issue", "edit", String(number), "--body-file", "-"], { input: body });
       },
-      create: async ({ title, body, labels }) => {
+      create: async ({ title, body, labels, issueType }) => {
         await ensureLabels(labels);
-        const { stdout } = await gh(["issue", "create", "--title", title, "--body-file", "-", ...labels.flatMap((name) => ["--label", name])], { input: body });
+        const typeArgs = issueType === undefined ? [] : ["--type", issueType];
+        const { stdout } = await gh(["issue", "create", "--title", title, "--body-file", "-", ...labels.flatMap((name) => ["--label", name]), ...typeArgs], { input: body });
         const number = /\/issues\/(\d+)\s*$/.exec(stdout.trim())?.[1];
         if (number === undefined) throw new Error(`gh issue create printed no issue URL: ${stdout.trim()}`);
         return Number(number);

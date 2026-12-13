@@ -6,9 +6,9 @@ import type { RepoConfig } from "../shared/config.ts";
 
 const MAX_TITLE_LENGTH = 100;
 
-/** Returns the Conventional Commit type for `labels`, or undefined when none maps and there is no default. */
-export function commitTypeFor(labels: readonly string[], config: RepoConfig): string | undefined {
-  return config.commitTypes.find(([label]) => labels.includes(label))?.[1] ?? config.defaultCommitType;
+/** Returns the Conventional Commit type for an Issue type, or undefined when none maps and there is no default. */
+export function commitTypeFor(issueType: string | undefined, config: RepoConfig): string | undefined {
+  return config.commitTypes.find(([name]) => name === issueType)?.[1] ?? config.defaultCommitType;
 }
 
 /** Removes leading `[Tag]` markers and lowercases an ordinary first word. */

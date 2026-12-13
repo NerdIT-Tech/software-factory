@@ -9,6 +9,8 @@ export interface Issue {
   readonly title: string;
   readonly body: string;
   readonly labels: readonly string[];
+  /** The name of the issue's GitHub Issue type, or undefined when it has none (R-FACTORY-004). */
+  readonly issueType: string | undefined;
   readonly createdAt: string;
   /** The comment bodies, oldest first. */
   readonly comments: readonly string[];
@@ -18,7 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Validates one issue from `gh ... --json number,title,body,labels,createdAt,comments`. */
+/** Validates one issue from `gh ... --json number,title,body,labels,issueType,createdAt,comments`. */
 export function parseIssue(value: unknown): Issue {
   if (!isRecord(value)) {
     throw new Error("an issue must be an object");
@@ -39,7 +41,9 @@ export function parseIssue(value: unknown): Issue {
   const comments = Array.isArray(value["comments"])
     ? value["comments"].flatMap((entry: unknown) => (isRecord(entry) && typeof entry["body"] === "string" ? [entry["body"]] : []))
     : [];
-  return { number, title, body: typeof body === "string" ? body : "", labels: names, createdAt, comments };
+  const rawType = value["issueType"];
+  const issueType = isRecord(rawType) && typeof rawType["name"] === "string" ? rawType["name"] : undefined;
+  return { number, title, body: typeof body === "string" ? body : "", labels: names, issueType, createdAt, comments };
 }
 
 /**

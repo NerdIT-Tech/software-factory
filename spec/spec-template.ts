@@ -1,5 +1,6 @@
-// Spec templates: the set and order of sections that a spec has. A rule in the
-// repository config picks one from the issue's labels. Each template is one
+// Spec templates: the set and order of sections that a spec has. A rule in
+// the Repository config picks one from the issue's Issue type
+// (R-FACTORY-004). Each template is one
 // markdown file, which both the specifier's prompt and the spec check read, so
 // the headings are defined in one place.
 
@@ -26,9 +27,9 @@ export function templatePath(name: string): string {
   return promptPath(`spec-templates/${name}`);
 }
 
-/** Returns the template name for an issue's labels. The first rule that matches wins. */
-export function templateNameFor(labels: readonly string[], config: RepoConfig): string {
-  return config.spec.templates.find(([label]) => labels.includes(label))?.[1] ?? DEFAULT_TEMPLATE;
+/** Returns the template name for an issue's Issue type. The first rule that matches wins. */
+export function templateNameFor(issueType: string | undefined, config: RepoConfig): string {
+  return config.spec.templates.find(([name]) => name === issueType)?.[1] ?? DEFAULT_TEMPLATE;
 }
 
 /** Reads a template and fills its placeholders. `values` may hold other keys, which it ignores. */
