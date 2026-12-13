@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { specAgent, specApply, specFetch } from "../spec/jobs.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
+import { specAgent, specApply, specFetch } from "../spec/jobs.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runSpec } from "./harness.ts";
