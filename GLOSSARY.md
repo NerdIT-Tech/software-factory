@@ -45,8 +45,8 @@ Where an issue is in the factory's lifecycle. The stage always follows from the 
 _Avoid_: status, state, phase
 
 **Blocked**:
-The stage of an issue that the factory stopped, where a person must decide what happens next. The `agent: blocked` label marks it. It isn't the same as Waiting, which describes an issue with an uncleared Blocker.
-_Avoid_: stuck, failed
+The stage of an issue that the factory can't move forward on its own, because a run failed or stopped, or its pull request closed without merging. A person decides what happens next. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent.
+_Avoid_: stuck, failed, waiting
 
 **Door**:
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
