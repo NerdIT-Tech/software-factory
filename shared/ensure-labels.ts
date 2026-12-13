@@ -3,14 +3,15 @@
 // The setup wizard creates the whole set, and this is the fallback.
 
 import { gh } from "./gh.ts";
-import { LABEL_DEFINITIONS } from "./labels.ts";
+import { LABEL_DEFINITIONS, SCOPE_LABEL_STYLE, isScopeLabel, type LabelDefinition } from "./labels.ts";
 
-/** Returns the definitions for the factory labels in `names`. Other labels have none. */
-export function definitionsFor(names: readonly string[]) {
-  return LABEL_DEFINITIONS.filter((definition) => names.includes(definition.name));
+/** Returns the definitions for the factory labels and scope labels in `names`. Other labels have none. */
+export function definitionsFor(names: readonly string[]): LabelDefinition[] {
+  const scopes = names.filter(isScopeLabel).map((name) => ({ name, ...SCOPE_LABEL_STYLE }));
+  return [...LABEL_DEFINITIONS.filter((definition) => names.includes(definition.name)), ...scopes];
 }
 
-/** Creates each factory label in `names`, and leaves an existing label as it is. */
+/** Creates each factory label or scope label in `names`, and leaves an existing label as it is. */
 export async function ensureLabels(names: readonly string[]): Promise<void> {
   for (const definition of definitionsFor(names)) {
     await gh(["label", "create", definition.name, "--color", definition.color, "--description", definition.description], { allowFailure: true });

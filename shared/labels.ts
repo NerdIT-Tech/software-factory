@@ -42,8 +42,29 @@ export const LABELS = {
 
 export type FactoryLabel = (typeof LABELS)[keyof typeof LABELS];
 
+// A scope label marks the scope that a Spec targets. Its name depends on the
+// Repository config, so it isn't an entry in LABELS. It sits alongside a status
+// label and never changes stageOf. The spelling lives only in this file.
+const SCOPE_PREFIX = "scope: ";
+
+/** Returns the label for `scope`, such as `scope: widget`. It doesn't truncate the name. */
+export function scopeLabel(scope: string): string {
+  return `${SCOPE_PREFIX}${scope}`;
+}
+
+/** Returns true when `name` is a scope label. */
+export function isScopeLabel(name: string): boolean {
+  return name.startsWith(SCOPE_PREFIX);
+}
+
+/** The color and description that every scope label shares. */
+export const SCOPE_LABEL_STYLE = {
+  color: "bfdadc",
+  description: "Factory: the scope that this Spec targets",
+} as const;
+
 export interface LabelDefinition {
-  readonly name: FactoryLabel;
+  readonly name: string;
   readonly color: string;
   readonly description: string;
 }
