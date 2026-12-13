@@ -24,6 +24,7 @@ describe("stepGroup", () => {
     await assert.rejects(group.run(new FakeHost(), 1), (error: unknown) => {
       assert.ok(error instanceof StepError);
       assert.equal(error.step, "second");
+      assert.equal(error.group, "numbers");
       assert.match(error.message, /second/);
       assert.equal((error.cause as Error).message, "boom");
       return true;
@@ -45,5 +46,14 @@ describe("stepGroup", () => {
     );
     await group.run(new FakeHost(), null);
     assert.deepEqual(seen, { plain: false, model: true });
+  });
+
+  it("lets a deterministic step use every other host member", async () => {
+    const host = new FakeHost();
+    const group = stepGroup(
+      "access",
+      deterministicStep("plain", async (_input: null, step) => ({ base: await step.git.mergeBase("main", "feature"), issues: step.issues === host.issues })),
+    );
+    assert.deepEqual(await group.run(host, null), { base: "base", issues: true });
   });
 });
