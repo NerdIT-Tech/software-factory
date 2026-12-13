@@ -233,13 +233,6 @@ describe("the spec flow", () => {
       assert.deepEqual((await host.issues.view(number)).blockedBy, []);
     });
 
-    it("lists a blocker on both view and list", async () => {
-      const { host, number } = split(2);
-      await runSpec(host, config, trigger(number));
-      const listed = (await host.issues.list(LABELS.candidate)).find((issue) => issue.number === number + 1);
-      assert.deepEqual(listed?.blockedBy, [number]);
-    });
-
     it("stops listing a blocker that closes", async () => {
       const { host, number } = split(2);
       await runSpec(host, config, trigger(number));

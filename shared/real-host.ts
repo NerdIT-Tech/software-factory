@@ -33,9 +33,6 @@ export interface RealHostOptions {
 const ISSUE_FIELDS = "number,title,body,labels,createdAt,comments";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
 
-/** The most blocker lookups that `issues.list` runs at once. */
-const BLOCKER_BATCH_SIZE = 10;
-
 type Json =Record<string, unknown>;
 
 function asRecord(value: unknown): Json {
@@ -144,14 +141,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
       view: async (number) => withBlockers(parseIssue(JSON.parse((await gh(["issue", "view", String(number), "--json", ISSUE_FIELDS])).stdout))),
       list: async (label) => {
         const { stdout } = await gh(["issue", "list", "--state", "open", "--label", label, "--limit", "200", "--json", ISSUE_FIELDS]);
-        // Read blockers in small batches so a large backlog doesn't hit the API's secondary rate limit.
-        const entries = list(JSON.parse(stdout));
-        const issues: Issue[] = [];
-        for (let start = 0; start < entries.length; start += BLOCKER_BATCH_SIZE) {
-          const batch = entries.slice(start, start + BLOCKER_BATCH_SIZE);
-          issues.push(...(await Promise.all(batch.map((entry) => withBlockers(parseIssue(entry))))));
-        }
-        return issues;
+        return Promise.all(list(JSON.parse(stdout)).map((entry) => withBlockers(parseIssue(entry))));
       },
       setBody: async (number, body) => {
         await gh(["issue", "edit", String(number), "--body-file", "-"], { input: body });
