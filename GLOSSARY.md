@@ -71,7 +71,7 @@ The issue that a Dependency waits on. Any issue can be a Blocker, including a Pa
 _Avoid_: blocking issue, prerequisite
 
 **Broken dependency**:
-A Dependency whose Blocker closed as not planned or as a duplicate, so the work it promised never happened. A Dependency on a Blocker that the factory can't read counts as broken too. A person decides what the waiting issue needs next.
+A Dependency whose Blocker closed as not planned or as a duplicate, so the work it promised never happened. A Dependency on a Blocker that the factory can't read, such as an issue in a repository that the factory's token can't see, counts as broken too. A person decides what the waiting issue needs next.
 _Avoid_: cleared, resolved
 
 **Waiting**:
