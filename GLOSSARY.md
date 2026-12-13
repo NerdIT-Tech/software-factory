@@ -46,7 +46,7 @@ _Avoid_: status, state, phase
 
 **Blocked**:
 The stage of an issue that the factory can't move forward on its own, because a run failed or stopped, or its pull request closed without merging. A person decides what happens next. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent.
-_Avoid_: stuck, failed, waiting
+_Avoid_: stuck, failed
 
 **Door**:
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
@@ -79,7 +79,7 @@ Describes an issue that has a Blocker that isn't cleared, either its own or one 
 _Avoid_: blocked (reserve for the Blocked stage), pending
 
 **Parent**:
-An issue whose body is a Spec and whose sub-issues are that Spec's Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. A sub-issue link counts as a Parent only one level deep, from an issue whose body is a Spec. The factory ignores any other sub-issue link.
+An issue whose body is a Spec and whose sub-issues are that Spec's Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent, and only its direct sub-issues are Stories. The factory ignores any other sub-issue link.
 
 A Parent doesn't set the order of its Stories. Only a Dependency does.
 _Avoid_: epic, umbrella, tracking issue
