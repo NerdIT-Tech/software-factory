@@ -16,22 +16,11 @@ import { stageOf } from "../shared/lifecycle.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
-import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs } from "./steps.ts";
+import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult } from "./steps.ts";
+
+export type { ScopedSpec, SpecResult };
 
 export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue };
-
-/** One spec and the one scope it targets. */
-export interface ScopedSpec {
-  readonly text: string;
-  readonly scope: string;
-}
-
-export interface SpecResult {
-  readonly ok: boolean;
-  readonly problems: readonly string[];
-  /** The specs, one per scope, when the agent produced usable ones. The first one replaces the issue. */
-  readonly specs?: readonly ScopedSpec[];
-}
 
 /** Picks the template and fills the prompt. An error here is a bug in the factory, so it isn't a spec problem. */
 const prepareGroup = stepGroup("spec:prepare", selectTemplate, buildPrompt);

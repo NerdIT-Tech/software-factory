@@ -7,11 +7,25 @@ import { formatIssue, type Issue } from "../shared/issue.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { agenticStep, deterministicStep } from "../shared/step.ts";
-import type { ScopedSpec, SpecResult } from "./jobs.ts";
 import { filesOf, specProblems } from "./spec-output.ts";
 import { loadTemplate, templateNameFor, type SpecTemplate } from "./spec-template.ts";
 
-export interface SpecInput {
+/** One spec and the one scope it targets. */
+export interface ScopedSpec {
+  readonly text: string;
+  readonly scope: string;
+}
+
+/** What the agent job returns: the problems found, and the specs when there are none. */
+export interface SpecResult {
+  readonly ok: boolean;
+  readonly problems: readonly string[];
+  /** The specs, one per scope, when the agent produced usable ones. The first one replaces the issue. */
+  readonly specs?: readonly ScopedSpec[];
+}
+
+/** The issue to write a spec for, with the repository's config. */
+export interface SpecRequest {
   readonly config: RepoConfig;
   readonly issue: Issue;
   readonly cwd?: string;
@@ -23,22 +37,26 @@ export interface SpecContext {
   readonly template: SpecTemplate;
 }
 
-export interface WithTemplate {
+/** The request after `selectTemplate`: the issue and the chosen template. */
+export interface TemplatedRequest {
   readonly context: SpecContext;
   readonly issue: Issue;
   readonly cwd?: string;
 }
 
-export interface WithPrompt extends WithTemplate {
+/** The request after `buildPrompt`: everything the specifier needs to run. */
+export interface SpecifierPrompt extends TemplatedRequest {
   readonly prompt: string;
 }
 
-export interface WithOutput {
+/** The specifier's raw output, after `runSpecifier`. */
+export interface SpecifierOutput {
   readonly context: SpecContext;
   readonly output: string;
 }
 
-export interface Parsed {
+/** The spec texts that `parseOutput` found in the output. */
+export interface ParsedSpecs {
   readonly context: SpecContext;
   readonly texts: readonly string[];
   /** The problems of the output as a whole, such as an output with no spec. */
@@ -51,7 +69,8 @@ export interface SpecDraft {
   readonly problems: readonly string[];
 }
 
-export interface Validated {
+/** The specs after `validateSpecs`, each with its problems. */
+export interface CheckedSpecs {
   readonly context: SpecContext;
   readonly drafts: readonly SpecDraft[];
   /** The problems of the output as a whole, passed on from `parseOutput`. */
@@ -64,13 +83,13 @@ function specLabel(count: number, index: number): string {
 }
 
 /** Picks the Spec template for the issue's labels. */
-export const selectTemplate = deterministicStep("select-template", (input: SpecInput): WithTemplate => {
+export const selectTemplate = deterministicStep("select-template", (input: SpecRequest): TemplatedRequest => {
   const { config, ...rest } = input;
   return { ...rest, context: { config, template: loadTemplate(templateNameFor(input.issue.labels, config), repoValues(config)) } };
 });
 
 /** Fills the specifier's prompt. */
-export const buildPrompt = deterministicStep("build-prompt", (input: WithTemplate): WithPrompt => ({
+export const buildPrompt = deterministicStep("build-prompt", (input: TemplatedRequest): SpecifierPrompt => ({
   ...input,
   prompt: loadPrompt("specifier", {
     ...repoValues(input.context.config),
@@ -81,7 +100,7 @@ export const buildPrompt = deterministicStep("build-prompt", (input: WithTemplat
 }));
 
 /** Runs the specifier. This is the only step that runs a model. */
-export const runSpecifier = agenticStep("run-specifier", async (input: WithPrompt, host): Promise<WithOutput> => {
+export const runSpecifier = agenticStep("run-specifier", async (input: SpecifierPrompt, host): Promise<SpecifierOutput> => {
   const run = await host.agent.runForText(
     agentRequest(input.context.config, {
       role: "specifier",
@@ -96,14 +115,14 @@ export const runSpecifier = agenticStep("run-specifier", async (input: WithPromp
 });
 
 /** Returns the text of each `<spec>` block inside the specifier's `<specs>` output. */
-export const parseOutput = deterministicStep("parse-output", (input: WithOutput): Parsed => {
+export const parseOutput = deterministicStep("parse-output", (input: SpecifierOutput): ParsedSpecs => {
   const texts = [...input.output.matchAll(/<spec>([\s\S]*?)<\/spec>/g)].map((match) => (match[1] ?? "").trim());
   const problems = texts.length === 0 ? ["the output has no <spec> block inside <specs>"] : [];
   return { context: input.context, texts, problems };
 });
 
 /** Checks each spec against the template and the repository's rules. */
-export const validateSpecs = deterministicStep("validate-specs", async (input: Parsed, host): Promise<Validated> => {
+export const validateSpecs = deterministicStep("validate-specs", async (input: ParsedSpecs, host): Promise<CheckedSpecs> => {
   const { config, template } = input.context;
   const drafts: SpecDraft[] = [];
   for (const [index, text] of input.texts.entries()) {
@@ -115,7 +134,7 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
 });
 
 /** Assigns each spec its scope and builds the result. Two specs may not share a scope. */
-export const assignScopes = deterministicStep("assign-scopes", (input: Validated): SpecResult => {
+export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSpecs): SpecResult => {
   const problems = [...input.problems];
   const specs: ScopedSpec[] = [];
   for (const [index, draft] of input.drafts.entries()) {
