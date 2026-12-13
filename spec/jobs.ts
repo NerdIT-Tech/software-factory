@@ -11,7 +11,7 @@
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, formatIssue, type Issue } from "../shared/issue.ts";
-import { LABELS } from "../shared/labels.ts";
+import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
@@ -97,20 +97,45 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
     await failSpec(host, issue.number, result.problems);
     return;
   }
+  // Read again: the issue the caller passed may predate an earlier run's label edits.
+  const current = await host.issues.view(issue.number);
+  // A run that repeats on the same result finds the issue already Specced.
+  const repeated = stageOf(current.labels) === "Specced";
   await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(issue.body), input.specBase));
-  await applyEvent(host, issue.number, "spec-finished");
+  if (!repeated) {
+    await applyEvent(host, issue.number, "spec-finished");
+  }
+  await syncScopeLabel(host, current, first.scope);
+  // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
+  const note = `Split from #${issue.number}.`;
+  const openCandidates = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
   for (const spec of others) {
+    const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && other.body.includes(note));
     opened.push(
-      await host.issues.create({
-        title: `${issue.title} (${spec.scope})`,
-        body: composeBody(spec.text, `Split from #${issue.number}.`, input.specBase),
-        labels: [LABELS.candidate],
-      }),
+      found?.number ??
+        (await host.issues.create({
+          title: `${issue.title} (${spec.scope})`,
+          body: composeBody(spec.text, note, input.specBase),
+          labels: [LABELS.candidate, scopeLabel(spec.scope)],
+        })),
     );
   }
   const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${opened.map((number) => `#${number}`).join(", ")}.`;
-  await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split} Review it. To start the implementer, add the implement label.`);
+  // A repeat run already told the reader; a second comment would only duplicate it.
+  if (!repeated) {
+    await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split} Review it. To start the implementer, add the implement label.`);
+  }
+}
+
+/** Gives the issue the scope label of its spec and removes any other scope label. Changes nothing when the labels already match. */
+async function syncScopeLabel(host: FactoryHost, issue: Issue, scope: string): Promise<void> {
+  const scopeLabelToAdd = scopeLabel(scope);
+  const staleScopeLabels = issue.labels.filter((label) => isScopeLabel(label) && label !== scopeLabelToAdd);
+  const missing = !issue.labels.includes(scopeLabelToAdd);
+  if (missing || staleScopeLabels.length > 0) {
+    await host.issues.editLabels(issue.number, { add: missing ? [scopeLabelToAdd] : [], remove: staleScopeLabels });
+  }
 }
 
 /** The blocked job: the agent job failed or was cancelled, so no result exists. */
