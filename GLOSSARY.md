@@ -44,6 +44,10 @@ _Avoid_: spec format, spec schema
 Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.
 _Avoid_: status, state, phase
 
+**Blocked**:
+The stage of an issue that the factory stopped, where a person must decide what happens next. The `agent: blocked` label marks it. It isn't the same as Waiting, which describes an issue with an uncleared Blocker.
+_Avoid_: stuck, failed
+
 **Door**:
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
 _Avoid_: risk level, severity
@@ -60,7 +64,7 @@ _Avoid_: script, plain job
 
 **Dependency**:
 A link that says one issue can't start until another issue is done. It is GitHub's native "blocked by" link, whether the factory or a person adds it, in this repository or another one.
-_Avoid_: blocked (reserve for the stage), prerequisite, relates to
+_Avoid_: blocked (reserve for the Blocked stage), prerequisite, relates to
 
 **Blocker**:
 The issue that a Dependency waits on. Any issue can be a Blocker, including a Parent, an issue that the factory doesn't track, or an issue in another repository. A Blocker is cleared only when it closes as completed. Its stage doesn't matter.
@@ -72,10 +76,12 @@ _Avoid_: cleared, resolved
 
 **Waiting**:
 Describes an issue that has a Blocker that isn't cleared, either its own or one that belongs to its Parent.
-_Avoid_: blocked (reserve for the stage), pending
+_Avoid_: blocked (reserve for the Blocked stage), pending
 
 **Parent**:
-An issue whose body is a Spec and whose sub-issues are that Spec's Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. A sub-issue link counts as a Parent only one level deep, from an issue whose body is a Spec. The factory ignores any other sub-issue link. It says nothing about the order of its Stories. Only a Dependency sets an order.
+An issue whose body is a Spec and whose sub-issues are that Spec's Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. A sub-issue link counts as a Parent only one level deep, from an issue whose body is a Spec. The factory ignores any other sub-issue link.
+
+A Parent doesn't set the order of its Stories. Only a Dependency does.
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
