@@ -38,12 +38,12 @@ export interface SpecContext {
 }
 
 /** The base of each type after template selection: it carries the context from step to step. */
-export interface InContext {
+export interface WithSpecContext {
   readonly context: SpecContext;
 }
 
 /** The request after `selectTemplate`: the issue and the chosen template. */
-export interface TemplatedRequest extends InContext {
+export interface TemplatedRequest extends WithSpecContext {
   readonly issue: Issue;
   readonly cwd?: string;
 }
@@ -54,12 +54,12 @@ export interface SpecifierPrompt extends TemplatedRequest {
 }
 
 /** The specifier's raw output, after `runSpecifier`. */
-export interface SpecifierOutput extends InContext {
+export interface SpecifierOutput extends WithSpecContext {
   readonly output: string;
 }
 
 /** The spec texts that `parseOutput` found in the output. */
-export interface ParsedSpecs extends InContext {
+export interface ParsedSpecs extends WithSpecContext {
   readonly texts: readonly string[];
   /**
    * The problems of the output as a whole, such as an output with no spec.
@@ -69,16 +69,14 @@ export interface ParsedSpecs extends InContext {
   readonly problems: readonly string[];
 }
 
-/** One spec that the specifier wrote, with the problems found in it, each already prefixed with its label. */
+/** One spec that the specifier wrote, with the problems found in it. `assignScopes` adds each spec's label. */
 export interface SpecDraft {
   readonly text: string;
-  /** The prefix that names this spec in a problem message, from `specLabel`. */
-  readonly label: string;
   readonly problems: readonly string[];
 }
 
 /** The specs after `validateSpecs`, each with its problems. */
-export interface CheckedSpecs extends InContext {
+export interface CheckedSpecs extends WithSpecContext {
   readonly drafts: readonly SpecDraft[];
   /** The problems of the output as a whole, passed on from `parseOutput`. */
   readonly problems: readonly string[];
@@ -132,10 +130,8 @@ export const parseOutput = deterministicStep("parse-output", (input: SpecifierOu
 export const validateSpecs = deterministicStep("validate-specs", async (input: ParsedSpecs, host): Promise<CheckedSpecs> => {
   const { config, template } = input.context;
   const drafts: SpecDraft[] = [];
-  for (const [index, text] of input.texts.entries()) {
-    const label = specLabel(input.texts.length, index);
-    const found = await specProblems(text, template.required, config, host.git.revision("HEAD"));
-    drafts.push({ text, label, problems: found.map((problem) => `${label}${problem}`) });
+  for (const text of input.texts) {
+    drafts.push({ text, problems: await specProblems(text, template.required, config, host.git.revision("HEAD")) });
   }
   return { context: input.context, drafts, problems: input.problems };
 });
@@ -144,12 +140,13 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
 export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSpecs): SpecResult => {
   const problems = [...input.problems];
   const specs: ScopedSpec[] = [];
-  for (const draft of input.drafts) {
-    problems.push(...draft.problems);
+  for (const [index, draft] of input.drafts.entries()) {
+    const label = specLabel(input.drafts.length, index);
+    problems.push(...draft.problems.map((problem) => `${label}${problem}`));
     const scoped = input.context.config.prScope(filesOf(draft.text));
     if ("scope" in scoped) {
       if (specs.some((spec) => spec.scope === scoped.scope)) {
-        problems.push(`${draft.label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
+        problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
       }
       specs.push({ text: draft.text, scope: scoped.scope });
     }

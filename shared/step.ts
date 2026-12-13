@@ -62,20 +62,12 @@ function withoutAgent(host: FactoryHost): DeterministicHost {
 
 type AnyStep = Step<never, unknown>;
 
-// One overload per group length, up to five steps. Add the next overload
+// One overload per group length, up to four steps. Add the next overload
 // when a job group needs a longer group.
 export function stepGroup<A, B>(name: string, s1: Step<A, B>): StepGroup<A, B>;
 export function stepGroup<A, B, C>(name: string, s1: Step<A, B>, s2: Step<B, C>): StepGroup<A, C>;
 export function stepGroup<A, B, C, D>(name: string, s1: Step<A, B>, s2: Step<B, C>, s3: Step<C, D>): StepGroup<A, D>;
 export function stepGroup<A, B, C, D, E>(name: string, s1: Step<A, B>, s2: Step<B, C>, s3: Step<C, D>, s4: Step<D, E>): StepGroup<A, E>;
-export function stepGroup<A, B, C, D, E, F>(
-  name: string,
-  s1: Step<A, B>,
-  s2: Step<B, C>,
-  s3: Step<C, D>,
-  s4: Step<D, E>,
-  s5: Step<E, F>,
-): StepGroup<A, F>;
 export function stepGroup(name: string, ...steps: AnyStep[]): StepGroup<unknown, unknown> {
   return {
     async run(host, input) {
