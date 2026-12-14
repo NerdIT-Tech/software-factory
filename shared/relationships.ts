@@ -27,7 +27,7 @@ export function isSpecBody(body: string): boolean {
 }
 
 /** Reports whether `body` carries the Story marker among its leading markers. */
-export function hasStoryMarker(body: string): boolean {
+function hasStoryMarker(body: string): boolean {
   return leadingMarkers(body).includes(STORY_MARKER);
 }
 
