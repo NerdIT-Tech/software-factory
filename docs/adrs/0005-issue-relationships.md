@@ -32,3 +32,7 @@ The `rg` command catches only a call that removes a link by one of the names it 
 
     rg -n 'removeSubIssue|removeBlockedBy|sub_issue.*DELETE' shared spec implement pr-review --glob '!**/*.test.ts' && echo "FAIL: the factory removes a link"
     npm test
+
+These tests cover the rules so far:
+
+- Writing split and declared Blocker links in the spec stage (#69): `test/spec.test.ts` "blocked-by on <spec>", "the specifier's Related issues", and "the links that specApply writes (R-FACTORY-005)"; `shared/real-host.test.ts` "the real host's relationship reads".

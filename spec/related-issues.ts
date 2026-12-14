@@ -48,11 +48,12 @@ export async function readRelatedIssues(host: FactoryHost, issue: Issue): Promis
     "",
     "### Other open issues",
     "",
-    listed.length === 0 ? "None." : listed.map(summaryLine).join("\n"),
+    listed.length === 0 ? "None." : listed.map(openIssueLine).join("\n"),
     ...(cut ? ["", `The repository has more open issues. This list shows only the ${OPEN_ISSUE_LIMIT} most recently updated.`] : []),
   ].join("\n");
 }
 
-function summaryLine(other: OpenIssueSummary): string {
+/** Returns one line of "Other open issues": the number, the title as data, the Issue type, and the stage. */
+function openIssueLine(other: OpenIssueSummary): string {
   return `- #${other.number} ${JSON.stringify(other.title)} (Issue type: ${other.issueType ?? "none"}; stage: ${stageOf(other.labels)})`;
 }
