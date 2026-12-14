@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
+import type { RealHostOptions } from "./real-host.ts";
+import { z } from "zod";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
@@ -243,12 +245,23 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     assert.deepEqual(summary.invoked, ["upstream:tdd"]);
   });
 
-  it("starts every agent run through runRecorded", () => {
-    const source = readFileSync(new URL("./real-host.ts", import.meta.url), "utf8");
-    const runs = source.match(/\brun\(/g) ?? [];
-    const recorded = source.match(/runRecorded\(request, async \(\) => run\(/g) ?? [];
-    assert.equal(recorded.length, 3);
-    assert.equal(runs.length, recorded.length);
+  it("writes a summary from every way the host starts an agent run", async () => {
+    const session = join(dir, "every-method.jsonl");
+    writeFileSync(session, `${line}\n`);
+    const stub = (async () => ({ iterations: [{ sessionFilePath: session }], commits: [], stdout: "", branch: "b", output: { ok: true } })) as unknown as NonNullable<RealHostOptions["runAgent"]>;
+    const agent = realHost({ repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir, runAgent: stub }).agent;
+    const methods: Record<string, (request: AgentRequest) => Promise<unknown>> = {
+      runForText: (request) => agent.runForText(request, "out"),
+      runForCommits: (request) => agent.runForCommits(request),
+      runForObject: (request) => agent.runForObject(request, "out", z.object({ ok: z.boolean() })),
+    };
+    for (const [method, start] of Object.entries(methods)) {
+      const runDir = join(dir, `summary-${method}`);
+      await start({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } });
+      const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+      assert.equal(summary.finished, true, method);
+      assert.deepEqual(summary.tools, { Skill: 1 }, method);
+    }
   });
 
   it("writes nothing for a run without a workspace", () => {

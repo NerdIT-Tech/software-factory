@@ -30,6 +30,8 @@ export interface RealHostOptions {
   readonly dispatchRef: string;
   /** The local repository that git calls run in. Defaults to the current directory. */
   readonly cwd?: string;
+  /** Starts an agent run. Defaults to Sandcastle's `run`; tests pass a stub. */
+  readonly runAgent?: typeof run;
 }
 
 // The `issueType` field, like `gh issue create --type`, needs GitHub CLI v2.94.0
@@ -254,6 +256,7 @@ async function common(request: AgentRequest) {
 
 export function realHost(options: RealHostOptions): FactoryHost {
   const repository = options.repository;
+  const runAgent = options.runAgent ?? run;
   const git = (args: readonly string[], extra: ExecOptions = {}) => gitIn(args, { ...extra, ...(options.cwd === undefined ? {} : { cwd: options.cwd }) });
   const pushToken = (): string => {
     if (options.pushToken === undefined || options.pushToken === "") {
@@ -439,13 +442,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
     },
     agent: {
-      runForText: async (request, tag) => runRecorded(request, async () => run({ ...(await common(request)), output: Output.string({ tag }) })),
+      runForText: async (request, tag) => runRecorded(request, async () => runAgent({ ...(await common(request)), output: Output.string({ tag }) })),
       runForCommits: async (request) => {
-        const result = await runRecorded(request, async () => run(await common(request)));
+        const result = await runRecorded(request, async () => runAgent(await common(request)));
         return { commits: result.commits.length, stdout: result.stdout };
       },
       runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
-        const result = await runRecorded(request, async () => run({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) }));
+        const result = await runRecorded(request, async () => runAgent({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) }));
         return { output: result.output as T };
       },
     },
