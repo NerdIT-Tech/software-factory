@@ -432,10 +432,10 @@ describe("the specifier's Related issues", () => {
 
     const section = relatedSection(host);
     assert.match(section, /### This issue's links/);
-    assert.match(section, new RegExp(`Blocked by #${open} "Open blocker": open`));
-    assert.match(section, new RegExp(`Blocked by #${cleared} "Cleared blocker": cleared`));
-    assert.match(section, new RegExp(`Blocked by #${broken} "Dropped blocker": Broken dependency`));
-    assert.match(section, /Blocked by an issue the factory can't read: Broken dependency/);
+    assert.match(section, new RegExp(`Blocker: #${open} "Open blocker": open`));
+    assert.match(section, new RegExp(`Blocker: #${cleared} "Cleared blocker": cleared`));
+    assert.match(section, new RegExp(`Blocker: #${broken} "Dropped blocker": Broken dependency`));
+    assert.match(section, /Blocker the factory can't read: Broken dependency/);
     assert.match(section, new RegExp(`Blocks #${dependent} "Waits for this"`));
     assert.match(section, new RegExp(`Parent: #${parent} "The parent"`));
     assert.match(section, new RegExp(`Sub-issue: #${child} "A sub-issue"`));

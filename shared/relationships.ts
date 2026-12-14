@@ -79,12 +79,15 @@ function canBeParent(body: string): boolean {
 }
 
 /** Reports whether `issue` lives in the host's repository. GitHub ignores case in "owner/name". */
-function isInRepository(host: FactoryHost, issue: LinkedIssue): boolean {
+export function isInRepository(host: FactoryHost, issue: LinkedIssue): boolean {
   return issue.repository.toLowerCase() === host.repository.toLowerCase();
 }
 
 /** How a Blocker stands: still open, cleared, or a Broken dependency. */
 export type BlockerState = "open" | "cleared" | "broken";
+
+/** How each Blocker state reads in text that the factory writes. */
+export const BLOCKER_STATE_TEXT: Readonly<Record<BlockerState, string>> = { open: "open", cleared: "cleared", broken: "Broken dependency" };
 
 /** A Blocker clears only when it closes as completed (R-FACTORY-005). Any other close, or a Blocker the factory can't read, is broken. */
 export function blockerState(blocker: Blocker): BlockerState {

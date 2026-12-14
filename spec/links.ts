@@ -1,8 +1,8 @@
 // Writes the Dependencies that a spec run produces. Only specApply calls it,
 // and it only adds links (R-FACTORY-005).
 
-import type { CloseReason, FactoryHost, LinkedIssue } from "../shared/host.ts";
-import { blockerState } from "../shared/relationships.ts";
+import type { CloseReason, FactoryHost } from "../shared/host.ts";
+import { BLOCKER_STATE_TEXT, blockerState } from "../shared/relationships.ts";
 
 /**
  * One Dependency to add: `issue` waits for `blocker`. A declared link names an
@@ -21,17 +21,19 @@ const CLOSED_AS: Readonly<Record<CloseReason, string>> = {
   other: "with no known reason",
 };
 
-/** Returns why a declared Blocker is skipped, or undefined when the link may be written. */
-function skipReason(link: Link, blocker: LinkedIssue | undefined): string | undefined {
+/** Returns why a link is skipped, or undefined when it may be written. Only a declared link is checked. Throws when the Blocker read fails. */
+async function skipReason(host: FactoryHost, link: Link): Promise<string | undefined> {
+  if (!link.declared) return undefined;
   if (link.blocker === link.issue) return "an issue can't wait for itself";
+  const blocker = await host.issues.find(link.blocker);
   if (blocker === undefined) return `#${link.blocker} doesn't exist`;
   switch (blockerState(blocker)) {
     case "open":
       return undefined;
     case "cleared":
-      return `#${link.blocker} closed as completed, so it's already cleared`;
+      return `#${link.blocker} closed as completed, so it's already ${BLOCKER_STATE_TEXT.cleared}`;
     case "broken":
-      return `#${link.blocker} is a Broken dependency: it closed ${blocker.closeReason === "other" ? "" : "as "}${CLOSED_AS[blocker.closeReason ?? "other"]}`;
+      return `#${link.blocker} is a ${BLOCKER_STATE_TEXT.broken}: it closed ${blocker.closeReason === "other" ? "" : "as "}${CLOSED_AS[blocker.closeReason ?? "other"]}`;
   }
 }
 
@@ -48,7 +50,7 @@ export async function writeLinks(host: FactoryHost, links: readonly Link[]): Pro
     if (seen.has(key)) continue;
     seen.add(key);
     try {
-      const reason = link.declared ? skipReason(link, link.blocker === link.issue ? undefined : await host.issues.find(link.blocker)) : undefined;
+      const reason = await skipReason(host, link);
       if (reason !== undefined) {
         notes.push(`#${link.issue} waits for #${link.blocker}: skipped, because ${reason}.`);
         continue;

@@ -6,12 +6,10 @@
 import type { FactoryHost, LinkedIssue, OpenIssueSummary } from "../shared/host.ts";
 import type { Issue } from "../shared/issue.ts";
 import { stageOf } from "../shared/lifecycle.ts";
-import { blockerState } from "../shared/relationships.ts";
+import { BLOCKER_STATE_TEXT, blockerState, isInRepository } from "../shared/relationships.ts";
 
 /** How many other open issues the section lists at most. */
 export const OPEN_ISSUE_LIMIT = 100;
-
-const STATE_TEXT = { open: "open", cleared: "cleared", broken: "Broken dependency" } as const;
 
 /** Reads the issue's links and the other open issues, and formats them. Throws when any read fails, so the run fails before it changes a label. */
 export async function readRelatedIssues(host: FactoryHost, issue: Issue): Promise<string> {
@@ -25,14 +23,14 @@ export async function readRelatedIssues(host: FactoryHost, issue: Issue): Promis
   ]);
 
   const ref = (linked: LinkedIssue): string => {
-    const prefix = linked.repository.toLowerCase() === host.repository.toLowerCase() ? "" : linked.repository;
+    const prefix = isInRepository(host, linked) ? "" : linked.repository;
     return `${prefix}#${linked.number} ${JSON.stringify(linked.title)}`;
   };
   const links = [
     ...blockers.map((blocker) =>
       blocker.state === "unreadable"
-        ? `- Blocked by an issue the factory can't read: ${STATE_TEXT.broken}`
-        : `- Blocked by ${ref(blocker)}: ${STATE_TEXT[blockerState(blocker)]}`,
+        ? `- Blocker the factory can't read: ${BLOCKER_STATE_TEXT.broken}`
+        : `- Blocker: ${ref(blocker)}: ${BLOCKER_STATE_TEXT[blockerState(blocker)]}`,
     ),
     ...blocking.map((dependent) => `- Blocks ${ref(dependent)}`),
     ...(parent === undefined ? [] : [`- Parent: ${ref(parent)}`]),
