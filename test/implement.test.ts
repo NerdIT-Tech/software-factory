@@ -82,6 +82,20 @@ describe("the implement flow", () => {
     assert.ok(call?.permissions.deny.includes("Write(.github/workflows/**)"));
   });
 
+  it("passes the issue as an input file and grants the Role contract's Skills (R-FACTORY-006)", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
+    await runImplement(host, config, start);
+    const call = host.agentCalls[0];
+    assert.equal(call?.workspace?.dir, "/run/implement");
+    assert.deepEqual(call?.workspace?.skills, ["mattpocock-skills:tdd", "mattpocock-skills:codebase-design", "software-factory:writing-standard"]);
+    assert.match(call?.workspace?.inputs["issue.md"] ?? "", new RegExp(`Number: ${number}\nTitle: Make the widget fast`));
+    assert.doesNotMatch(call?.prompt ?? "", /Make the widget fast/);
+    assert.match(call?.prompt ?? "", /`\/run\/implement\/input\/issue\.md`/);
+    assert.doesNotMatch(call?.prompt ?? "", /^---$/m);
+  });
+
   for (const path of [".github/workflows/ci.yml", "pkg/widget/VERSION"]) {
     it(`refuses the push when the run changes ${path}, and blocks the issue`, async () => {
       const host = new FakeHost();

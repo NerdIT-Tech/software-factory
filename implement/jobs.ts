@@ -8,6 +8,7 @@
 //
 // A failed run retries once (the next job dispatches it), then blocks the issue.
 
+import { join } from "node:path";
 import { branchFor } from "../shared/branch.ts";
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
@@ -63,13 +64,13 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
 export async function implementAgent(
   host: FactoryHost,
   config: RepoConfig,
-  input: { readonly issue: Issue; readonly notesFile: string; readonly cwd?: string },
+  input: { readonly issue: Issue; readonly notesFile: string; readonly runDir: string; readonly cwd?: string },
 ): Promise<RunResult> {
   const { issue } = input;
   const prompt = loadPrompt("implementer", {
     ...repoValues(config),
     ISSUE_NUMBER: String(issue.number),
-    ISSUE_CONTEXT: formatIssue(issue),
+    INPUT_DIR: join(input.runDir, "input"),
     BRANCH: branchFor(issue.number),
     NOTES_FILE: input.notesFile,
   });
@@ -82,6 +83,7 @@ export async function implementAgent(
         name: `implement-${issue.number}`,
         completionSignals: ALL_SIGNALS,
         idleTimeoutSeconds: 900,
+        workspace: { dir: input.runDir, inputs: { "issue.md": formatIssue(issue) } },
         ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
       }),
     );
