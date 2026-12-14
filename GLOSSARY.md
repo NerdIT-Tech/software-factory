@@ -129,7 +129,7 @@ A finding from a Retrospective about something that the factory did well and sho
 _Avoid_: strength (reserve for the `strength:` labels, which rate a Candidate), success
 
 **Improvement**:
-A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own.
+A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own. Its label is `agent: retro`.
 _Avoid_: change, action item, lesson
 
 **Run record**:
