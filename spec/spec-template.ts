@@ -17,6 +17,8 @@ export const TEMPLATE_ARGS = ["FINAL_CRITERIA", "BREAKING"] as const;
 const OPTIONAL = /\s*\(optional\)$/i;
 
 export interface SpecTemplate {
+  /** The template's file name, without `.md`. */
+  readonly name: string;
   /** The template's text, filled, for the specifier's prompt. */
   readonly text: string;
   /** The headings a spec must have. A heading marked "(optional)" isn't one of them. */
@@ -37,6 +39,7 @@ export function loadTemplate(name: string, values: Readonly<Record<(typeof TEMPL
   const raw = readFileSync(templatePath(name), "utf8");
   const headings = [...raw.matchAll(/^###\s+(.+?)\s*$/gm)].map((match) => match[1] ?? "");
   return {
+    name,
     text: render(raw, Object.fromEntries(TEMPLATE_ARGS.map((key) => [key, values[key]]))).trim(),
     required: headings.filter((heading) => !OPTIONAL.test(heading)),
   };

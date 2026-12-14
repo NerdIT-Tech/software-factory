@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
-import { specAgent, specApply, specFetch } from "../spec/jobs.ts";
+import { STORY_MARKER } from "../shared/relationships.ts";
+import { specAgent, specApply, specFetch, type ScopedSpec, type SpecResult } from "../spec/jobs.ts";
+import type { Story } from "../spec/steps.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runSpec } from "./harness.ts";
@@ -715,5 +717,172 @@ describe("the links that specApply writes (R-FACTORY-005)", () => {
     const comment = host.issue(number).comments.at(-1) ?? "";
     assert.match(comment, new RegExp(`This run no longer produces #${gadget}`));
     assert.match(comment, /couldn't read the issues that wait for this issue: relationship read failed/);
+  });
+});
+
+describe("Stories in the spec flow (R-FACTORY-005)", () => {
+  const BASE = "abc1234abc1234";
+  const WIDGET = "widget";
+
+  /** A Story's sections, as the Story template defines them. */
+  const storySections = (text: string) => `## User story\n${text}\n\n## Acceptance criteria\n- [ ] It works.\n- [ ] \`make check\` passes.\n- [ ] The \`ci\` workflow passes for \`widget\`.`;
+
+  /** `blocked-by` gives sibling positions (1-based) and `#N` issues, as the specifier writes them. */
+  function story(title: string, text = title, blockedBy: { siblings?: number[]; issues?: number[] } = {}): Story {
+    return { title, text: storySections(text), blockedBy: { specIndexes: (blockedBy.siblings ?? []).map((position) => position - 1), issues: blockedBy.issues ?? [] } };
+  }
+
+  function resultOf(...specsWithStories: { scope?: string; stories: Story[] }[]): SpecResult {
+    const list = specsWithStories.map((entry): ScopedSpec => ({ text: GOOD, scope: entry.scope ?? WIDGET, blockedBy: { specIndexes: [], issues: [] }, stories: entry.stories }));
+    return { ok: true, problems: [], specs: list };
+  }
+
+  async function apply(host: FakeHost, number: number, result: SpecResult): Promise<void> {
+    await specApply(host, { issue: await host.issues.view(number), result, specBase: BASE });
+  }
+
+  /** The numbers of the issues that are sub-issues of `parent`. */
+  function storiesOfParent(host: FakeHost, parent: number): number[] {
+    return [...host.parentStore.entries()].filter(([, owner]) => owner === parent).map(([child]) => child);
+  }
+
+  function storySetup(issueType?: string): { host: FakeHost; number: number } {
+    const made = setup([], issueType);
+    made.host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    return made;
+  }
+
+  describe("specApply", () => {
+    it("opens each Story as a Candidate sub-issue with the Parent's title prefix, scope label, and Issue type", async () => {
+      const { host, number } = storySetup("Feature");
+      await apply(host, number, resultOf({ stories: [story("Cache it", "Cache the result."), story("Index it")] }));
+
+      const children = storiesOfParent(host, number);
+      assert.equal(children.length, 2);
+      const [first, second] = children.map((child) => host.issue(child));
+      assert.equal(first?.title, "Make the widget fast: Cache it");
+      assert.equal(second?.title, "Make the widget fast: Index it");
+      for (const child of [first, second]) {
+        assert.deepEqual(child?.labels, [LABELS.candidate, scopeLabel(WIDGET)]);
+        assert.equal(child?.issueType, "Feature");
+      }
+      assert.equal(first?.body, `<!-- spec-base: ${BASE} -->\n${STORY_MARKER}\n${storySections("Cache the result.")}`);
+      assert.doesNotMatch(host.issue(number).body, /User story/);
+    });
+
+    it("makes a Story wait for the sibling Stories and the issues in its blocked-by, and a repeat run writes nothing new", async () => {
+      const { host, number } = storySetup();
+      const open = host.addIssue({ title: "Open work", body: "" });
+      const result = resultOf({ stories: [story("One"), story("Two", "Two", { siblings: [1], issues: [open] }), story("Three", "Three", { siblings: [2, 1] })] });
+      await apply(host, number, result);
+
+      const [one, two, three] = storiesOfParent(host, number);
+      assert.ok(one !== undefined && two !== undefined && three !== undefined);
+      assert.deepEqual(host.blockedByStore.get(two), [one, open]);
+      assert.deepEqual(host.blockedByStore.get(three), [two, one]);
+      assert.equal(host.blockedByStore.get(one), undefined);
+
+      const issues = host.issueStore.size;
+      const links = JSON.stringify([...host.blockedByStore]);
+      const parents = JSON.stringify([...host.parentStore]);
+      const bodies = JSON.stringify([...host.issueStore.values()].map((issue) => [issue.body, issue.labels]));
+      await apply(host, number, result);
+      assert.equal(host.issueStore.size, issues);
+      assert.equal(JSON.stringify([...host.blockedByStore]), links);
+      assert.equal(JSON.stringify([...host.parentStore]), parents);
+      assert.equal(JSON.stringify([...host.issueStore.values()].map((issue) => [issue.body, issue.labels])), bodies);
+      assert.equal(host.issue(number).comments.length, 1);
+    });
+
+    describe("a respec", () => {
+      async function respec(host: FakeHost, number: number, result: SpecResult): Promise<void> {
+        host.issue(number).labels = [LABELS.spec];
+        await apply(host, number, result);
+      }
+
+      it("rewrites a Story with the same title, opens a new one, and names a dropped one without closing or unlinking it", async () => {
+        const { host, number } = storySetup();
+        await apply(host, number, resultOf({ stories: [story("Keep", "Old text."), story("Drop")] }));
+        const [keep, drop] = storiesOfParent(host, number);
+        assert.ok(keep !== undefined && drop !== undefined);
+        host.issue(keep).labels.push("urgent");
+
+        await respec(host, number, resultOf({ stories: [story("Keep", "New text."), story("Add")] }));
+
+        assert.deepEqual(storiesOfParent(host, number).slice(0, 2), [keep, drop]);
+        assert.match(host.issue(keep).body, /New text\./);
+        assert.doesNotMatch(host.issue(keep).body, /Old text\./);
+        assert.deepEqual(host.issue(keep).labels, [LABELS.candidate, scopeLabel(WIDGET), "urgent"]);
+        const added = storiesOfParent(host, number).filter((child) => ![keep, drop].includes(child));
+        assert.deepEqual(added.map((child) => host.issue(child).title), ["Make the widget fast: Add"]);
+        assert.equal(host.issue(drop).state, "open");
+        assert.equal(host.parentStore.get(drop), number);
+        const comment = host.issue(number).comments.at(-1) ?? "";
+        assert.match(comment, new RegExp(`no longer produces the Story #${drop}`));
+        assert.doesNotMatch(comment, new RegExp(`#${keep}\\b`));
+      });
+    });
+
+    it("names a Story whose sub-issue link failed to write, and still finishes the job", async () => {
+      const { host, number } = storySetup();
+      host.issues.addSubIssue = async () => {
+        throw new Error("the sub-issue write failed");
+      };
+
+      await apply(host, number, resultOf({ stories: [story("One"), story("Two", "Two", { siblings: [1] })] }));
+
+      assert.equal(stageOf(host.issue(number).labels), "Specced");
+      const created = [...host.issueStore.values()].filter((issue) => issue.title.startsWith("Make the widget fast: "));
+      assert.equal(created.length, 2);
+      const comment = host.issue(number).comments.at(-1) ?? "";
+      for (const child of created) {
+        assert.match(comment, new RegExp(`#${child.number}[^\\n]*sub-issue[^\\n]*the sub-issue write failed`));
+      }
+    });
+  });
+
+  describe("specFetch", () => {
+    const STORY_BODY = `<!-- spec-base: ${BASE} -->\n${STORY_MARKER}\n${storySections("A story.")}`;
+
+    /** A Parent at NeedsSpec with two Stories at `labels` and `state`. The first is always Specced. */
+    async function parentWithStories(second: { readonly labels: readonly string[]; readonly state?: "open" | "closed" }): Promise<{ host: FakeHost; parent: number; moved: number }> {
+      const { host, number } = storySetup();
+      const specced = host.addIssue({ title: "Parent: One", body: STORY_BODY, labels: [LABELS.candidate, scopeLabel(WIDGET)] });
+      const moved = host.addIssue({ title: "Parent: Two", body: STORY_BODY, labels: [...second.labels], ...(second.state === undefined ? {} : { state: second.state }) });
+      await host.issues.addSubIssue(number, specced);
+      await host.issues.addSubIssue(number, moved);
+      return { host, parent: number, moved };
+    }
+
+    it("lets a Parent go to the specifier while every Story is Specced", async () => {
+      const { host, parent } = await parentWithStories({ labels: [LABELS.candidate, scopeLabel(WIDGET)] });
+      const fetched = await specFetch(host, { issueNumber: parent });
+      assert.equal(fetched.go, true);
+      assert.equal(stageOf(host.issue(parent).labels), "NeedsSpec");
+    });
+
+    for (const [why, second, stage] of [
+      ["queued", { labels: [LABELS.candidate, LABELS.implement] }, "Queued"],
+      ["in progress", { labels: [LABELS.candidate, LABELS.inProgress] }, "InProgress"],
+      ["closed", { labels: [LABELS.candidate], state: "closed" as const }, "closed"],
+    ] as const) {
+      it(`moves a Parent to Blocked and names a Story that is ${why}, and a second run changes nothing (R-FACTORY-003)`, async () => {
+        const { host, parent, moved } = await parentWithStories(second);
+
+        const fetched = await specFetch(host, { issueNumber: parent });
+
+        assert.equal(fetched.go, false);
+        assert.equal(stageOf(host.issue(parent).labels), "Blocked");
+        assert.equal(host.issue(parent).comments.length, 1);
+        const comment = host.issue(parent).comments[0] ?? "";
+        assert.match(comment, new RegExp(`#${moved}[^\\n]*${stage}`));
+        assert.equal(comment.match(/#\d+/g)?.length, 1);
+
+        const labels = [...host.issue(parent).labels];
+        assert.equal((await specFetch(host, { issueNumber: parent })).go, false);
+        assert.deepEqual(host.issue(parent).labels, labels);
+        assert.equal(host.issue(parent).comments.length, 1);
+      });
+    }
   });
 });

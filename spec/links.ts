@@ -38,6 +38,24 @@ export function planLinks(origin: number, specs: readonly { readonly blockedBy: 
   });
 }
 
+/**
+ * Returns the links that a Spec's Stories need. `numbers` holds the issue of
+ * each Story in order. A bare position in `blocked-by` is a sibling Story, which
+ * this run opened or reused, so it needs no check. A `#N` is an existing issue
+ * that the specifier chose, so it's checked like any declared link.
+ */
+export function planStoryLinks(stories: readonly { readonly blockedBy: BlockedBy }[], numbers: readonly number[]): Link[] {
+  const numberOf = (index: number): number => {
+    const number = numbers[index];
+    if (number === undefined) throw new Error(`story ${index + 1} has no opened issue`);
+    return number;
+  };
+  return stories.flatMap((story, index) => [
+    ...story.blockedBy.specIndexes.map((sibling) => ({ issue: numberOf(index), blocker: numberOf(sibling), declared: false })),
+    ...story.blockedBy.issues.map((blocker) => ({ issue: numberOf(index), blocker, declared: true })),
+  ]);
+}
+
 const CLOSED_AS: Readonly<Record<CloseReason, string>> = {
   completed: "completed",
   not_planned: "not planned",

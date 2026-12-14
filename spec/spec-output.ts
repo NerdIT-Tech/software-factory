@@ -5,6 +5,7 @@
 import type { RepoConfig, RevisionReader } from "../shared/config.ts";
 import { specBaseMarker } from "../shared/relationships.ts";
 import { maskCode } from "./markdown-code.ts";
+import { parentRequired, storyShapeProblems, type StoryCheck } from "./stories.ts";
 
 function headingsIn(spec: string): string[] {
   return [...spec.matchAll(/^##\s+(.+?)\s*$/gm)].map((match) => (match[1] ?? "").toLowerCase());
@@ -44,14 +45,48 @@ function criteriaOf(spec: string): string[] {
 }
 
 /**
+ * Returns the problems with the "## Acceptance criteria" section of `spec`:
+ * it needs checklist items, and they must end with `finals`. Returns none when
+ * the spec has no such section, because a missing heading is its own problem.
+ */
+function criteriaProblems(spec: string, finals: readonly string[]): string[] {
+  if (sectionOf(spec, "Acceptance criteria") === undefined) {
+    return [];
+  }
+  const criteria = criteriaOf(spec);
+  if (criteria.length === 0) {
+    return ['the "## Acceptance criteria" section has no checklist items'];
+  }
+  const last = criteria.slice(-finals.length);
+  if (finals.length > 0 && (last.length !== finals.length || last.some((item, index) => item !== finals[index]))) {
+    return [`the last acceptance criteria must be, in order: ${finals.map((item) => `"${item}"`).join(", ")}`];
+  }
+  return [];
+}
+
+/**
+ * Returns the problems with each Story's own sections: the Story template's
+ * headings, and, once the Parent's scope is known, the final criteria for it.
+ */
+function storyContentProblems(check: StoryCheck, finals: readonly string[] | undefined): string[] {
+  return check.stories.flatMap((story, index) => {
+    const present = headingsIn(story.text);
+    const missing = check.template.required.filter((heading) => !present.includes(heading.toLowerCase())).map((heading) => `missing the "## ${heading}" section`);
+    return [...missing, ...(finals === undefined ? [] : criteriaProblems(story.text, finals))].map((problem) => `story ${index + 1}: ${problem}`);
+  });
+}
+
+/**
  * Returns each rule that `spec` breaks. An empty list means the spec is usable.
  * `required` lists the spec template's required headings. `base` reads the
- * default branch, for repository rules that depend on what exists.
+ * default branch, for repository rules that depend on what exists. `stories`
+ * holds the Stories that the spec nests, when it has any. A Spec with Stories
+ * doesn't need the headings that the Story template defines.
  */
-export async function specProblems(spec: string, required: readonly string[], config: RepoConfig, base: RevisionReader): Promise<string[]> {
+export async function specProblems(spec: string, required: readonly string[], config: RepoConfig, base: RevisionReader, stories?: StoryCheck): Promise<string[]> {
   const problems: string[] = [];
   const present = headingsIn(spec);
-  for (const heading of required) {
+  for (const heading of stories === undefined || stories.stories.length === 0 ? required : parentRequired(required, stories.template)) {
     if (!present.includes(heading.toLowerCase())) {
       problems.push(`missing the "## ${heading}" section`);
     }
@@ -63,27 +98,19 @@ export async function specProblems(spec: string, required: readonly string[], co
   if (sectionOf(spec, "Files") !== undefined && files.length === 0) {
     problems.push('the "## Files" section lists no paths');
   }
-  if (files.length === 0) {
-    return problems;
-  }
-  const scoped = config.prScope(files);
-  if ("error" in scoped) {
+  const scoped = files.length === 0 ? undefined : config.prScope(files);
+  if (scoped !== undefined && "error" in scoped) {
     problems.push(`a spec targets exactly one scope, but ${scoped.error}`);
+  }
+  const scope = scoped !== undefined && "scope" in scoped ? scoped.scope : undefined;
+  if (stories !== undefined) {
+    problems.push(...storyShapeProblems(stories), ...storyContentProblems(stories, scope === undefined ? undefined : config.spec.finalCriteria(scope)));
+  }
+  if (scope === undefined) {
     return problems;
   }
-  const finals = config.spec.finalCriteria(scoped.scope);
-  if (sectionOf(spec, "Acceptance criteria") !== undefined) {
-    const criteria = criteriaOf(spec);
-    if (criteria.length === 0) {
-      problems.push('the "## Acceptance criteria" section has no checklist items');
-    } else {
-      const last = criteria.slice(-finals.length);
-      if (finals.length > 0 && (last.length !== finals.length || last.some((item, index) => item !== finals[index]))) {
-        problems.push(`the last acceptance criteria must be, in order: ${finals.map((item) => `"${item}"`).join(", ")}`);
-      }
-    }
-  }
-  const input = { spec, files, scope: scoped.scope, base };
+  problems.push(...criteriaProblems(spec, config.spec.finalCriteria(scope)));
+  const input = { spec, files, scope, base };
   for (const heading of await config.spec.extraSections(input)) {
     if (!present.includes(heading.toLowerCase())) {
       problems.push(`missing the "## ${heading}" section`);

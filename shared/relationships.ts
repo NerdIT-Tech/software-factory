@@ -53,12 +53,21 @@ export type RelationshipState =
   | { readonly kind: "waiting"; readonly blockers: readonly LinkedIssue[]; readonly parent: LinkedIssue | undefined }
   | { readonly kind: "story"; readonly parent: LinkedIssue };
 
+/**
+ * Returns the Stories of issue `number`, open or closed: its direct
+ * sub-issues in this repository that carry the Story marker. The factory
+ * ignores every other sub-issue link (R-FACTORY-005). Throws when the read fails.
+ */
+export async function storiesOf(host: FactoryHost, number: number): Promise<LinkedIssue[]> {
+  return (await host.issues.subIssues(number)).filter((sub) => isInRepository(host, sub) && hasStoryMarker(sub.body));
+}
+
 /** Returns the relationship state of issue `number`. Throws when any read fails, so the job fails. */
 export async function relationshipState(host: FactoryHost, number: number): Promise<RelationshipState> {
   const issue = await host.issues.view(number);
 
   if (canBeParent(issue.body)) {
-    const stories = (await host.issues.subIssues(number)).filter((sub) => isInRepository(host, sub) && hasStoryMarker(sub.body));
+    const stories = await storiesOf(host, number);
     if (stories.length > 0) return { kind: "parent", stories };
   }
 

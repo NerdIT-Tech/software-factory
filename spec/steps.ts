@@ -8,11 +8,12 @@ import { formatIssue, type Issue } from "../shared/issue.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { agenticStep, deterministicStep } from "../shared/step.ts";
-import { parseSpecBlocks, type BlockedBy, type SpecBlock } from "./blocked-by.ts";
+import { parseSpecBlocks, type BlockedBy, type SpecBlock, type Story } from "./blocked-by.ts";
 import { filesOf, specProblems } from "./spec-output.ts";
 import { loadTemplate, templateNameFor, type SpecTemplate } from "./spec-template.ts";
+import { STORY_TEMPLATE } from "./stories.ts";
 
-export type { BlockedBy } from "./blocked-by.ts";
+export type { BlockedBy, Story } from "./blocked-by.ts";
 
 /** One spec, the one scope it targets, and the Dependencies it declares with `blocked-by`. */
 export interface ScopedSpec {
@@ -20,6 +21,8 @@ export interface ScopedSpec {
   readonly scope: string;
   /** Empty lists when the spec declares no Dependencies. */
   readonly blockedBy: BlockedBy;
+  /** The Stories that the spec splits into, or none. Each opens as a sub-issue of this spec's issue. */
+  readonly stories: readonly Story[];
 }
 
 /** What the agent job returns: the problems found, and the specs when there are none. */
@@ -143,8 +146,11 @@ export const parseOutput = deterministicStep("parse-output", (input: SpecifierOu
 export const validateSpecs = deterministicStep("validate-specs", async (input: ParsedSpecs, host): Promise<CheckedSpecs> => {
   const { config, template } = input.context;
   const drafts: SpecDraft[] = [];
+  // The Story template is a fixed file, so it loads only when a spec has Stories.
+  const storyTemplate = input.specs.some((spec) => spec.stories.length > 0) ? loadTemplate(STORY_TEMPLATE, repoValues(config)) : undefined;
   for (const spec of input.specs) {
-    drafts.push({ ...spec, problems: await specProblems(spec.text, template.required, config, host.git.revision("HEAD")) });
+    const stories = storyTemplate === undefined || spec.stories.length === 0 ? undefined : { stories: spec.stories, template: storyTemplate, parent: template.name };
+    drafts.push({ ...spec, problems: await specProblems(spec.text, template.required, config, host.git.revision("HEAD"), stories) });
   }
   return { context: input.context, drafts, problems: input.problems };
 });
@@ -161,7 +167,7 @@ export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSp
       if (specs.some((spec) => spec.scope === scoped.scope)) {
         problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
       }
-      specs.push({ text: draft.text, scope: scoped.scope, blockedBy: draft.blockedBy });
+      specs.push({ text: draft.text, scope: scoped.scope, blockedBy: draft.blockedBy, stories: draft.stories });
     }
   }
   return problems.length === 0 ? { ok: true, problems, specs } : { ok: false, problems };

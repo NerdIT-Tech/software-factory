@@ -1,6 +1,7 @@
-// Reads the `blocked-by` attribute that the specifier may put on a `<spec>`
-// tag, and checks the sibling references in it. The apply job writes the
-// links and checks the `#N` issues (R-FACTORY-005).
+// Reads the `<spec>` blocks of the specifier's output, the `<story>` blocks
+// nested in them, and the `blocked-by` attribute that either tag may carry.
+// It checks the sibling references of Specs. The apply job writes the links
+// and checks the `#N` issues (R-FACTORY-005).
 
 import { maskCode } from "./markdown-code.ts";
 
@@ -12,14 +13,43 @@ export interface BlockedBy {
   readonly issues: readonly number[];
 }
 
-/** One `<spec>` block that the specifier wrote. */
-export interface SpecBlock {
+/** One `<story>` block nested in a `<spec>` block. Its `specIndexes` are 0-based positions of sibling Stories. */
+export interface Story {
+  readonly title: string;
   readonly text: string;
   readonly blockedBy: BlockedBy;
 }
 
+/** One `<spec>` block that the specifier wrote. `text` holds no Story. */
+export interface SpecBlock {
+  readonly text: string;
+  readonly blockedBy: BlockedBy;
+  readonly stories: readonly Story[];
+}
+
 const NONE: BlockedBy = { specIndexes: [], issues: [] };
 const USAGE = 'write sibling positions and #N issues separated by spaces, such as <spec blocked-by="1 #42">';
+
+/** Reads the tokens of one `blocked-by` value. `who` names the owner of the attribute in a problem. */
+function readBlockedBy(declared: string, who: string): BlockedBy | string {
+  // An empty list declares nothing, like a tag with no attribute.
+  const tokens = declared.split(/\s+/).filter((token) => token !== "");
+  const specIndexes: number[] = [];
+  const issues: number[] = [];
+  for (const token of tokens) {
+    const reference = /^(#?)([1-9][0-9]*)$/.exec(token);
+    if (reference === null) {
+      return `${who} has a malformed blocked-by attribute: "${token}" is neither a position nor an #N issue; ${USAGE}`;
+    }
+    const value = Number(reference[2]);
+    const list = reference[1] === "#" ? issues : specIndexes;
+    const entry = reference[1] === "#" ? value : value - 1;
+    if (!list.includes(entry)) {
+      list.push(entry);
+    }
+  }
+  return { specIndexes, issues };
+}
 
 /** Reads the attributes of one `<spec>` tag. Returns the declared Dependencies, or a problem. */
 function readAttributes(attributes: string, position: number): BlockedBy | string {
@@ -30,23 +60,34 @@ function readAttributes(attributes: string, position: number): BlockedBy | strin
   if (match === null) {
     return `spec ${position} has a malformed <spec> tag: the only attribute it may have is blocked-by; ${USAGE}`;
   }
-  // An empty list declares nothing, like a tag with no attribute.
-  const tokens = (match[1] ?? "").split(/\s+/).filter((token) => token !== "");
-  const specIndexes: number[] = [];
-  const issues: number[] = [];
-  for (const token of tokens) {
-    const reference = /^(#?)([1-9][0-9]*)$/.exec(token);
-    if (reference === null) {
-      return `spec ${position} has a malformed blocked-by attribute: "${token}" is neither a position nor an #N issue; ${USAGE}`;
+  return readBlockedBy(match[1] ?? "", `spec ${position}`);
+}
+
+/** Reads the attributes of one `<story>` tag: a `title`, and an optional `blocked-by`, in either order. Returns the Story's header, or a problem. */
+function readStoryAttributes(attributes: string, who: string): { title: string; blockedBy: BlockedBy } | string {
+  let title = "";
+  let blockedBy: BlockedBy = NONE;
+  const seen = new Set<string>();
+  const pairs = /\s+([\w-]+)="([^"]*)"/y;
+  let rest = attributes;
+  while (rest.trim() !== "") {
+    pairs.lastIndex = 0;
+    const match = pairs.exec(rest);
+    const name = match?.[1];
+    if (match === null || name === undefined || (name !== "title" && name !== "blocked-by") || seen.has(name)) {
+      return `${who} has a malformed <story> tag: it needs a title attribute and may have a blocked-by attribute, each once; ${USAGE}`;
     }
-    const value = Number(reference[2]);
-    const list = reference[1] === "#" ? issues : specIndexes;
-    const entry = reference[1] === "#" ? value : value - 1;
-    if (!list.includes(entry)) {
-      list.push(entry);
+    seen.add(name);
+    if (name === "title") {
+      title = (match[2] ?? "").trim();
+    } else {
+      const read = readBlockedBy(match[2] ?? "", who);
+      if (typeof read === "string") return read;
+      blockedBy = read;
     }
+    rest = rest.slice(match[0].length);
   }
-  return { specIndexes, issues };
+  return { title, blockedBy };
 }
 
 /** Returns one cycle among the declared sibling links, as 0-based indexes, or undefined when there is none. */
@@ -82,21 +123,28 @@ function findCycle(edges: readonly (readonly number[])[]): number[] | undefined 
   return undefined;
 }
 
-/** Returns each bad sibling reference: a position out of range, a Spec that waits for itself, or a cycle. */
-function siblingProblems(blocks: readonly SpecBlock[]): string[] {
+/**
+ * Returns each bad sibling reference: a position out of range, a sibling that
+ * waits for itself, or a cycle. Only Specs have one more rule: each extra Spec
+ * already waits for the first, so the first can't wait for a sibling. A Story
+ * may wait for any sibling Story.
+ */
+export function siblingProblems(items: readonly { readonly blockedBy: BlockedBy }[], kind: "spec" | "story"): string[] {
   const problems: string[] = [];
-  const edges = blocks.map((block, index) => {
+  const container = kind === "spec" ? "the output" : "the spec";
+  const plural = kind === "spec" ? "specs" : "stories";
+  const edges = items.map((item, index) => {
     const position = index + 1;
-    return block.blockedBy.specIndexes.filter((target) => {
-      if (target >= blocks.length) {
-        problems.push(`spec ${position} names spec ${target + 1} in blocked-by, but the output has only ${blocks.length} spec${blocks.length === 1 ? "" : "s"}`);
+    return item.blockedBy.specIndexes.filter((target) => {
+      if (target >= items.length) {
+        problems.push(`${kind} ${position} names ${kind} ${target + 1} in blocked-by, but ${container} has only ${items.length} ${items.length === 1 ? kind : plural}`);
         return false;
       }
       if (target === index) {
-        problems.push(`spec ${position} names itself in blocked-by; a spec can't wait for itself`);
+        problems.push(`${kind} ${position} names itself in blocked-by; a ${kind} can't wait for itself`);
         return false;
       }
-      if (index === 0) {
+      if (kind === "spec" && index === 0) {
         problems.push(`spec 1 names spec ${target + 1} in blocked-by, which makes a cycle: each extra spec already waits for spec 1`);
         return false;
       }
@@ -105,15 +153,47 @@ function siblingProblems(blocks: readonly SpecBlock[]): string[] {
   });
   const cycle = findCycle(edges);
   if (cycle !== undefined) {
-    problems.push(`specs ${cycle.slice(0, -1).map((index) => index + 1).join(", ")} wait for each other in blocked-by (${cycle.map((index) => `spec ${index + 1}`).join(" → ")}); remove one of those links`);
+    problems.push(`${plural} ${cycle.slice(0, -1).map((index) => index + 1).join(", ")} wait for each other in blocked-by (${cycle.map((index) => `${kind} ${index + 1}`).join(" → ")}); remove one of those links`);
   }
   return problems;
 }
 
+/** The `<story>` tag. A quoted attribute value may hold a `>`. */
+const STORY = /<story((?:\s(?:"[^"]*"|[^>"])*)?)>([\s\S]*?)<\/story>/g;
+
+/**
+ * Cuts each `<story>` block out of one Spec's text. `masked` is the same text
+ * with its Markdown code blanked, so a Spec can quote the tag. Returns the
+ * Spec's text without its Stories, the Stories, and their problems.
+ */
+function cutStories(text: string, masked: string, position: number): { text: string; stories: Story[]; problems: string[] } {
+  const problems: string[] = [];
+  const stories: Story[] = [];
+  let kept = "";
+  let from = 0;
+  for (const match of masked.matchAll(STORY)) {
+    const who = `spec ${position} story ${stories.length + 1}`;
+    const bodyStart = match.index + match[0].length - match[2]!.length - "</story>".length;
+    const header = readStoryAttributes(text.slice(match.index + "<story".length, bodyStart - ">".length), who);
+    if (typeof header === "string") {
+      problems.push(header);
+    }
+    stories.push({
+      title: typeof header === "string" ? "" : header.title,
+      text: text.slice(bodyStart, bodyStart + match[2]!.length).trim(),
+      blockedBy: typeof header === "string" ? NONE : header.blockedBy,
+    });
+    kept += text.slice(from, match.index);
+    from = match.index + match[0].length;
+  }
+  return { text: (kept + text.slice(from)).trim(), stories, problems };
+}
+
 /**
  * Returns each `<spec>` block in the specifier's output, with its declared
- * Dependencies, and the problems of the `blocked-by` attributes. A problem
- * names the Spec by its 1-based position.
+ * Dependencies and its Stories, and the problems of the `blocked-by`
+ * attributes and `<story>` tags. A problem names the Spec by its 1-based
+ * position. A Spec's text holds none of its Stories.
  */
 export function parseSpecBlocks(output: string): { blocks: SpecBlock[]; problems: string[] } {
   const problems: string[] = [];
@@ -127,7 +207,9 @@ export function parseSpecBlocks(output: string): { blocks: SpecBlock[]; problems
     if (typeof blockedBy === "string") {
       problems.push(blockedBy);
     }
-    return { text: output.slice(tagEnd, tagEnd + match[2]!.length).trim(), blockedBy: typeof blockedBy === "string" ? NONE : blockedBy };
+    const cut = cutStories(output.slice(tagEnd, tagEnd + match[2]!.length), masked.slice(tagEnd, tagEnd + match[2]!.length), index + 1);
+    problems.push(...cut.problems);
+    return { text: cut.text, blockedBy: typeof blockedBy === "string" ? NONE : blockedBy, stories: cut.stories };
   });
-  return { blocks, problems: [...problems, ...siblingProblems(blocks)] };
+  return { blocks, problems: [...problems, ...siblingProblems(blocks, "spec")] };
 }
