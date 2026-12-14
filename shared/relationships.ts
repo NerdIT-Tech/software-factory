@@ -1,4 +1,4 @@
-// The one shared reading of an issue's blocked-by and sub-issue links
+// The one shared reading of an issue's Dependencies and sub-issue links
 // (R-FACTORY-005). The claim job, the next job, and the pr-review prepare job
 // all call relationshipState, so they never disagree about an issue.
 
@@ -11,14 +11,19 @@ export const STORY_MARKER = "<!-- spec-story -->";
 const LEADING_MARKERS = /^(?:<!-- spec-[a-z]+(?:: [0-9a-f]{7,40})? -->[ \t]*\n?)*/;
 const SPEC_BASE = /<!-- spec-base: [0-9a-f]{7,40} -->/;
 
+/** Returns the hidden lines that the spec stage wrote at the start of `body`, or "" when it has none. */
+function leadingMarkers(body: string): string {
+  return LEADING_MARKERS.exec(body.trimStart())?.[0] ?? "";
+}
+
 /** Reports whether `body` is a Spec: it carries the `spec-base` marker among its leading markers. */
 export function isSpecBody(body: string): boolean {
-  return SPEC_BASE.test(LEADING_MARKERS.exec(body.trimStart())?.[0] ?? "");
+  return SPEC_BASE.test(leadingMarkers(body));
 }
 
 /** Reports whether `body` carries the Story marker among its leading markers. */
 export function hasStoryMarker(body: string): boolean {
-  return (LEADING_MARKERS.exec(body.trimStart())?.[0] ?? "").includes(STORY_MARKER);
+  return leadingMarkers(body).includes(STORY_MARKER);
 }
 
 /** A Blocker that will never clear: it closed for a reason other than completed, or the factory can't read it. */
@@ -27,7 +32,7 @@ export type BrokenBlocker = Blocker & ({ readonly state: "unreadable" } | { read
 /**
  * An issue's relationship state. Only one applies, checked in this order:
  *
- * - `parent`: the issue's body is a Spec and it has at least one Story. No one implements it directly.
+ * - `parent`: the issue's body is a Spec, it isn't itself a Story, and it has at least one Story. No one implements it directly.
  * - `broken`: a Blocker closed as anything but completed, or can't be read. Lists each such Blocker.
  * - `waiting`: a Blocker is still open. Lists the open Blockers.
  * - `story`: the issue is a Story with no uncleared Blocker.
@@ -47,13 +52,13 @@ export type RelationshipState =
 export async function relationshipState(host: FactoryHost, number: number): Promise<RelationshipState> {
   const issue = await host.issues.view(number);
 
-  if (isSpecBody(issue.body)) {
-    const stories = (await host.issues.subIssues(number)).filter((sub) => isStoryOf(host, sub));
+  if (canBeParent(issue.body)) {
+    const stories = (await host.issues.subIssues(number)).filter((sub) => isInRepository(host, sub) && hasStoryMarker(sub.body));
     if (stories.length > 0) return { kind: "parent", stories };
   }
 
   const parentLink = hasStoryMarker(issue.body) ? await host.issues.parent(number) : undefined;
-  const parent = parentLink !== undefined && parentLink.repository === host.repository && isSpecBody(parentLink.body) ? parentLink : undefined;
+  const parent = parentLink !== undefined && isInRepository(host, parentLink) && canBeParent(parentLink.body) ? parentLink : undefined;
 
   const blockers = dedupe([...(await host.issues.blockedBy(number)), ...(parent === undefined ? [] : await host.issues.blockedBy(parent.number))]);
   const broken = blockers.filter(isBroken);
@@ -63,8 +68,14 @@ export async function relationshipState(host: FactoryHost, number: number): Prom
   return parent === undefined ? { kind: "none" } : { kind: "story", parent };
 }
 
-function isStoryOf(host: FactoryHost, sub: LinkedIssue): boolean {
-  return sub.repository === host.repository && hasStoryMarker(sub.body);
+/** Only one level counts: a Parent's body is a Spec, and a Story is never a Parent (R-FACTORY-005). */
+function canBeParent(body: string): boolean {
+  return isSpecBody(body) && !hasStoryMarker(body);
+}
+
+/** Reports whether `issue` lives in the host's repository. GitHub ignores case in "owner/name". */
+function isInRepository(host: FactoryHost, issue: LinkedIssue): boolean {
+  return issue.repository.toLowerCase() === host.repository.toLowerCase();
 }
 
 /** A Blocker clears only when it closes as completed (R-FACTORY-005). */

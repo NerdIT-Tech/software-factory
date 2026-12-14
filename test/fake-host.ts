@@ -7,7 +7,7 @@
 
 import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
-import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView, ReviewPost } from "../shared/host.ts";
+import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LinkedIssue, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
@@ -29,7 +29,7 @@ interface FakeIssue {
   issueType: string | undefined;
   createdAt: string;
   comments: string[];
-  state: "open" | "closed";
+  state: IssueState;
   closeReason: CloseReason | undefined;
 }
 
@@ -87,7 +87,7 @@ export class FakeHost implements FactoryHost {
     labels?: string[];
     issueType?: string | undefined;
     comments?: string[];
-    state?: "open" | "closed";
+    state?: IssueState;
     closeReason?: CloseReason;
   }): number {
     const number = this.nextNumber++;
@@ -170,7 +170,7 @@ export class FakeHost implements FactoryHost {
     return { repository: REPOSITORY, number, title: issue.title, body: issue.body, state: issue.state, closeReason: issue.closeReason };
   }
 
-  private readLinks(): void {
+  private throwIfReadsFail(): void {
     if (this.failRelationshipReads) throw new Error("relationship read failed");
   }
 
@@ -239,22 +239,22 @@ export class FakeHost implements FactoryHost {
       applyEdit(this.issue(number).labels, edit);
     },
     blockedBy: async (number) => {
-      this.readLinks();
+      this.throwIfReadsFail();
       const readable: Blocker[] = (this.blockedByStore.get(number) ?? []).map((blocker) => this.linked(blocker));
       const unreadable: Blocker[] = Array.from({ length: this.unreadableBlockers.get(number) ?? 0 }, () => ({ state: "unreadable" }));
       return [...readable, ...unreadable];
     },
     blocking: async (number) => {
-      this.readLinks();
+      this.throwIfReadsFail();
       return [...this.blockedByStore.entries()].filter(([, blockers]) => blockers.includes(number)).map(([blocked]) => this.linked(blocked));
     },
     parent: async (number) => {
-      this.readLinks();
+      this.throwIfReadsFail();
       const parent = this.parentStore.get(number);
       return parent === undefined ? undefined : this.linked(parent);
     },
     subIssues: async (number) => {
-      this.readLinks();
+      this.throwIfReadsFail();
       return [...this.parentStore.entries()].filter(([, parent]) => parent === number).map(([child]) => this.linked(child));
     },
     addBlockedBy: async (number, blocker) => {

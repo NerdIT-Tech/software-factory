@@ -119,6 +119,33 @@ describe("relationshipState", () => {
     assert.equal((await relationshipState(host, parent)).kind, "parent");
   });
 
+  it("matches the repository without regard to case, as GitHub does", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "spec", body: SPEC });
+    const story = host.addIssue({ title: "story", body: STORY });
+    await host.issues.addSubIssue(parent, story);
+    const shout = <T extends { repository: string }>(issue: T): T => ({ ...issue, repository: issue.repository.toUpperCase() });
+    const { parent: readParent, subIssues: readSubIssues } = host.issues;
+    host.issues.parent = async (number) => {
+      const link = await readParent(number);
+      return link === undefined ? undefined : shout(link);
+    };
+    host.issues.subIssues = async (number) => (await readSubIssues(number)).map(shout);
+    assert.equal((await relationshipState(host, story)).kind, "story");
+    assert.equal((await relationshipState(host, parent)).kind, "parent");
+  });
+
+  it("counts only one level, so a sub-issue of a Story is never a Story", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "spec", body: SPEC });
+    const story = host.addIssue({ title: "story", body: `${STORY_MARKER}\n${SPEC}` });
+    const nested = host.addIssue({ title: "nested", body: STORY });
+    await host.issues.addSubIssue(parent, story);
+    await host.issues.addSubIssue(story, nested);
+    assert.equal((await relationshipState(host, story)).kind, "story");
+    assert.deepEqual(await relationshipState(host, nested), { kind: "none" });
+  });
+
   it("fails when a read fails, so an unreadable parent never counts as no parent", async () => {
     const host = new FakeHost();
     const story = host.addIssue({ title: "story", body: STORY });

@@ -78,6 +78,8 @@ describe("the real host's relationship reads", () => {
     repository_url: "https://api.github.com/repos/owner/repo",
   });
 
+  const summary = (total: number) => ({ issue_dependencies_summary: { total_blocked_by: total } });
+
   it("reads a linked issue's repository, state, and close reason", () => {
     assert.deepEqual(linkedIssueFrom(api(4, "closed", "not_planned")), {
       repository: "owner/repo",
@@ -89,6 +91,8 @@ describe("the real host's relationship reads", () => {
     });
     assert.equal(linkedIssueFrom(api(5, "open", "reopened")).closeReason, undefined);
     assert.equal(linkedIssueFrom(api(6, "closed", null)).closeReason, "other");
+    assert.equal(linkedIssueFrom(api(7, "closed", "reopened")).closeReason, "other");
+    assert.equal(linkedIssueFrom({ ...api(8, "closed", null), state_reason: 3 }).closeReason, "other");
   });
 
   it("throws on a linked issue it can't read", () => {
@@ -96,14 +100,19 @@ describe("the real host's relationship reads", () => {
   });
 
   it("counts a Blocker that GitHub counts but doesn't list as unreadable", () => {
-    const blockers = blockersFrom([api(4, "open", null)], 3);
+    const blockers = blockersFrom([api(4, "open", null)], summary(3));
     assert.deepEqual(
       blockers.map((blocker) => blocker.state),
       ["open", "unreadable", "unreadable"],
     );
   });
 
+  it("throws when GitHub's Blocker count is missing, so a failed read fails the job", () => {
+    assert.throws(() => blockersFrom([api(4, "open", null)], {}));
+    assert.throws(() => blockersFrom([], { issue_dependencies_summary: {} }));
+  });
+
   it("counts a listed Blocker with no readable fields as unreadable", () => {
-    assert.deepEqual(blockersFrom([null, {}], 2), [{ state: "unreadable" }, { state: "unreadable" }]);
+    assert.deepEqual(blockersFrom([null, {}], summary(2)), [{ state: "unreadable" }, { state: "unreadable" }]);
   });
 });

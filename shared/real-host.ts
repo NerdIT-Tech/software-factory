@@ -52,7 +52,10 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-const CLOSE_REASONS: readonly CloseReason[] = ["completed", "not_planned", "duplicate"];
+/** Reads GitHub's `state_reason` for a closed issue. Any value but a known reason, including null, is "other". */
+function closeReasonFrom(value: unknown): CloseReason {
+  return value === "completed" || value === "not_planned" || value === "duplicate" ? value : "other";
+}
 
 /** Reads one issue from GitHub's REST API as the far end of a link. Throws when it lacks the fields the factory needs. */
 export function linkedIssueFrom(value: unknown): LinkedIssue {
@@ -62,23 +65,26 @@ export function linkedIssueFrom(value: unknown): LinkedIssue {
   if (typeof number !== "number" || typeof title !== "string" || (state !== "open" && state !== "closed") || repository === undefined) {
     throw new Error("a linked issue needs a number, a title, a state, and a repository_url");
   }
-  const reason = str(issue["state_reason"]) as CloseReason;
   return {
     repository,
     number,
     title,
     body: str(issue["body"]),
     state,
-    closeReason: state === "open" ? undefined : CLOSE_REASONS.includes(reason) ? reason : "other",
+    closeReason: state === "open" ? undefined : closeReasonFrom(issue["state_reason"]),
   };
 }
 
 /**
- * Reads an issue's Blockers from the blocked-by list and the count that GitHub
- * keeps. A listed Blocker the factory can't parse, and each counted Blocker
- * that the list leaves out because the token can't see it, is unreadable.
+ * Reads an issue's Blockers from its blocked-by list and from the Blocker count
+ * in the issue's `issue_dependencies_summary`. A listed Blocker the factory
+ * can't parse, and each counted Blocker that the list leaves out because the
+ * token can't see it, is unreadable. Throws when the count is missing, so a
+ * failed read fails the job (R-FACTORY-005).
  */
-export function blockersFrom(items: readonly unknown[], total: number): Blocker[] {
+export function blockersFrom(items: readonly unknown[], issue: unknown): Blocker[] {
+  const total = asRecord(asRecord(issue)["issue_dependencies_summary"])["total_blocked_by"];
+  if (typeof total !== "number") throw new Error("the issue has no issue_dependencies_summary.total_blocked_by count");
   const listed = items.map((item): Blocker => {
     try {
       return linkedIssueFrom(item);
@@ -206,10 +212,8 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
       editLabels: (number, edit) => editIssueOrPr("issue", number, edit),
       blockedBy: async (number) => {
-        const summary = asRecord((await getIssue(number))["issue_dependencies_summary"] ?? {});
-        const items = await getList(`${issuePath(number)}/dependencies/blocked_by`);
-        const total = summary["total_blocked_by"];
-        return blockersFrom(items, typeof total === "number" ? total : items.length);
+        const issue = await getIssue(number);
+        return blockersFrom(await getList(`${issuePath(number)}/dependencies/blocked_by`), issue);
       },
       blocking: async (number) => (await getList(`${issuePath(number)}/dependencies/blocking`)).map(linkedIssueFrom),
       parent: async (number) => {
