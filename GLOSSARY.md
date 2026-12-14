@@ -45,7 +45,7 @@ Where an issue is in the factory's lifecycle. The stage always follows from the 
 _Avoid_: status, state, phase
 
 **Blocked**:
-The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, the issue's pull request closed without merging, or a person asked for a new Spec for a Parent after one of its Stories was queued or closed. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent.
+The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent is also Blocked when a person asks for a new Spec after one of its Stories was queued or closed. The factory's comment names the Stories that moved on, so that a person can decide what happens next.
 _Avoid_: stuck, failed
 
 **Parked**:
@@ -87,5 +87,5 @@ An issue whose body is a Spec and that has Stories. The work lives in the Storie
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
-A sub-issue that the factory opened from a Parent's Spec, holding one user story from that Spec and that story's acceptance criteria. A sub-issue that a person added is never a Story. The Parent's Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
+A sub-issue that the factory opened from the Spec in an issue's body, holding one user story from that Spec and that story's acceptance criteria. A sub-issue that a person added is never a Story. The Parent's Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
 _Avoid_: child, task, sub-task
