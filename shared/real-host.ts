@@ -78,6 +78,26 @@ export function linkedIssueFrom(value: unknown): LinkedIssue {
 }
 
 /**
+ * Reads the result of `gh api` on one issue of this repository. A 404, a 410
+ * for a deleted issue, or a pull request, is no issue. Any other failure throws, so the caller can tell
+ * a missing issue from a failed read.
+ */
+export function foundIssueFrom(exitCode: number, stdout: string): LinkedIssue | undefined {
+  if (exitCode !== 0) {
+    let status: unknown;
+    try {
+      status = asRecord(JSON.parse(stdout))["status"];
+    } catch {
+      status = undefined;
+    }
+    if (status === "404" || status === "410") return undefined;
+    throw new Error(`the issue read failed with exit code ${exitCode}: ${stdout.trim()}`);
+  }
+  const issue = asRecord(JSON.parse(stdout));
+  return issue["pull_request"] === undefined ? linkedIssueFrom(issue) : undefined;
+}
+
+/**
  * Reads an issue's Blockers from its blocked-by list and from the Blocker count
  * in the issue's `issue_dependencies_summary`. A listed Blocker the factory
  * can't parse, and each counted Blocker that the list leaves out because the
@@ -217,6 +237,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
         await gh(["issue", "comment", String(number), "--body-file", "-"], { input: body });
       },
       editLabels: (number, edit) => editIssueOrPr("issue", number, edit),
+      find: async (number) => {
+        const { exitCode, stdout } = await gh(["api", issuePath(number)], { allowFailure: true });
+        return foundIssueFrom(exitCode, stdout);
+      },
       blockedBy: async (number) => {
         const issue = await getIssue(number);
         return blockersFrom(await getList(`${issuePath(number)}/dependencies/blocked_by`), issue);

@@ -76,6 +76,8 @@ export class FakeHost implements FactoryHost {
   readonly parentStore = new Map<number, number>();
   /** Makes every relationship read fail, as a GitHub outage would. */
   failRelationshipReads = false;
+  /** Makes every link write fail, as a GitHub outage would. */
+  failLinkWrites = false;
   /** Makes the list of recently updated open issues fail, as a GitHub outage would. */
   failRecentIssueReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
@@ -249,6 +251,10 @@ export class FakeHost implements FactoryHost {
     editLabels: async (number, edit) => {
       applyEdit(this.issue(number).labels, edit);
     },
+    find: async (number) => {
+      this.throwIfReadsFail();
+      return this.issueStore.has(number) ? this.linked(number) : undefined;
+    },
     blockedBy: async (number) => {
       this.throwIfReadsFail();
       const readable: Blocker[] = (this.blockedByStore.get(number) ?? []).map((blocker) => this.linked(blocker));
@@ -271,8 +277,11 @@ export class FakeHost implements FactoryHost {
     addBlockedBy: async (number, blocker) => {
       this.issue(number);
       this.issue(blocker);
+      if (this.failLinkWrites) throw new Error("the link write failed");
       const blockers = this.blockedByStore.get(number) ?? [];
-      if (!blockers.includes(blocker)) blockers.push(blocker);
+      // Mirrors GitHub, which refuses a Dependency that already exists.
+      if (blockers.includes(blocker)) throw new Error(`#${number} is already blocked by #${blocker}`);
+      blockers.push(blocker);
       this.blockedByStore.set(number, blockers);
     },
     addSubIssue: async (number, subIssue) => {

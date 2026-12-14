@@ -127,6 +127,11 @@ export interface FactoryHost {
     comment(number: number, body: string): Promise<void>;
     /** Applies a label edit, creating any factory label the repository lacks. */
     editLabels(number: number, edit: Edit): Promise<void>;
+    /**
+     * Returns issue `number` as the far end of a link, or undefined when this repository has no issue with that number.
+     * A pull request counts as no issue. Throws when the read fails.
+     */
+    find(number: number): Promise<LinkedIssue | undefined>;
     /** Returns the issue's Blockers. Throws when the list can't be read. A Blocker that the token can't see comes back unreadable. */
     blockedBy(number: number): Promise<Blocker[]>;
     /** Returns the issues that wait for this issue through a Dependency. */

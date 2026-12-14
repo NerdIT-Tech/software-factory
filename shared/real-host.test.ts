@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { blockersFrom, linkedIssueFrom, realHost } from "./real-host.ts";
+import { blockersFrom, foundIssueFrom, linkedIssueFrom, realHost } from "./real-host.ts";
 
 let dir = "";
 const run = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
@@ -110,6 +110,18 @@ describe("the real host's relationship reads", () => {
   it("throws when GitHub's Blocker count is missing, so a failed read fails the job", () => {
     assert.throws(() => blockersFrom([api(4, "open", null)], {}));
     assert.throws(() => blockersFrom([], { issue_dependencies_summary: {} }));
+  });
+
+  it("finds an issue, and reads a missing or deleted issue or a pull request as no issue", () => {
+    assert.equal(foundIssueFrom(1, JSON.stringify({ message: "This issue was deleted", status: "410" })), undefined);
+    assert.equal(foundIssueFrom(0, JSON.stringify(api(4, "closed", "completed")))?.closeReason, "completed");
+    assert.equal(foundIssueFrom(1, JSON.stringify({ message: "Not Found", status: "404" })), undefined);
+    assert.equal(foundIssueFrom(0, JSON.stringify({ ...api(5, "open", null), pull_request: { url: "x" } })), undefined);
+  });
+
+  it("throws when finding an issue fails for any other reason", () => {
+    assert.throws(() => foundIssueFrom(1, JSON.stringify({ message: "Server Error", status: "500" })));
+    assert.throws(() => foundIssueFrom(1, ""));
   });
 
   it("counts a listed Blocker with no readable fields as unreadable", () => {
