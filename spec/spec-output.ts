@@ -4,6 +4,7 @@
 
 import type { RepoConfig, RevisionReader } from "../shared/config.ts";
 import { specBaseMarker } from "../shared/relationships.ts";
+import { maskCode } from "./markdown-code.ts";
 
 function headingsIn(spec: string): string[] {
   return [...spec.matchAll(/^##\s+(.+?)\s*$/gm)].map((match) => (match[1] ?? "").toLowerCase());
@@ -55,7 +56,7 @@ export async function specProblems(spec: string, required: readonly string[], co
       problems.push(`missing the "## ${heading}" section`);
     }
   }
-  if (/<\/?spec>/.test(spec)) {
+  if (/<\/?spec>/.test(maskCode(spec))) {
     problems.push("the spec still contains a <spec> tag");
   }
   const files = filesOf(spec);

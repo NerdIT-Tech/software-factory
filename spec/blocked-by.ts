@@ -2,6 +2,8 @@
 // tag, and checks the sibling references in it. The apply job writes the
 // links and checks the `#N` issues (R-FACTORY-005).
 
+import { maskCode } from "./markdown-code.ts";
+
 /** The Dependencies that one Spec declares with `blocked-by`. */
 export interface BlockedBy {
   /** The sibling Specs this Spec waits for, as 0-based indexes into the run's specs, in the order declared. */
@@ -115,12 +117,17 @@ function siblingProblems(blocks: readonly SpecBlock[]): string[] {
  */
 export function parseSpecBlocks(output: string): { blocks: SpecBlock[]; problems: string[] } {
   const problems: string[] = [];
-  const blocks = [...output.matchAll(/<spec(\s[^>]*)?>([\s\S]*?)<\/spec>/g)].map((match, index): SpecBlock => {
-    const blockedBy = readAttributes(match[1] ?? "", index + 1);
+  // A tag inside Markdown code is text that a Spec quotes, so the tags are
+  // found in the masked output and the blocks are cut from the original.
+  const masked = maskCode(output);
+  const blocks = [...masked.matchAll(/<spec(\s[^>]*)?>([\s\S]*?)<\/spec>/g)].map((match, index): SpecBlock => {
+    const tagEnd = match.index + match[0].length - match[2]!.length - "</spec>".length;
+    const attributes = output.slice(match.index + "<spec".length, tagEnd - ">".length);
+    const blockedBy = readAttributes(attributes, index + 1);
     if (typeof blockedBy === "string") {
       problems.push(blockedBy);
     }
-    return { text: (match[2] ?? "").trim(), blockedBy: typeof blockedBy === "string" ? NONE : blockedBy };
+    return { text: output.slice(tagEnd, tagEnd + match[2]!.length).trim(), blockedBy: typeof blockedBy === "string" ? NONE : blockedBy };
   });
   return { blocks, problems: [...problems, ...siblingProblems(blocks)] };
 }
