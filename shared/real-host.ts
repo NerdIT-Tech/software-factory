@@ -153,7 +153,7 @@ export async function prepareWorkspace(request: AgentRequest, grant: typeof gran
     if (name !== basename(name) || name.startsWith(".")) throw new Error(`an input is a plain file name, not "${name}"`);
     writeFileSync(join(inputDir, name), text);
   }
-  return grant({ skills: workspace.skills, runDir: workspace.dir, checkout: request.cwd ?? process.cwd() });
+  return grant({ skills: workspace.skills, runDir: workspace.dir, checkouts: [request.cwd ?? process.cwd(), ...(request.addDirs ?? [])] });
 }
 
 /** The extra `claude` flags for a request: its added directories, its input directory, and its Skills' plugin folders. */

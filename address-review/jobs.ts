@@ -9,6 +9,7 @@
 // A push by the push credential starts the next review, which counts the
 // round from the commit trailer.
 
+import { join } from "node:path";
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
@@ -65,7 +66,7 @@ export async function addressPrepare(
 export async function addressAgent(
   host: FactoryHost,
   config: RepoConfig,
-  input: { readonly input: AddressInput; readonly headDir: string; readonly cwd?: string },
+  input: { readonly input: AddressInput; readonly headDir: string; readonly runDir: string; readonly cwd?: string },
 ): Promise<{ readonly stdout: string }> {
   const address = input.input;
   const prompt = loadPrompt("addresser", {
@@ -73,7 +74,7 @@ export async function addressAgent(
     PR_NUMBER: String(address.number),
     BRANCH: address.branch,
     HEAD_DIR: input.headDir,
-    FINDINGS: address.findings,
+    INPUT_DIR: join(input.runDir, "input"),
     ROUND_TRAILER: address.trailer,
   });
   try {
@@ -86,6 +87,7 @@ export async function addressAgent(
         completionSignals: ["<promise>COMPLETE</promise>", "<promise>DECLINED</promise>"],
         idleTimeoutSeconds: 600,
         addDirs: [input.headDir],
+        workspace: { dir: input.runDir, inputs: { "findings.md": address.findings } },
         ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
       }),
     );

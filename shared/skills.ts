@@ -103,8 +103,8 @@ export interface GrantInput {
   readonly skills: readonly string[];
   /** The run directory, outside the checkout. */
   readonly runDir: string;
-  /** The directory that the agent runs in. Its own Skills and commands are turned off. */
-  readonly checkout: string;
+  /** The directories that the agent can read: its working directory and each added one. Their Skills and commands are turned off. */
+  readonly checkouts: readonly string[];
   readonly marketplace?: Marketplace;
   readonly baseRoot?: string;
   readonly fetch?: FetchPinned;
@@ -133,7 +133,9 @@ export async function grantSkills(input: GrantInput): Promise<SkillGrant> {
   }
 
   const skillOverrides: Record<string, "off"> = {};
-  for (const name of checkoutSkillNames(input.checkout)) skillOverrides[name] = "off";
+  for (const checkout of input.checkouts) {
+    for (const name of checkoutSkillNames(checkout)) skillOverrides[name] = "off";
+  }
 
   return {
     pluginDirs,

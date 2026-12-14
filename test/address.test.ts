@@ -55,6 +55,10 @@ describe("the address flow", () => {
     assert.deepEqual(host.pushes.at(-1), { localRef: "address-result", branch: host.pr(pr).branch });
     assert.match(host.pr(pr).comments.at(-1) ?? "", /round 1/);
     assert.equal(host.agentCalls.find((call) => call.role === "addresser")?.setting.effort, "medium");
+    const call = host.agentCalls.find((entry) => entry.role === "addresser");
+    assert.deepEqual(call?.workspace?.skills, ["mattpocock-skills:tdd", "software-factory:writing-standard"]);
+    assert.ok((call?.workspace?.inputs["findings.md"] ?? "") !== "", "the findings reach the agent as input/findings.md");
+    assert.match(call?.prompt ?? "", /`\/run\/address\/input\/findings\.md`/);
     assert.equal(await reviewThenAddress(host, pr), false);
     assert.ok(!host.pr(pr).labels.includes(LABELS.needsHuman));
   });
