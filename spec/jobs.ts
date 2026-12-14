@@ -15,12 +15,13 @@ import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
+import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
 import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult } from "./steps.ts";
 
 export type { ScopedSpec, SpecResult };
 
-export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue };
+export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue; readonly relatedIssues: string };
 
 /** Picks the template and fills the prompt. An error here is a bug in the factory, so it isn't a spec problem. */
 const prepareGroup = stepGroup("spec:prepare", selectTemplate, buildPrompt);
@@ -28,7 +29,11 @@ const prepareGroup = stepGroup("spec:prepare", selectTemplate, buildPrompt);
 /** Runs the specifier, then checks its output and assigns each spec its scope. */
 const checkGroup = stepGroup("spec:check", runSpecifier, parseOutput, validateSpecs, assignScopes);
 
-/** The fetch job: reads the issue and decides whether the spec flow may run on it. */
+/**
+ * The fetch job: reads the issue and decides whether the spec flow may run on
+ * it. When it may, it also reads the text of the prompt's "Related issues"
+ * section. A failed read throws, so the run fails with no label change.
+ */
 export async function specFetch(host: FactoryHost, input: { readonly issueNumber: number }): Promise<FetchResult> {
   const issue = await host.issues.view(input.issueNumber);
   const stage = stageOf(issue.labels);
@@ -38,12 +43,12 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
   if (issue.labels.includes(LABELS.waiting)) {
     return { go: false, reason: `issue #${issue.number} is waiting for a usage limit to reset` };
   }
-  return { go: true, issue };
+  return { go: true, issue, relatedIssues: await readRelatedIssues(host, issue) };
 }
 
 /** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
-export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly cwd?: string }): Promise<SpecResult> {
-  const prepared = await prepareGroup.run(host, { config, issue: input.issue, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
+export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly relatedIssues: string; readonly cwd?: string }): Promise<SpecResult> {
+  const prepared = await prepareGroup.run(host, { config, issue: input.issue, relatedIssues: input.relatedIssues, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
   try {
     return await checkGroup.run(host, prepared);
   } catch (error) {
