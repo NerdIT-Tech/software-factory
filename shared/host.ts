@@ -73,6 +73,28 @@ export interface ReviewPost {
   readonly comments: readonly InlineComment[];
 }
 
+/** How a closed issue closed. "other" covers a closed issue that records no known reason. */
+export type CloseReason = "completed" | "not_planned" | "duplicate" | "other";
+
+/** An issue at the other end of a blocked-by or sub-issue link. */
+export interface LinkedIssue {
+  /** "owner/name". A Blocker may live in another repository. */
+  readonly repository: string;
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+  readonly state: "open" | "closed";
+  /** How the issue closed, or undefined while it's open. */
+  readonly closeReason: CloseReason | undefined;
+}
+
+/** A Blocker that the factory's token can't see, so it reads nothing but the link. */
+export interface UnreadableBlocker {
+  readonly state: "unreadable";
+}
+
+export type Blocker = LinkedIssue | UnreadableBlocker;
+
 export interface FactoryHost {
   /** The repository, as "owner/name". */
   readonly repository: string;
@@ -91,6 +113,24 @@ export interface FactoryHost {
     comment(number: number, body: string): Promise<void>;
     /** Applies a label edit, creating any factory label the repository lacks. */
     editLabels(number: number, edit: Edit): Promise<void>;
+    /** The issue's Blockers. Throws when the list can't be read; a Blocker it can't see comes back unreadable. */
+    blockedBy(number: number): Promise<Blocker[]>;
+    /** The issues that this issue blocks. */
+    blocking(number: number): Promise<LinkedIssue[]>;
+    /** The issue's parent, or undefined when it has none. Throws when the parent can't be read. */
+    parent(number: number): Promise<LinkedIssue | undefined>;
+    /** The issue's direct sub-issues. */
+    subIssues(number: number): Promise<LinkedIssue[]>;
+    /**
+     * Links `blocker` as a Blocker of `number`. Both are issues in this repository.
+     * Only specApply calls it, and the host offers no remove or change call (R-FACTORY-005).
+     */
+    addBlockedBy(number: number, blocker: number): Promise<void>;
+    /**
+     * Adds `subIssue` as a sub-issue of `number`. Both are issues in this repository.
+     * Only specApply calls it, and the host offers no remove or change call (R-FACTORY-005).
+     */
+    addSubIssue(number: number, subIssue: number): Promise<void>;
   };
   readonly prs: {
     view(number: number): Promise<PrView>;

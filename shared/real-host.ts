@@ -13,7 +13,7 @@ import { ensureLabels } from "./ensure-labels.ts";
 import type { ExecOptions } from "./exec.ts";
 import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
-import type { AgentRequest, CheckBucket, CheckResult, FactoryHost, PrView } from "./host.ts";
+import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
 import { editArgs, type Edit } from "./lifecycle.ts";
 
@@ -50,6 +50,44 @@ function list(value: unknown): unknown[] {
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+const CLOSE_REASONS: readonly CloseReason[] = ["completed", "not_planned", "duplicate"];
+
+/** Reads one issue from GitHub's REST API as the far end of a link. Throws when it lacks the fields the factory needs. */
+export function linkedIssueFrom(value: unknown): LinkedIssue {
+  const issue = asRecord(value);
+  const { number, title, state } = issue;
+  const repository = /\/repos\/([^/]+\/[^/]+)$/.exec(str(issue["repository_url"]))?.[1];
+  if (typeof number !== "number" || typeof title !== "string" || (state !== "open" && state !== "closed") || repository === undefined) {
+    throw new Error("a linked issue needs a number, a title, a state, and a repository_url");
+  }
+  const reason = str(issue["state_reason"]) as CloseReason;
+  return {
+    repository,
+    number,
+    title,
+    body: str(issue["body"]),
+    state,
+    closeReason: state === "open" ? undefined : CLOSE_REASONS.includes(reason) ? reason : "other",
+  };
+}
+
+/**
+ * Reads an issue's Blockers from the blocked-by list and the count that GitHub
+ * keeps. A listed Blocker the factory can't parse, and each counted Blocker
+ * that the list leaves out because the token can't see it, is unreadable.
+ */
+export function blockersFrom(items: readonly unknown[], total: number): Blocker[] {
+  const listed = items.map((item): Blocker => {
+    try {
+      return linkedIssueFrom(item);
+    } catch {
+      return { state: "unreadable" };
+    }
+  });
+  const hidden = Array.from({ length: Math.max(0, total - listed.length) }, (): Blocker => ({ state: "unreadable" }));
+  return [...listed, ...hidden];
 }
 
 /** Returns git settings that send a token as a header, so it never appears in a command line. */
@@ -117,6 +155,20 @@ export function realHost(options: RealHostOptions): FactoryHost {
     await gh([kind, "edit", String(number), ...args]);
   };
 
+  // The REST relationship endpoints. Each failed call throws, so a failed read fails the job (R-FACTORY-005).
+  const issuePath = (number: number) => `repos/${repository}/issues/${number}`;
+  const getIssue = async (number: number): Promise<Json> => asRecord(JSON.parse((await gh(["api", issuePath(number)])).stdout));
+  const getList = async (path: string): Promise<unknown[]> => lines((await gh(["api", path, "--paginate", "--jq", ".[] | @json"])).stdout).map((line) => JSON.parse(line) as unknown);
+  /** Links use the database id, not the number, and only within this repository. */
+  const databaseId = async (number: number): Promise<number> => {
+    const id = (await getIssue(number))["id"];
+    if (typeof id !== "number") throw new Error(`issue #${number} has no database id`);
+    return id;
+  };
+  const post = async (path: string, payload: Json): Promise<void> => {
+    await gh(["api", "--method", "POST", path, "--input", "-"], { input: JSON.stringify(payload) });
+  };
+
   const revision = (ref: string): RevisionReader => ({
     readFile: async (path) => {
       const result = await git(["show", `${ref}:${path}`], { allowFailure: true });
@@ -153,6 +205,25 @@ export function realHost(options: RealHostOptions): FactoryHost {
         await gh(["issue", "comment", String(number), "--body-file", "-"], { input: body });
       },
       editLabels: (number, edit) => editIssueOrPr("issue", number, edit),
+      blockedBy: async (number) => {
+        const summary = asRecord((await getIssue(number))["issue_dependencies_summary"] ?? {});
+        const items = await getList(`${issuePath(number)}/dependencies/blocked_by`);
+        const total = summary["total_blocked_by"];
+        return blockersFrom(items, typeof total === "number" ? total : items.length);
+      },
+      blocking: async (number) => (await getList(`${issuePath(number)}/dependencies/blocking`)).map(linkedIssueFrom),
+      parent: async (number) => {
+        // The issue says whether it has a parent, so a failed parent read throws instead of reading as "no parent".
+        if ((await getIssue(number))["parent_issue_url"] == null) return undefined;
+        return linkedIssueFrom(JSON.parse((await gh(["api", `${issuePath(number)}/parent`])).stdout));
+      },
+      subIssues: async (number) => (await getList(`${issuePath(number)}/sub_issues`)).map(linkedIssueFrom),
+      addBlockedBy: async (number, blocker) => {
+        await post(`${issuePath(number)}/dependencies/blocked_by`, { issue_id: await databaseId(blocker) });
+      },
+      addSubIssue: async (number, subIssue) => {
+        await post(`${issuePath(number)}/sub_issues`, { sub_issue_id: await databaseId(subIssue) });
+      },
     },
     prs: {
       view: async (number): Promise<PrView> => {
