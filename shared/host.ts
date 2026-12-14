@@ -9,7 +9,6 @@ import type { Issue } from "./issue.ts";
 import type { Edit } from "./lifecycle.ts";
 import type { Permissions } from "./permissions.ts";
 import type { RoleName, Setting } from "./role.ts";
-import type { SkillGrant } from "./skills.ts";
 
 /** One agent invocation, with its role's setting and permissions already resolved. */
 export interface AgentRequest {
@@ -31,8 +30,21 @@ export interface AgentRequest {
   readonly cwd?: string;
   /** Untrusted directories the agent may read and edit besides `cwd`. */
   readonly addDirs?: readonly string[];
-  /** The only Skills the agent may load (R-FACTORY-006). Without it, the agent gets no plugin. */
-  readonly skills?: SkillGrant;
+  /** The run's own directory, its input files, and its Skills (R-FACTORY-006). */
+  readonly workspace?: RunWorkspace;
+}
+
+/**
+ * A run's own directory, outside the checkout. The host writes each input to
+ * `<dir>/input/<name>` and gives the agent only the Skills named here, so an
+ * agent with a workspace loads no other Skill (R-FACTORY-006).
+ */
+export interface RunWorkspace {
+  readonly dir: string;
+  /** The files the agent reads, keyed by file name. */
+  readonly inputs: Readonly<Record<string, string>>;
+  /** The Skills that the role's Role contract names, as `<plugin>:<skill>`. */
+  readonly skills: readonly string[];
 }
 
 export interface PrView {

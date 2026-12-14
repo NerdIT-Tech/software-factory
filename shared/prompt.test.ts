@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { PROMPT_ARGS, placeholdersIn, promptPath, render, type PromptName } from "./prompt.ts";
+import { PROMPT_ARGS, placeholdersIn, promptPath, render, skillsIn, withoutFrontmatter, type PromptName } from "./prompt.ts";
 
 describe("render", () => {
   it("fills each placeholder", () => {
@@ -37,6 +37,22 @@ describe("placeholdersIn", () => {
 
 /** The prompts that absorb the body of a skill. */
 const ADAPTED: readonly PromptName[] = ["specifier", "implementer", "reviewer"];
+
+describe("skillsIn", () => {
+  it("lists the Skills in a Role contract's frontmatter", () => {
+    assert.deepEqual(skillsIn("---\nskills:\n  - a:x\n  - b:y\n---\n\n# Contract\n"), ["a:x", "b:y"]);
+  });
+
+  it("finds none in a contract without frontmatter", () => {
+    assert.deepEqual(skillsIn("# Contract\n\n  - a:x\n"), []);
+  });
+});
+
+describe("withoutFrontmatter", () => {
+  it("drops the frontmatter, which the agent never reads", () => {
+    assert.equal(withoutFrontmatter("---\nskills:\n  - a:x\n---\n\n# Contract\n"), "# Contract\n");
+  });
+});
 
 describe("the prompt files", () => {
   for (const name of Object.keys(PROMPT_ARGS) as PromptName[]) {

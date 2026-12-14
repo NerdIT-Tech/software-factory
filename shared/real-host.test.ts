@@ -4,12 +4,12 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
-import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, realHost } from "./real-host.ts";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
@@ -131,7 +131,7 @@ describe("the real host's relationship reads", () => {
   });
 });
 
-describe("the real host's agent flags (R-FACTORY-006)", () => {
+describe("the real host's run workspace (R-FACTORY-006)", () => {
   const request: AgentRequest = {
     role: "implementer",
     situation: "default",
@@ -139,23 +139,41 @@ describe("the real host's agent flags (R-FACTORY-006)", () => {
     permissions: { mode: "dontAsk", allow: ["Read"], deny: ["Bash(gh:*)"] },
     prompt: "p",
     name: "n",
-    addDirs: ["/run/input"],
+    addDirs: ["/extra"],
   };
-  const skills = {
+  const grant = {
     pluginDirs: ["/run/plugins/base", "/run/plugins/upstream"],
     allow: ["Skill(upstream:tdd)"],
     settings: { disableBundledSkills: true as const, skillOverrides: { ship: "off" as const } },
   };
 
-  it("loads no plugin and changes no Skill setting without a grant", () => {
-    assert.deepEqual(agentArgs(request), ["--add-dir", "/run/input"]);
+  it("loads no plugin and changes no Skill setting without a workspace", async () => {
+    assert.equal(await prepareWorkspace(request), undefined);
+    assert.deepEqual(agentArgs(request), ["--add-dir", "/extra"]);
     assert.deepEqual(agentConfig(request), { permissions: { allow: ["Read"], deny: ["Bash(gh:*)"] } });
   });
 
-  it("loads each granted plugin folder and hides every other Skill", () => {
-    const granted = { ...request, skills };
-    assert.deepEqual(agentArgs(granted), ["--add-dir", "/run/input", "--plugin-dir", "/run/plugins/base", "--plugin-dir", "/run/plugins/upstream"]);
-    assert.deepEqual(agentConfig(granted), {
+  it("writes each input file and grants the workspace's Skills for the checkout", async () => {
+    const runDir = join(dir, "run");
+    let asked: unknown;
+    const result = await prepareWorkspace({ ...request, cwd: "/checkout", workspace: { dir: runDir, inputs: { "issue.md": "# Body" }, skills: ["upstream:tdd"] } }, async (input) => {
+      asked = input;
+      return grant;
+    });
+    assert.equal(result, grant);
+    assert.deepEqual(asked, { skills: ["upstream:tdd"], runDir, checkout: "/checkout" });
+    assert.equal(readFileSync(join(runDir, "input", "issue.md"), "utf8"), "# Body");
+  });
+
+  it("refuses an input name that is a path", async () => {
+    const workspace = { dir: join(dir, "run"), inputs: { "../escape.md": "x" }, skills: [] };
+    await assert.rejects(prepareWorkspace({ ...request, workspace }, async () => grant), /plain file name/);
+  });
+
+  it("adds the input directory, loads each plugin folder, and hides every other Skill", () => {
+    const granted = { ...request, workspace: { dir: "/run", inputs: {}, skills: ["upstream:tdd"] } };
+    assert.deepEqual(agentArgs(granted, grant), ["--add-dir", "/extra", "/run/input", "--plugin-dir", "/run/plugins/base", "--plugin-dir", "/run/plugins/upstream"]);
+    assert.deepEqual(agentConfig(granted, grant), {
       permissions: { allow: ["Read", "Skill(upstream:tdd)"], deny: ["Bash(gh:*)"] },
       disableBundledSkills: true,
       skillOverrides: { ship: "off" },
