@@ -88,7 +88,7 @@ export function requiredSkillsIn(text: string): string[] {
   return frontmatterList(text, "requires");
 }
 
-function frontmatterList(text: string, key: string): string[] {
+function frontmatterList(text: string, key: "skills" | "requires"): string[] {
   const frontmatter = FRONTMATTER.exec(text)?.[1] ?? "";
   const block = new RegExp(`^${key}:\\n((?:  - .*\\n?)*)`, "m").exec(frontmatter)?.[1] ?? "";
   return block.split("\n").flatMap((line) => {

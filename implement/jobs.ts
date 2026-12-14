@@ -166,6 +166,7 @@ function skippedSkillsNote(text: string | undefined): string {
   if (text === undefined) return cannotCheck("the run left no run summary or transcript");
   const summary = parseRunSummary(text);
   if (summary === undefined) return cannotCheck("the run summary is malformed");
+  if (!summary.finished) return cannotCheck("the run didn't finish");
   if (summary.transcript === "missing") return cannotCheck("the run left no run summary or transcript");
   const skipped = contractRequiredSkills("implementer").filter((skill) => !summary.invoked.includes(skill));
   if (skipped.length === 0) return "";
@@ -173,7 +174,7 @@ function skippedSkillsNote(text: string | undefined): string {
 }
 
 /** Reads the fields of a run summary that the Skill check uses, or returns undefined when the text doesn't hold them. */
-function parseRunSummary(text: string): Pick<RunSummary, "invoked" | "transcript"> | undefined {
+function parseRunSummary(text: string): Pick<RunSummary, "invoked" | "transcript" | "finished"> | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -181,10 +182,11 @@ function parseRunSummary(text: string): Pick<RunSummary, "invoked" | "transcript
     return undefined;
   }
   if (typeof value !== "object" || value === null) return undefined;
-  const { invoked, transcript } = value as Record<string, unknown>;
+  const { invoked, transcript, finished } = value as Record<string, unknown>;
   if (!Array.isArray(invoked) || !invoked.every((skill) => typeof skill === "string")) return undefined;
   if (transcript !== "read" && transcript !== "missing") return undefined;
-  return { invoked, transcript };
+  if (typeof finished !== "boolean") return undefined;
+  return { invoked, transcript, finished };
 }
 
 /** The recover job: the agent job died, so the run counts as failed. */
