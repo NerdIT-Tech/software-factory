@@ -655,4 +655,22 @@ describe("the links that specApply writes (R-FACTORY-005)", () => {
 
     assert.match(host.issue(number).comments.at(-1) ?? "", new RegExp(`This run no longer produces #${gadget}`));
   });
+
+  it("still names a stale extra Spec when it can't read the origin's Dependents", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs(["", GOOD], ["", GADGET]), specs(["", GOOD]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    const gadget = extraSpec(host, number, "gadget");
+    host.issue(number).labels = [LABELS.spec];
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    host.failRelationshipReads = true;
+
+    await specApply(host, { issue: fetched.issue, result });
+
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, new RegExp(`This run no longer produces #${gadget}`));
+    assert.match(comment, /couldn't read the issues that wait for this issue: relationship read failed/);
+  });
 });

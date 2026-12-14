@@ -10,12 +10,13 @@
 // A failed spec retries once through a dispatch, then blocks the issue.
 
 import type { RepoConfig } from "../shared/config.ts";
-import type { FactoryHost, LinkedIssue } from "../shared/host.ts";
+import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
+import { isSplitFrom, specCommentText, splitNote } from "./apply-comment.ts";
 import { writeLinks, type Link } from "./links.ts";
 import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
@@ -83,16 +84,15 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   }
   await syncScopeLabel(host, current, first.scope);
   // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
-  const note = `Split from #${issue.number}.`;
   const openCandidates = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
   for (const spec of others) {
-    const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && other.body.includes(note));
+    const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && isSplitFrom(issue.number, other.body));
     opened.push(
       found?.number ??
         (await host.issues.create({
           title: `${issue.title} (${spec.scope})`,
-          body: composeBody(spec.text, note, input.specBase),
+          body: composeBody(spec.text, splitNote(issue.number), input.specBase),
           labels: [LABELS.candidate, scopeLabel(spec.scope)],
           issueType: issue.issueType,
         })),
@@ -111,49 +111,8 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   const skipped = await writeLinks(host, links);
   // A repeat run already told the reader; a second comment would only duplicate it.
   if (!repeated) {
-    const earlierSplits = openCandidates.filter((other) => other.body.includes(note)).map((other) => other.number);
-    const origin = await originNote(host, issue.number, note, opened, earlierSplits);
-    await host.issues.comment(issue.number, specCommentText(opened, origin, skipped));
+    await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped }));
   }
-}
-
-/** Joins issue numbers as "#1", "#1 and #2", or "#1, #2, and #3". */
-function issueList(numbers: readonly number[]): string {
-  const refs = numbers.map((number) => `#${number}`);
-  return refs.length <= 2 ? refs.join(" and ") : `${refs.slice(0, -1).join(", ")}, and ${refs.at(-1)}`;
-}
-
-/**
- * Names what a person must look at on the origin, and adds no links for it.
- * An extra Spec from an earlier run that this run no longer produces stays
- * open for a person to close. On a split, the origin's other Dependents are
- * named, so a person decides whether each must also wait for a new spec. A
- * failed read becomes a note, not a failed job.
- */
-async function originNote(host: FactoryHost, origin: number, splitNote: string, opened: readonly number[], earlierSplits: readonly number[]): Promise<string> {
-  let blocking: LinkedIssue[];
-  try {
-    blocking = (await host.issues.blocking(origin)).filter((other) => other.state === "open");
-  } catch (error) {
-    return ` The factory couldn't read the issues that wait for this issue: ${error instanceof Error ? error.message : String(error)}.`;
-  }
-  const isSplit = (other: LinkedIssue) => other.body.includes(splitNote);
-  const stale = [...new Set([...earlierSplits, ...blocking.filter(isSplit).map((other) => other.number)])].filter((number) => !opened.includes(number));
-  const dependents = opened.length === 0 ? [] : blocking.filter((other) => !isSplit(other)).map((other) => other.number);
-  const one = (list: readonly unknown[], single: string, plural: string) => (list.length === 1 ? single : plural);
-  const staleText = stale.length === 0 ? "" : ` This run no longer produces ${issueList(stale)}, so ${one(stale, "it stays", "they stay")} open. Close ${one(stale, "it", "each one")} that the change no longer needs.`;
-  const dependentsText =
-    dependents.length === 0
-      ? ""
-      : ` ${issueList(dependents)} ${one(dependents, "waits", "wait")} for this issue. The factory added no links for ${one(dependents, "it", "them")}, so decide whether ${one(dependents, "it", "each")} must also wait for a new spec.`;
-  return `${staleText}${dependentsText}`;
-}
-
-/** The comment that tells a person the spec is written, what split off, and which links need a look. */
-function specCommentText(opened: readonly number[], origin: string, skipped: readonly string[]): string {
-  const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${opened.map((number) => `#${number}`).join(", ")}. Each one waits for this issue.`;
-  const links = skipped.length === 0 ? "" : `\n\nThe factory didn't write these links:\n\n${skipped.map((line) => `- ${line}`).join("\n")}`;
-  return `The specifier wrote a spec into this issue.${split}${origin} Review it. To start the implementer, add the implement label.${links}`;
 }
 
 /** Gives the issue the scope label of its spec and removes any other scope label. Changes nothing when the labels already match. */
