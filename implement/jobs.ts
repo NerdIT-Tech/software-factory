@@ -21,10 +21,12 @@ import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { guardChanges } from "./guard.ts";
 import { ALL_SIGNALS, describeOutcome, eventFor, judge } from "./outcome.ts";
 import { commitTypeFor, prBody, prTitle } from "./pr-body.ts";
-import { pickable } from "./queue.ts";
+import { claimQueue, type WaitingIssue } from "./queue.ts";
 import { refusalFor } from "./refuse.ts";
 
-export type ClaimResult = { readonly picked: false } | { readonly picked: true; readonly issue: Issue; readonly branch: string };
+export type ClaimResult =
+  | { readonly picked: false; readonly waiting: readonly WaitingIssue[] }
+  | { readonly picked: true; readonly issue: Issue; readonly branch: string; readonly waiting: readonly WaitingIssue[] };
 
 export interface RunResult {
   readonly commits: number;
@@ -36,13 +38,17 @@ const MAX_STDOUT = 20_000;
 
 /** The claim job: picks the next issue, refuses one that isn't safe to start, and marks it picked. */
 export async function implementClaim(host: FactoryHost, config: RepoConfig): Promise<ClaimResult> {
-  const issue = pickable(await host.issues.list(LABELS.implement), config.priorityLabels)[0];
-  if (issue === undefined) {
-    return { picked: false };
+  const queue = await claimQueue(host, await host.issues.list(LABELS.implement), config.priorityLabels);
+  const { waiting } = queue;
+  const first = queue.actionable[0];
+  if (first === undefined) {
+    return { picked: false, waiting };
   }
+  const { issue } = first;
   const branch = branchFor(issue.number);
   const refusal = refusalFor(
     {
+      relationship: first.state,
       body: issue.body,
       issueType: issue.issueType,
       hasOpenPr: (await host.prs.openForBranch(branch)).length > 0,
@@ -54,10 +60,10 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
   if (refusal !== undefined) {
     await applyEvent(host, issue.number, "stopped");
     await host.issues.comment(issue.number, `The implementer didn't start (${refusal.reason}). ${refusal.detail}`);
-    return { picked: false };
+    return { picked: false, waiting };
   }
   await applyEvent(host, issue.number, "picked");
-  return { picked: true, issue, branch };
+  return { picked: true, issue, branch, waiting };
 }
 
 /** The agent job: runs the implementer. A runner error becomes a failed run. */
@@ -159,11 +165,19 @@ export async function implementRecover(host: FactoryHost, input: { readonly issu
   await host.issues.comment(input.issueNumber, `The workflow run stopped before the implementer finished. ${next}\n\nRun: ${input.runUrl}`);
 }
 
-/** The next job: dispatches another run while pickable issues remain. Returns how many remain. */
-export async function implementNext(host: FactoryHost, config: RepoConfig): Promise<number> {
-  const queued = pickable(await host.issues.list(LABELS.implement), config.priorityLabels);
-  if (queued.length > 0) {
+/**
+ * The next job: dispatches another run while issues remain that the claim job would pick or refuse.
+ * Returns how many remain, and the Waiting issues that it skipped.
+ */
+export async function implementNextRun(host: FactoryHost, config: RepoConfig): Promise<{ readonly count: number; readonly waiting: readonly WaitingIssue[] }> {
+  const queue = await claimQueue(host, await host.issues.list(LABELS.implement), config.priorityLabels);
+  if (queue.actionable.length > 0) {
     await host.dispatch(WORKFLOW_FILES.implement, {});
   }
-  return queued.length;
+  return { count: queue.actionable.length, waiting: queue.waiting };
+}
+
+/** The next job for the command: returns how many issues remain that the claim job would pick or refuse. */
+export async function implementNext(host: FactoryHost, config: RepoConfig): Promise<number> {
+  return (await implementNextRun(host, config)).count;
 }
