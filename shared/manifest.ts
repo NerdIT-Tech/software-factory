@@ -68,7 +68,7 @@ export const MANIFEST = {
     reads: {},
     writes: { "issue.json": optionalWrite, "related-issues.md": optionalWrite },
     credential: "default",
-    permissions: { contents: "read", issues: "read" },
+    permissions: { contents: "read", issues: "write" },
   },
   "spec:agent": {
     env: { OUT_DIR: requiredInput() },

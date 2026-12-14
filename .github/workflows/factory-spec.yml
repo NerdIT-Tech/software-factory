@@ -2,7 +2,10 @@
 # The factory dispatches this workflow itself for the one retry.
 #
 # Jobs and their credentials:
-#   gate, fetch  decide whether the flow runs, with the default token.
+#   gate         decides whether the flow runs, with a read-only default token.
+#   fetch        reads the issue with the default token. It moves a Parent
+#                whose Stories have moved on to Blocked and comments, so it
+#                can write issues.
 #   agent        runs the specifier with CLAUDE_CODE_OAUTH_TOKEN and read-only
 #                workflow permissions. It holds no other secret.
 #   apply        writes the spec into the issue, or records the failure and
@@ -73,7 +76,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read  # checkout
-      issues: read  # read the issue
+      issues: write  # read the issue; block a Parent whose Stories moved on: edit labels and comment
     outputs:
       go: ${{ steps.fetch.outputs.go }}
     steps:
