@@ -8,13 +8,12 @@ import { ADDRESS_REF, addressAgent, addressPrepare, addressPublish } from "../ad
 import { reviewAgent, reviewPrepare, reviewPublish, type ReviewArtifact } from "../pr-review/jobs.ts";
 import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover } from "../implement/jobs.ts";
 import { specAgent, specApply, specBlocked, specFetch } from "../spec/jobs.ts";
-import type { RunSummary } from "../shared/run-summary.ts";
 import type { FakeHost } from "./fake-host.ts";
 
 const RUN_URL = "https://example.invalid/run/1";
 
 /** factory-implement.yml: gate, claim, agent, then publish or recover, then next. */
-export async function runImplement(host: FakeHost, config: RepoConfig, trigger: Omit<IssueTrigger, "issue">, artifacts: { readonly runSummary?: RunSummary } = {}): Promise<void> {
+export async function runImplement(host: FakeHost, config: RepoConfig, trigger: Omit<IssueTrigger, "issue">, artifacts: { readonly runSummary?: string } = {}): Promise<void> {
   if (!startsFlow("implement", trigger.eventName, trigger.eventLabel)) return;
   const claimed = await implementClaim(host, config);
   if (claimed.picked) {

@@ -42,7 +42,7 @@ function queued(host: FakeHost, title = "Make the widget fast", labels: string[]
   return host.addIssue({ title, body: SPEC, labels: [LABELS.implement, ...labels], issueType });
 }
 
-/** The summary of a finished implementer run whose transcript shows `invoked`. */
+/** The summary of a finished implementer run whose transcript shows `invoked`, before the workflow writes it to `run-summary.json`. */
 function summary(invoked: readonly string[]): RunSummary {
   return {
     role: "implementer",
@@ -132,7 +132,7 @@ describe("the implement flow", () => {
     const host = new FakeHost();
     const number = queued(host);
     host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
-    await runImplement(host, config, start, { runSummary: summary(["mattpocock-skills:codebase-design"]) });
+    await runImplement(host, config, start, { runSummary: JSON.stringify(summary(["mattpocock-skills:codebase-design"])) });
     const body = host.prForBranch(branchFor(number))?.body ?? "";
     assert.match(body, /The implementer didn't load these Skills, which its Role contract requires: `mattpocock-skills:tdd`, `software-factory:writing-standard`\./);
   });
@@ -141,19 +141,30 @@ describe("the implement flow", () => {
     const host = new FakeHost();
     const number = queued(host);
     host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
-    await runImplement(host, config, start, { runSummary: summary(["software-factory:writing-standard", "mattpocock-skills:tdd"]) });
+    await runImplement(host, config, start, { runSummary: JSON.stringify(summary(["software-factory:writing-standard", "mattpocock-skills:tdd"])) });
     assert.doesNotMatch(host.prForBranch(branchFor(number))?.body ?? "", /Skills/);
   });
 
   it("says in the pull request that it couldn't check the Skills when the run left no summary or no transcript (R-FACTORY-006)", async () => {
-    for (const runSummary of [undefined, { ...summary([]), transcript: "missing" as const }]) {
+    for (const runSummary of [undefined, JSON.stringify({ ...summary([]), transcript: "missing" })]) {
       const host = new FakeHost();
       const number = queued(host);
       host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
       await runImplement(host, config, start, runSummary === undefined ? {} : { runSummary });
       const body = host.prForBranch(branchFor(number))?.body ?? "";
-      assert.match(body, /The factory couldn't check which Skills the implementer loaded, because the run left no transcript\./);
+      assert.match(body, /The factory couldn't check which Skills the implementer loaded, because the run left no run summary or transcript\./);
       assert.doesNotMatch(body, /didn't load these Skills/);
+    }
+  });
+
+  it("still opens the pull request when the run summary is malformed, and says it couldn't check the Skills (R-FACTORY-006)", async () => {
+    for (const runSummary of ["{ trunc", JSON.stringify({ ...summary([]), invoked: "mattpocock-skills:tdd" }), "null"]) {
+      const host = new FakeHost();
+      const number = queued(host);
+      host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
+      await runImplement(host, config, start, { runSummary });
+      const body = host.prForBranch(branchFor(number))?.body ?? "";
+      assert.match(body, /The factory couldn't check which Skills the implementer loaded, because the run summary is malformed\./);
     }
   });
 

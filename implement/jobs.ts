@@ -108,7 +108,7 @@ export async function implementAgent(
 export async function implementPublish(
   host: FactoryHost,
   config: RepoConfig,
-  input: { readonly issue: Issue; readonly result: RunResult; readonly notes: string; readonly runUrl: string; readonly runSummary?: RunSummary },
+  input: { readonly issue: Issue; readonly result: RunResult; readonly notes: string; readonly runUrl: string; /** The text of `run-summary.json`, when the run left one. */ readonly runSummary?: string },
 ): Promise<void> {
   const { issue, result } = input;
   const branch = branchFor(issue.number);
@@ -160,14 +160,31 @@ export async function implementPublish(
   await applyEvent(host, issue.number, "pr-opened");
 }
 
-/** Names each Skill that the Role contract requires and the run didn't invoke (R-FACTORY-006). It only reports. */
-function skippedSkillsNote(summary: RunSummary | undefined): string {
-  if (summary === undefined || summary.transcript === "missing") {
-    return "The factory couldn't check which Skills the implementer loaded, because the run left no transcript.\n\n";
-  }
+/** Names each Skill that the Role contract requires and the run didn't invoke (R-FACTORY-006). It only reports, so it never throws. */
+function skippedSkillsNote(text: string | undefined): string {
+  const cannotCheck = (cause: string): string => `The factory couldn't check which Skills the implementer loaded, because ${cause}.\n\n`;
+  if (text === undefined) return cannotCheck("the run left no run summary or transcript");
+  const summary = parseRunSummary(text);
+  if (summary === undefined) return cannotCheck("the run summary is malformed");
+  if (summary.transcript === "missing") return cannotCheck("the run left no run summary or transcript");
   const skipped = contractRequiredSkills("implementer").filter((skill) => !summary.invoked.includes(skill));
   if (skipped.length === 0) return "";
   return `The implementer didn't load these Skills, which its Role contract requires: ${skipped.map((skill) => `\`${skill}\``).join(", ")}.\n\n`;
+}
+
+/** Reads the fields of a run summary that the Skill check uses, or returns undefined when the text doesn't hold them. */
+function parseRunSummary(text: string): Pick<RunSummary, "invoked" | "transcript"> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const { invoked, transcript } = value as Record<string, unknown>;
+  if (!Array.isArray(invoked) || !invoked.every((skill) => typeof skill === "string")) return undefined;
+  if (transcript !== "read" && transcript !== "missing") return undefined;
+  return { invoked, transcript };
 }
 
 /** The recover job: the agent job died, so the run counts as failed. */
