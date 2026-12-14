@@ -488,3 +488,171 @@ describe("the specifier's Related issues", () => {
     }
   });
 });
+
+describe("the links that specApply writes (R-FACTORY-005)", () => {
+  const GADGET = GOOD.replaceAll("widget", "gadget");
+  const GIZMO = GOOD.replaceAll("widget", "gizmo");
+  const specs =
+    (...blocks: [string, string][]) =>
+    () =>
+      `<specs>\n${blocks.map(([attributes, text]) => `<spec${attributes}>\n${text}\n</spec>`).join("\n")}\n</specs>`;
+
+  function splitSetup(): { host: FakeHost; number: number } {
+    const { host, number } = setup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1", "pkg/gizmo/main.txt": "v1" };
+    return { host, number };
+  }
+
+  /** The numbers of the open extra Specs split from `origin`, by scope. */
+  function extraSpec(host: FakeHost, origin: number, scope: string): number {
+    const found = [...host.issueStore.values()].find((issue) => issue.number !== origin && issue.state === "open" && issue.labels.includes(scopeLabel(scope)));
+    assert.ok(found, `no extra spec for ${scope}`);
+    return found.number;
+  }
+
+  it("blocks each extra Spec by the origin, as a star", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs(["", GOOD], ["", GADGET], ["", GIZMO]));
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    assert.deepEqual(host.blockedByStore.get(extraSpec(host, number, "gadget")), [number]);
+    assert.deepEqual(host.blockedByStore.get(extraSpec(host, number, "gizmo")), [number]);
+    assert.equal(host.blockedByStore.get(number), undefined);
+  });
+
+  it("adds no duplicate link and no second comment when the apply step runs twice", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs(["", GOOD], ["", GADGET]));
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+
+    await specApply(host, { issue: fetched.issue, result });
+    await specApply(host, { issue: fetched.issue, result });
+
+    assert.deepEqual(host.blockedByStore.get(extraSpec(host, number, "gadget")), [number]);
+    assert.equal(host.issue(number).comments.length, 1);
+    assert.doesNotMatch(host.issue(number).comments[0] ?? "", /not written|failed/);
+  });
+
+  it("links sibling Specs that blocked-by names by position, and writes a link to spec 1 once", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs(["", GOOD], [' blocked-by="1"', GADGET], [' blocked-by="2 1"', GIZMO]));
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    const gadget = extraSpec(host, number, "gadget");
+    assert.deepEqual(host.blockedByStore.get(gadget), [number]);
+    assert.deepEqual(host.blockedByStore.get(extraSpec(host, number, "gizmo")), [number, gadget]);
+  });
+
+  it("links each declared #N Blocker that is open, and names each one it skips with the reason", async () => {
+    const { host, number } = splitSetup();
+    const open = host.addIssue({ title: "Open work", body: "" });
+    const done = host.addIssue({ title: "Done work", body: "", state: "closed", closeReason: "completed" });
+    const dropped = host.addIssue({ title: "Dropped work", body: "", state: "closed", closeReason: "not_planned" });
+    const gadget = dropped + 1;
+    host.script("specifier", specs([` blocked-by="#${open} #${done} #${dropped} #999 #${number}"`, GOOD], [` blocked-by="#${gadget} #${open}"`, GADGET]));
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    assert.equal(extraSpec(host, number, "gadget"), gadget);
+    assert.deepEqual(host.blockedByStore.get(number), [open]);
+    assert.deepEqual(host.blockedByStore.get(gadget), [number, open]);
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, new RegExp(`#${number} waits for #${done}: skipped, because #${done} closed as completed, so it's already cleared`));
+    assert.match(comment, new RegExp(`#${number} waits for #${dropped}: skipped, because #${dropped} is a Broken dependency: it closed as not planned`));
+    assert.match(comment, new RegExp(`#${number} waits for #999: skipped, because #999 doesn't exist`));
+    assert.match(comment, new RegExp(`#${number} waits for #${number}: skipped, because an issue can't wait for itself`));
+    assert.match(comment, new RegExp(`#${gadget} waits for #${gadget}: skipped, because an issue can't wait for itself`));
+    assert.doesNotMatch(comment, new RegExp(`waits for #${open}`));
+  });
+
+  it("keeps the Spec and the issues when a link fails to write, and names the link", async () => {
+    const { host, number } = splitSetup();
+    const open = host.addIssue({ title: "Open work", body: "" });
+    host.script("specifier", specs([` blocked-by="#${open}"`, GOOD], ["", GADGET]));
+    host.failLinkWrites = true;
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    const gadget = extraSpec(host, number, "gadget");
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.match(host.issue(number).body, /^## Problem statement/);
+    assert.match(host.issue(gadget).body, /## Problem statement/);
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, new RegExp(`#${number} waits for #${open}: failed to write: the link write failed`));
+    assert.match(comment, new RegExp(`#${gadget} waits for #${number}: failed to write: the link write failed`));
+  });
+
+  it("names a declared Blocker it couldn't check as a failed link", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs([' blocked-by="#999"', GOOD]));
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    host.failRelationshipReads = true;
+
+    await specApply(host, { issue: fetched.issue, result });
+
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.match(host.issue(number).comments.at(-1) ?? "", new RegExp(`#${number} waits for #999: failed to write: relationship read failed`));
+  });
+
+  it("names the origin's Dependents on a split and adds no links for them", async () => {
+    const { host, number } = splitSetup();
+    const dependent = host.addIssue({ title: "Later work", body: "" });
+    host.blockedByStore.set(dependent, [number]);
+    host.script("specifier", specs(["", GOOD], ["", GADGET]));
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    const gadget = extraSpec(host, number, "gadget");
+    assert.deepEqual(host.blockedByStore.get(dependent), [number]);
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, new RegExp(`#${dependent} waits for this issue`));
+    assert.doesNotMatch(comment, new RegExp(`#${gadget} waits for this issue|#${gadget}(, #\\d+)* wait for this issue`));
+  });
+
+  it("doesn't name the Dependents when the change doesn't split", async () => {
+    const { host, number } = splitSetup();
+    const dependent = host.addIssue({ title: "Later work", body: "" });
+    host.blockedByStore.set(dependent, [number]);
+    host.script("specifier", specs(["", GOOD]));
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    assert.doesNotMatch(host.issue(number).comments.at(-1) ?? "", /wait(s)? for this issue/);
+  });
+
+  it("keeps an extra Spec that a respec no longer produces open, and names it for a person to close", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs(["", GOOD], ["", GADGET], ["", GIZMO]), specs(["", GOOD], ["", GADGET]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    const gadget = extraSpec(host, number, "gadget");
+    const gizmo = extraSpec(host, number, "gizmo");
+    host.issue(number).labels = [LABELS.spec];
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    assert.equal(host.issue(gizmo).state, "open");
+    assert.equal(extraSpec(host, number, "gadget"), gadget);
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, new RegExp(`This run no longer produces #${gizmo}`));
+    assert.doesNotMatch(comment, new RegExp(`no longer produces[^.]*#${gadget}`));
+    assert.doesNotMatch(comment, new RegExp(`#${gizmo} waits for this issue`));
+  });
+
+  it("names a stale extra Spec even when the respec doesn't split", async () => {
+    const { host, number } = splitSetup();
+    host.script("specifier", specs(["", GOOD], ["", GADGET]), specs(["", GOOD]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    const gadget = extraSpec(host, number, "gadget");
+    host.issue(number).labels = [LABELS.spec];
+
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+
+    assert.match(host.issue(number).comments.at(-1) ?? "", new RegExp(`This run no longer produces #${gadget}`));
+  });
+});
