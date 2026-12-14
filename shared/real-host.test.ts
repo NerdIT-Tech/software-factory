@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
-import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost, RUN_SUMMARY_FILE, writeRunSummary } from "./real-host.ts";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
@@ -209,6 +209,7 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
       turns: 1,
       tokens: { input: 4, output: 2, cacheRead: 0, cacheCreation: 0 },
       signal: "<promise>COMPLETE</promise>",
+      finished: true,
       transcript: "read",
     });
   });
@@ -219,6 +220,35 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
     assert.equal(summary.transcript, "missing");
     assert.equal(summary.signal, null);
+  });
+
+  it("records a run that the runner stops, and still passes on its error", async () => {
+    const runDir = join(dir, "summary-thrown");
+    const request: AgentRequest = { ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } };
+    await assert.rejects(runRecorded(request, async () => { throw new Error("idle timeout"); }), /idle timeout/);
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.finished, false);
+    assert.equal(summary.transcript, "missing");
+    assert.deepEqual(summary.granted, ["upstream:tdd"]);
+  });
+
+  it("records a finished run and returns its result", async () => {
+    const runDir = join(dir, "summary-recorded");
+    const session = join(dir, "recorded.jsonl");
+    writeFileSync(session, `${line}\n`);
+    const result = await runRecorded({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, async () => ({ iterations: [{ sessionFilePath: session }], commits: 2 }));
+    assert.equal(result.commits, 2);
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.finished, true);
+    assert.deepEqual(summary.invoked, ["upstream:tdd"]);
+  });
+
+  it("starts every agent run through runRecorded", () => {
+    const source = readFileSync(new URL("./real-host.ts", import.meta.url), "utf8");
+    const runs = source.match(/\brun\(/g) ?? [];
+    const recorded = source.match(/runRecorded\(request, async \(\) => run\(/g) ?? [];
+    assert.equal(recorded.length, 3);
+    assert.equal(runs.length, recorded.length);
   });
 
   it("writes nothing for a run without a workspace", () => {

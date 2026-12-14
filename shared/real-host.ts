@@ -190,10 +190,25 @@ function provider(request: AgentRequest, skills: SkillGrant | undefined) {
 /** The file in a run's workspace that holds its summary, which the workflows publish. */
 export const RUN_SUMMARY_FILE = "run-summary.json";
 
-/** What the host needs from a finished run to sum it up. */
+/** What the host needs from a run to sum it up. A run that the runner stopped has none of it. */
 export interface FinishedRun {
   readonly iterations: readonly { readonly sessionFilePath?: string }[];
   readonly completionSignal?: string;
+}
+
+/**
+ * Runs the agent and always writes its summary (R-FACTORY-006): from the
+ * result when the run finishes, and as an unfinished run when the runner
+ * throws. The error still reaches the caller.
+ */
+export async function runRecorded<R extends FinishedRun>(request: AgentRequest, start: () => Promise<R>): Promise<R> {
+  let finished: R | undefined;
+  try {
+    finished = await start();
+    return finished;
+  } finally {
+    writeRunSummary(request, finished);
+  }
 }
 
 /**
@@ -201,18 +216,19 @@ export interface FinishedRun {
  * (R-FACTORY-006). It never throws: a summary that can't be written must not
  * fail a run that succeeded.
  */
-export function writeRunSummary(request: AgentRequest, finished: FinishedRun): void {
+export function writeRunSummary(request: AgentRequest, finished: FinishedRun | undefined): void {
   const workspace = request.workspace;
   if (workspace === undefined) return;
   try {
-    const paths = finished.iterations.flatMap((iteration) => (iteration.sessionFilePath !== undefined && existsSync(iteration.sessionFilePath) ? [iteration.sessionFilePath] : []));
+    const paths = (finished?.iterations ?? []).flatMap((iteration) => (iteration.sessionFilePath !== undefined && existsSync(iteration.sessionFilePath) ? [iteration.sessionFilePath] : []));
     const lines = paths.flatMap((path) => readFileSync(path, "utf8").split("\n"));
     const summary: RunSummary = {
       role: request.role,
       name: request.name,
       granted: workspace.skills,
-      ...summarizeTranscript(lines),
-      signal: finished.completionSignal ?? null,
+      ...summarizeTranscript(lines, workspace.skills),
+      signal: finished?.completionSignal ?? null,
+      finished: finished !== undefined,
       transcript: paths.length > 0 ? "read" : "missing",
     };
     mkdirSync(workspace.dir, { recursive: true });
@@ -423,19 +439,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
     },
     agent: {
-      runForText: async (request, tag) => {
-        const result = await run({ ...(await common(request)), output: Output.string({ tag }) });
-        writeRunSummary(request, result);
-        return result;
-      },
+      runForText: async (request, tag) => runRecorded(request, async () => run({ ...(await common(request)), output: Output.string({ tag }) })),
       runForCommits: async (request) => {
-        const result = await run(await common(request));
-        writeRunSummary(request, result);
+        const result = await runRecorded(request, async () => run(await common(request)));
         return { commits: result.commits.length, stdout: result.stdout };
       },
       runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
-        const result = await run({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) });
-        writeRunSummary(request, result);
+        const result = await runRecorded(request, async () => run({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) }));
         return { output: result.output as T };
       },
     },
