@@ -13,7 +13,7 @@ import { WORKFLOWS_GLOB } from "./protected.ts";
 
 /** The placeholders each prompt may use. The tests hold each prompt file to its list. */
 export const PROMPT_ARGS = {
-  specifier: ["ISSUE_NUMBER", "INPUT_DIR", "STANDARDS", "TESTING", "SPEC_RULES"],
+  specifier: ["ISSUE_NUMBER", "INPUT_DIR", "STANDARDS", "TESTING", "SPEC_RULES", "STORY_TEMPLATE"],
   implementer: ["ISSUE_NUMBER", "INPUT_DIR", "BRANCH", "NOTES_FILE", "STANDARDS", "TESTING", "BREAKING", "VERIFY", "NEVER_EDIT"],
   reviewer: ["PR_NUMBER", "INPUT_DIR", "DIFF_FILE", "HEAD_DIR", "STANDARDS", "DOOR"],
   addresser: ["PR_NUMBER", "BRANCH", "HEAD_DIR", "INPUT_DIR", "ROUND_TRAILER", "STANDARDS", "VERIFY", "NEVER_EDIT"],
@@ -88,14 +88,19 @@ const bullets = (items: readonly string[]): string => items.map((item) => `- ${i
 
 /** The repository text that the prompts share, from the repository config. */
 export function repoValues(config: RepoConfig) {
+  const FINAL_CRITERIA = bullets(config.spec.finalCriteria("<scope>").map((item) => `[ ] ${item}`));
+  const BREAKING = config.promptContext.breaking;
+  // The Story template is fixed, so it is read here and filled the way a Spec template is.
+  const STORY_TEMPLATE = render(readFileSync(promptPath("spec-templates/story"), "utf8"), { FINAL_CRITERIA, BREAKING }).trim();
   return {
     STANDARDS: config.promptContext.standards,
     TESTING: config.promptContext.testing,
-    BREAKING: config.promptContext.breaking,
+    BREAKING,
     DOOR: config.promptContext.door,
     SPEC_RULES: config.promptContext.specRules,
     VERIFY: bullets(config.verifyCommands.map((command) => `\`${command}\``)),
     NEVER_EDIT: bullets([WORKFLOWS_GLOB, ...config.tiers.neverEdit].map((entry) => `\`${entry}\``)),
-    FINAL_CRITERIA: bullets(config.spec.finalCriteria("<scope>").map((item) => `[ ] ${item}`)),
+    FINAL_CRITERIA,
+    STORY_TEMPLATE,
   };
 }
