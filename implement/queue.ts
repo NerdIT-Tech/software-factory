@@ -36,10 +36,12 @@ export interface ActionableIssue<T extends QueueIssue> {
   readonly state: Exclude<RelationshipState, { readonly kind: "waiting" }>;
 }
 
-/** A pickable issue that the queue skips, with the Blockers that are still open. */
+/** A pickable issue that the queue skips, with the Blockers that are still open and its Parent. */
 export interface WaitingIssue {
   readonly number: number;
   readonly blockers: readonly LinkedIssue[];
+  /** The issue's Parent, or `undefined` when the issue isn't a Story. */
+  readonly parent: LinkedIssue | undefined;
 }
 
 export interface ClaimQueue<T extends QueueIssue> {
@@ -60,7 +62,7 @@ export async function claimQueue<T extends QueueIssue>(host: FactoryHost, issues
   for (const issue of pickable(issues, priorityLabels)) {
     const state = await relationshipState(host, issue.number);
     if (state.kind === "waiting") {
-      waiting.push({ number: issue.number, blockers: state.blockers });
+      waiting.push({ number: issue.number, blockers: state.blockers, parent: state.parent });
     } else {
       actionable.push({ issue, state });
     }
