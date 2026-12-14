@@ -11,7 +11,7 @@ MUST: Clear a Blocker only when it closes as completed. A Blocker that closes fo
 MUST: Count as a Story only a sub-issue that `specApply` opened and that carries the Story marker. Only one level counts. The factory ignores every other sub-issue link.
 MUST: Count a Parent's Blockers as Blockers of each of its Stories.
 MUST: Decide whether an issue is Waiting, has a Broken dependency, or is a Parent in one shared function. The claim job, the next job, and the pr-review prepare job all call it.
-MUST: Give the specifier an issue's links and the open issues only through its prompt, never through a tool or a search.
+MUST: Give the specifier an issue's links and the open issues only through its prompt or an input file that the factory writes for the run (R-FACTORY-006), never through a tool or a search.
 MUST NOT: Remove or change a link, even one the factory wrote. A person corrects a wrong link.
 MUST NOT: Implement a Parent directly, or reopen a closed Parent.
 MUST NOT: Add a label or a stage that mirrors an issue relationship. GitHub's Blocked marker and the `is:blocked` search already show it.

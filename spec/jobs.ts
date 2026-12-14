@@ -34,8 +34,8 @@ const checkGroup = stepGroup("spec:check", runSpecifier, parseOutput, validateSp
 
 /**
  * The fetch job: reads the issue and decides whether the spec flow may run on
- * it. When it may, it also reads the text of the prompt's "Related issues"
- * section. A failed read throws, so the run fails with no label change.
+ * it. When it may, it also reads the related issues that the specifier gets
+ * as an input file. A failed read throws, so the run fails with no label change.
  */
 export async function specFetch(host: FactoryHost, input: { readonly issueNumber: number }): Promise<FetchResult> {
   const issue = await host.issues.view(input.issueNumber);
@@ -50,8 +50,8 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
 }
 
 /** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
-export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly relatedIssues: string; readonly cwd?: string }): Promise<SpecResult> {
-  const prepared = await prepareGroup.run(host, { config, issue: input.issue, relatedIssues: input.relatedIssues, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
+export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly relatedIssues: string; readonly runDir: string; readonly cwd?: string }): Promise<SpecResult> {
+  const prepared = await prepareGroup.run(host, { config, issue: input.issue, relatedIssues: input.relatedIssues, runDir: input.runDir, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
   try {
     return await checkGroup.run(host, prepared);
   } catch (error) {

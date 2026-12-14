@@ -37,8 +37,6 @@ describe("placeholdersIn", () => {
   });
 });
 
-/** The prompts that absorb the body of a skill. */
-const ADAPTED: readonly PromptName[] = ["specifier"];
 
 describe("skillsIn", () => {
   it("lists the Skills in a Role contract's frontmatter", () => {
@@ -87,8 +85,5 @@ describe("the prompt files", () => {
       }
     });
 
-    it(`${name} credits the skill it adapts, when it adapts one`, { skip: !ADAPTED.includes(name) }, () => {
-      assert.match(text, /mattpocock\/skills \(MIT License/);
-    });
   }
 });
