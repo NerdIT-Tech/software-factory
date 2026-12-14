@@ -313,6 +313,88 @@ describe("the spec flow", () => {
     });
   });
 
+  describe("blocked-by on <spec>", () => {
+    const GADGET = GOOD.replaceAll("widget", "gadget");
+    const GIZMO = GOOD.replaceAll("widget", "gizmo");
+    const specs = (...blocks: [string, string][]) => () =>
+      `<specs>\n${blocks.map(([attributes, text]) => `<spec${attributes}>\n${text}\n</spec>`).join("\n")}\n</specs>`;
+
+    async function agentResult(output: () => string) {
+      const { host, number } = setup();
+      host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1", "pkg/gizmo/main.txt": "v1" };
+      host.script("specifier", output);
+      const fetched = await specFetch(host, { issueNumber: number });
+      assert.ok(fetched.go);
+      return specAgent(host, config, { issue: fetched.issue });
+    }
+
+    it("carries the sibling Specs and the existing issues that each Spec waits for", async () => {
+      const result = await agentResult(specs(["", GOOD], [' blocked-by="#42"', GADGET], [' blocked-by="1 2 #7"', GIZMO]));
+      assert.deepEqual(result.problems, []);
+      assert.deepEqual(
+        result.specs?.map((spec) => spec.blockedBy),
+        [
+          { specIndexes: [], issues: [] },
+          { specIndexes: [], issues: [42] },
+          { specIndexes: [0, 1], issues: [7] },
+        ],
+      );
+    });
+
+    it("rejects a position out of range and names the spec", async () => {
+      const result = await agentResult(specs(["", GOOD], [' blocked-by="3"', GADGET]));
+      assert.equal(result.ok, false);
+      assert.deepEqual(result.problems, ["spec 2 names spec 3 in blocked-by, but the output has only 2 specs"]);
+    });
+
+    it("rejects a spec that waits for itself and names the spec", async () => {
+      const result = await agentResult(specs(["", GOOD], [' blocked-by="2"', GADGET]));
+      assert.equal(result.ok, false);
+      assert.deepEqual(result.problems, ["spec 2 names itself in blocked-by; a spec can't wait for itself"]);
+    });
+
+    it("rejects a cycle among the extra specs and names each spec in it", async () => {
+      const result = await agentResult(specs(["", GOOD], [' blocked-by="3"', GADGET], [' blocked-by="2"', GIZMO]));
+      assert.equal(result.ok, false);
+      assert.deepEqual(result.problems, ["specs 2, 3 wait for each other in blocked-by (spec 2 → spec 3 → spec 2); remove one of those links"]);
+    });
+
+    it("rejects a first spec that waits for an extra spec, because each extra spec already waits for it", async () => {
+      const result = await agentResult(specs([' blocked-by="2"', GOOD], ["", GADGET]));
+      assert.equal(result.ok, false);
+      assert.deepEqual(result.problems, ["spec 1 names spec 2 in blocked-by, which makes a cycle: each extra spec already waits for spec 1"]);
+    });
+
+    for (const [attributes, why] of [
+      [' blocked-by="two"', "a token that is neither a position nor an issue"],
+      [' blocked-by="#0"', "issue number zero"],
+      [' blocked-by=""', "an empty list"],
+      [" blocked-by=2", "an unquoted value"],
+      [' depends-on="1"', "an unknown attribute"],
+    ] as const) {
+      it(`rejects a malformed attribute with ${why} and names the spec`, async () => {
+        const result = await agentResult(specs(["", GOOD], [attributes, GADGET]));
+        assert.equal(result.ok, false);
+        assert.equal(result.problems.length, 1);
+        assert.match(result.problems[0] ?? "", /^spec 2 has (a malformed|an empty)/);
+      });
+    }
+
+    it("retries a bad sibling reference once, then blocks the issue", async () => {
+      const { host, number } = setup();
+      host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+      const bad = specs(["", GOOD], [' blocked-by="2"', GADGET]);
+      host.script("specifier", bad, bad);
+
+      await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+      assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+      assert.match(host.issue(number).comments.at(-1) ?? "", /spec 2 names itself in blocked-by/);
+
+      await runSpec(host, config, { eventName: "workflow_dispatch", issue: number });
+      assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    });
+  });
+
   it("skips an issue that isn't waiting for a spec", async () => {
     const { host, number } = setup();
     host.issue(number).labels = [LABELS.candidate];

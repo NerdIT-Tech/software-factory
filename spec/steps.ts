@@ -7,13 +7,18 @@ import { formatIssue, type Issue } from "../shared/issue.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { agenticStep, deterministicStep } from "../shared/step.ts";
+import { parseSpecBlocks, type BlockedBy, type SpecBlock } from "./blocked-by.ts";
 import { filesOf, specProblems } from "./spec-output.ts";
 import { loadTemplate, templateNameFor, type SpecTemplate } from "./spec-template.ts";
 
-/** One spec and the one scope it targets. */
+export type { BlockedBy } from "./blocked-by.ts";
+
+/** One spec, the one scope it targets, and the Dependencies it declares with `blocked-by`. */
 export interface ScopedSpec {
   readonly text: string;
   readonly scope: string;
+  /** Empty lists when the spec declares no Dependencies. */
+  readonly blockedBy: BlockedBy;
 }
 
 /** What the agent job returns: the problems found, and the specs when there are none. */
@@ -58,9 +63,9 @@ export interface SpecifierOutput extends WithSpecContext {
   readonly output: string;
 }
 
-/** The spec texts that `parseOutput` found in the output. */
+/** The `<spec>` blocks that `parseOutput` found in the output. */
 export interface ParsedSpecs extends WithSpecContext {
-  readonly texts: readonly string[];
+  readonly specs: readonly SpecBlock[];
   /**
    * The problems of the output as a whole, such as an output with no spec.
    * A step group doesn't stop early, so a normal failure travels to
@@ -70,8 +75,7 @@ export interface ParsedSpecs extends WithSpecContext {
 }
 
 /** One spec that the specifier wrote, with the problems found in it. `assignScopes` adds each spec's label. */
-export interface SpecDraft {
-  readonly text: string;
+export interface SpecDraft extends SpecBlock {
   readonly problems: readonly string[];
 }
 
@@ -119,19 +123,18 @@ export const runSpecifier = agenticStep("run-specifier", async (input: Specifier
   return { context: input.context, output: run.output };
 });
 
-/** Returns the text of each `<spec>` block inside the specifier's `<specs>` output. */
+/** Returns each `<spec>` block inside the specifier's `<specs>` output, with the Dependencies it declares. */
 export const parseOutput = deterministicStep("parse-output", (input: SpecifierOutput): ParsedSpecs => {
-  const texts = [...input.output.matchAll(/<spec>([\s\S]*?)<\/spec>/g)].map((match) => (match[1] ?? "").trim());
-  const problems = texts.length === 0 ? ["the output has no <spec> block inside <specs>"] : [];
-  return { context: input.context, texts, problems };
+  const { blocks, problems } = parseSpecBlocks(input.output);
+  return { context: input.context, specs: blocks, problems: blocks.length === 0 ? ["the output has no <spec> block inside <specs>"] : problems };
 });
 
 /** Checks each spec against the template and the repository's rules. */
 export const validateSpecs = deterministicStep("validate-specs", async (input: ParsedSpecs, host): Promise<CheckedSpecs> => {
   const { config, template } = input.context;
   const drafts: SpecDraft[] = [];
-  for (const text of input.texts) {
-    drafts.push({ text, problems: await specProblems(text, template.required, config, host.git.revision("HEAD")) });
+  for (const spec of input.specs) {
+    drafts.push({ ...spec, problems: await specProblems(spec.text, template.required, config, host.git.revision("HEAD")) });
   }
   return { context: input.context, drafts, problems: input.problems };
 });
@@ -148,7 +151,7 @@ export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSp
       if (specs.some((spec) => spec.scope === scoped.scope)) {
         problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
       }
-      specs.push({ text: draft.text, scope: scoped.scope });
+      specs.push({ text: draft.text, scope: scoped.scope, blockedBy: draft.blockedBy });
     }
   }
   return problems.length === 0 ? { ok: true, problems, specs } : { ok: false, problems };
