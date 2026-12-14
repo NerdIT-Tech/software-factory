@@ -62,7 +62,7 @@ _Avoid_: risk level, severity
 
 **Flow**:
 One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Steps, and its Slots mark where a Repository config may add Steps.
-_Avoid_: pipeline, workflow (reserve for the GitHub Actions file)
+_Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps)
 
 **Step**:
 One job of a Flow. It has a name, a declared interface (the Job manifest's entry for it), and a run behavior. The Factory base and a Repository config both supply Steps. A Step is not a workflow step, which is one line in a workflow file.
