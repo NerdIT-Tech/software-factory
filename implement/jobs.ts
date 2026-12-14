@@ -155,7 +155,7 @@ export async function implementPublish(
     head: branch,
     base: config.defaultBranch,
     title: prTitle(commitType, scope, issue.title),
-    body: prBody(issue.number, `${review}${skills}${input.notes}`),
+    body: prBody(issue.number, input.notes, `${review}${skills}`),
   });
   await applyEvent(host, issue.number, "pr-opened");
 }
