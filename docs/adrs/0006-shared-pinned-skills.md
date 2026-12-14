@@ -11,7 +11,7 @@ MUST: Pin each third-party Skill by its full commit SHA in `.claude-plugin/marke
 MUST: Use a third-party Skill only when its process fits the role's process. When it doesn't, the Factory base owns the Skill in `skills/<name>/`.
 MUST: Write each Skill that the base owns in ICM form. `SKILL.md` is a router of at most 60 lines, its content lives in `references/`, and it ends at a named check.
 MUST: Give a run only the Skills that its Role contract names, copied at their pinned version into the run directory and loaded with `--plugin-dir`.
-MUST: Hide every other Skill from a run: turn off the Skills that ship with Claude Code, and turn off each Skill and command that the checkout holds under any `.claude/skills/` or `.claude/commands/` directory.
+MUST: Hide every other Skill from a run: the Skills and built-in plugins that ship with Claude Code, the Skills and plugins that claude.ai syncs to the run's account, the ones installed for the user, and each Skill and command that the checkout holds under any `.claude/skills/` or `.claude/commands/` directory.
 MUST: Pass a run's long inputs, such as an issue body or review findings, as files in the run directory, which is outside the checkout. Keep placeholders only for short values, such as an issue number or a branch name.
 MUST NOT: Copy a Skill's content into a Role contract.
 MUST NOT: Install a whole plugin into a run, or let a run load a Skill that its Role contract doesn't name.

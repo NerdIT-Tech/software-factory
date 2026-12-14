@@ -144,7 +144,7 @@ describe("the real host's run workspace (R-FACTORY-006)", () => {
   const grant = {
     pluginDirs: ["/run/plugins/base", "/run/plugins/upstream"],
     allow: ["Skill(upstream:tdd)"],
-    settings: { disableBundledSkills: true as const, skillOverrides: { ship: "off" as const } },
+    settings: { disableBundledSkills: true as const, syncClaudeAiSkills: false as const, syncClaudeAiPlugins: false as const, enabledPlugins: { "x@builtin": false as const }, skillOverrides: { ship: "off" as const } },
   };
 
   it("loads no plugin and changes no Skill setting without a workspace", async () => {
@@ -172,10 +172,13 @@ describe("the real host's run workspace (R-FACTORY-006)", () => {
 
   it("adds the input directory, loads each plugin folder, and hides every other Skill", () => {
     const granted = { ...request, workspace: { dir: "/run", inputs: {}, skills: ["upstream:tdd"] } };
-    assert.deepEqual(agentArgs(granted, grant), ["--add-dir", "/extra", "/run/input", "--plugin-dir", "/run/plugins/base", "--plugin-dir", "/run/plugins/upstream"]);
+    assert.deepEqual(agentArgs(granted, grant), ["--add-dir", "/extra", "/run/input", "--setting-sources", "project,local", "--plugin-dir", "/run/plugins/base", "--plugin-dir", "/run/plugins/upstream"]);
     assert.deepEqual(agentConfig(granted, grant), {
       permissions: { allow: ["Read", "Skill(upstream:tdd)"], deny: ["Bash(gh:*)"] },
       disableBundledSkills: true,
+      syncClaudeAiSkills: false,
+      syncClaudeAiPlugins: false,
+      enabledPlugins: { "x@builtin": false },
       skillOverrides: { ship: "off" },
     });
   });

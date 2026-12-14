@@ -3,8 +3,9 @@
 // The base's marketplace file pins each plugin. For a run, this copies each
 // named Skill, at its pinned version, into a plugin folder in the run directory,
 // which the agent loads with `--plugin-dir`. It also turns off every other Skill
-// that the agent could see: the ones that ship with Claude Code, and the ones in
-// the checkout's `.claude/` directories.
+// that the agent could see: the ones that ship with Claude Code, the ones that
+// claude.ai syncs or the user installed, and the ones in the checkout's
+// `.claude/` directories.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -69,11 +70,34 @@ export interface SkillGrant {
   /** Allow rules for the named Skills, for a role that runs with an allowlist. */
   readonly allow: readonly string[];
   /** Claude Code settings that turn off every Skill that the run doesn't name. */
-  readonly settings: {
-    readonly disableBundledSkills: true;
-    readonly skillOverrides: Readonly<Record<string, "off">>;
-  };
+  readonly settings: HiddenSkills;
 }
+
+/**
+ * The Claude Code settings that hide every Skill a run doesn't name: the
+ * bundled Skills, the built-in plugins, the ones that claude.ai syncs to the
+ * account that the run signs in with, and the checkout's own.
+ */
+export interface HiddenSkills {
+  readonly disableBundledSkills: true;
+  readonly syncClaudeAiSkills: false;
+  readonly syncClaudeAiPlugins: false;
+  readonly enabledPlugins: Readonly<Record<string, false>>;
+  readonly skillOverrides: Readonly<Record<string, "off">>;
+}
+
+/**
+ * The built-in plugins of the pinned Claude Code version, whose Skills
+ * `disableBundledSkills` doesn't reach. A Claude Code upgrade must check this
+ * list again.
+ */
+export const BUILTIN_PLUGINS: readonly string[] = ["plugin-authoring@builtin"];
+
+/**
+ * The setting sources that a run reads. Leaving out "user" drops the plugins
+ * and Skills installed for the user who runs the agent.
+ */
+export const RUN_SETTING_SOURCES = "project,local";
 
 export interface GrantInput {
   readonly skills: readonly string[];
@@ -114,7 +138,13 @@ export async function grantSkills(input: GrantInput): Promise<SkillGrant> {
   return {
     pluginDirs,
     allow: refs.map((ref) => `Skill(${ref.plugin}:${ref.skill})`),
-    settings: { disableBundledSkills: true, skillOverrides },
+    settings: {
+      disableBundledSkills: true,
+      syncClaudeAiSkills: false,
+      syncClaudeAiPlugins: false,
+      enabledPlugins: Object.fromEntries(BUILTIN_PLUGINS.map((plugin) => [plugin, false])),
+      skillOverrides,
+    },
   };
 }
 

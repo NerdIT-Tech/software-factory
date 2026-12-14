@@ -70,8 +70,12 @@ describe("grantSkills", () => {
     assert.deepEqual((await grant(["base:review-change", "upstream:tdd"])).allow, ["Skill(base:review-change)", "Skill(upstream:tdd)"]);
   });
 
-  it("turns off the Skills that ship with Claude Code", async () => {
-    assert.equal((await grant([])).settings.disableBundledSkills, true);
+  it("turns off the Skills that ship with Claude Code, its built-in plugins, and claude.ai's synced Skills", async () => {
+    const settings = (await grant([])).settings;
+    assert.equal(settings.disableBundledSkills, true);
+    assert.deepEqual(settings.enabledPlugins, { "plugin-authoring@builtin": false });
+    assert.equal(settings.syncClaudeAiSkills, false);
+    assert.equal(settings.syncClaudeAiPlugins, false);
   });
 
   it("turns off the checkout's own Skills and commands", async () => {

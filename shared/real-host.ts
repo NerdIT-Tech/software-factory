@@ -15,7 +15,7 @@ import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
 import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
-import { grantSkills, type SkillGrant } from "./skills.ts";
+import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
 import { editArgs, type Edit } from "./lifecycle.ts";
 
 export interface RealHostOptions {
@@ -160,8 +160,9 @@ export async function prepareWorkspace(request: AgentRequest, grant: typeof gran
 export function agentArgs(request: AgentRequest, skills?: SkillGrant): string[] {
   const dirs = [...(request.addDirs ?? []), ...(request.workspace === undefined ? [] : [join(request.workspace.dir, "input")])];
   const addDirs = dirs.length === 0 ? [] : ["--add-dir", ...dirs];
-  const pluginDirs = (skills?.pluginDirs ?? []).flatMap((dir) => ["--plugin-dir", dir]);
-  return [...addDirs, ...pluginDirs];
+  if (skills === undefined) return addDirs;
+  const pluginDirs = skills.pluginDirs.flatMap((dir) => ["--plugin-dir", dir]);
+  return [...addDirs, "--setting-sources", RUN_SETTING_SOURCES, ...pluginDirs];
 }
 
 /** The Claude Code settings for a request: its permissions, and with Skills, the switches that hide every other Skill. */
@@ -169,7 +170,7 @@ export function agentConfig(request: AgentRequest, skills?: SkillGrant) {
   const allow = [...request.permissions.allow, ...(skills?.allow ?? [])];
   return {
     permissions: { allow, deny: [...request.permissions.deny] },
-    ...(skills === undefined ? {} : { disableBundledSkills: true, skillOverrides: { ...skills.settings.skillOverrides } }),
+    ...(skills === undefined ? {} : { ...skills.settings, enabledPlugins: { ...skills.settings.enabledPlugins }, skillOverrides: { ...skills.settings.skillOverrides } }),
   };
 }
 
