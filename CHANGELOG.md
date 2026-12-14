@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.2.0...v0.3.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **implement:** a queued issue with a person's blocked-by link now waits or goes to Blocked instead of being claimed. A Blocker that the token can't read, such as one in another repository, counts as broken.
+
+### Features
+
+* **implement:** carry the Parent in each Waiting issue ([#128](https://github.com/NerdIT-Tech/software-factory/issues/128)) ([41f5d8c](https://github.com/NerdIT-Tech/software-factory/commit/41f5d8cd5836d75ef87fdf1de82642cdbfebb282))
+* **implement:** skip Waiting issues and refuse Broken dependencies at claim ([#124](https://github.com/NerdIT-Tech/software-factory/issues/124)) ([9f0cd5c](https://github.com/NerdIT-Tech/software-factory/commit/9f0cd5c30f180fc1ad862c30e63864b0b420cdaf))
+* **prompts:** make the addresser a Role contract that loads tdd and writing-standard (R-FACTORY-006) ([#106](https://github.com/NerdIT-Tech/software-factory/issues/106)) ([d520748](https://github.com/NerdIT-Tech/software-factory/commit/d520748000e0ebfdcbdc167221bb8dd46420d9ca))
+* **prompts:** make the implementer a Role contract that loads tdd and writing-standard (R-FACTORY-006) ([#105](https://github.com/NerdIT-Tech/software-factory/issues/105)) ([cc505fd](https://github.com/NerdIT-Tech/software-factory/commit/cc505fd5b1c21b3f08a258d44259b27bce8e0bb8))
+* **prompts:** make the reviewer a Role contract that loads review-change (R-FACTORY-006) ([#107](https://github.com/NerdIT-Tech/software-factory/issues/107)) ([325ece3](https://github.com/NerdIT-Tech/software-factory/commit/325ece3188989525e55dee0e6bee5803ca7b5b6f))
+* **prompts:** make the specifier a Role contract that loads write-spec (R-FACTORY-006) ([#108](https://github.com/NerdIT-Tech/software-factory/issues/108)) ([04e0c50](https://github.com/NerdIT-Tech/software-factory/commit/04e0c507eb92546f74ac07470e732ad05a7a5e94))
+* **prompts:** split a Spec into Stories (spec) (prompts) ([#120](https://github.com/NerdIT-Tech/software-factory/issues/120)) ([dc9a132](https://github.com/NerdIT-Tech/software-factory/commit/dc9a132a9b4a3ab92f22b43097299846ee658aeb))
+* **shared:** give a run only the Skills that its Role contract names (R-FACTORY-006) ([#104](https://github.com/NerdIT-Tech/software-factory/issues/104)) ([fca8db4](https://github.com/NerdIT-Tech/software-factory/commit/fca8db404433cb29fbf72e96fa0b76a7f0fb30f5))
+* **shared:** publish a summary of each agent run (R-FACTORY-006) ([#114](https://github.com/NerdIT-Tech/software-factory/issues/114)) ([97cd6e2](https://github.com/NerdIT-Tech/software-factory/commit/97cd6e26780014185229fb86aace9ce2e641bdc9))
+* **shared:** read issue relationships ([#75](https://github.com/NerdIT-Tech/software-factory/issues/75)) ([956cb40](https://github.com/NerdIT-Tech/software-factory/commit/956cb400984dad3a8bacee86c331361b60e3ea6e))
+* **spec:** split a Spec into Stories (spec) ([#118](https://github.com/NerdIT-Tech/software-factory/issues/118)) ([feed2cb](https://github.com/NerdIT-Tech/software-factory/commit/feed2cbf40ee70dac3e074312fe0e283128b86e3))
+* **spec:** write split and declared Blocker links ([#100](https://github.com/NerdIT-Tech/software-factory/issues/100)) ([c48aea9](https://github.com/NerdIT-Tech/software-factory/commit/c48aea9653e0623c15e770da3c66026577599122))
+
+
+### Bug Fixes
+
+* **review:** the review summary can contradict the door the review applies ([#113](https://github.com/NerdIT-Tech/software-factory/issues/113)) ([07d90e9](https://github.com/NerdIT-Tech/software-factory/commit/07d90e901287691b83045cb3e32d7bdd08b7612a))
+* **shared:** find the run's transcript when the runner doesn't copy it ([#122](https://github.com/NerdIT-Tech/software-factory/issues/122)) ([fdefd82](https://github.com/NerdIT-Tech/software-factory/commit/fdefd82abac358d704cb73bf12d5ef09cc04c175))
+* **spec:** let a Spec quote the &lt;spec&gt; tag in Markdown code ([#115](https://github.com/NerdIT-Tech/software-factory/issues/115)) ([6668889](https://github.com/NerdIT-Tech/software-factory/commit/6668889ba99be55eef192eb12bab5654955f7386))
+
 ## [0.2.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.1.0...v0.2.0) (2026-12-14)
 
 
