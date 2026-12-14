@@ -336,6 +336,9 @@ export function realHost(options: RealHostOptions): FactoryHost {
       setBody: async (number, body) => {
         await gh(["issue", "edit", String(number), "--body-file", "-"], { input: body });
       },
+      setTitle: async (number, title) => {
+        await gh(["issue", "edit", String(number), "--title", title]);
+      },
       create: async ({ title, body, labels, issueType }) => {
         await ensureLabels(labels);
         const typeArgs = issueType === undefined ? [] : ["--type", issueType];
