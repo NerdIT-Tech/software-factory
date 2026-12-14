@@ -1,7 +1,7 @@
 ---
 id: R-FACTORY-006
 applies_to: ["prompts/**", "skills/**", ".claude-plugin/**", "shared/prompt.ts", "shared/runner.ts"]
-status: proposed
+status: accepted
 ---
 
 # Roles share pinned Skills
