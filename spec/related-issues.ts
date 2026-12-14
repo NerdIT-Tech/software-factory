@@ -1,7 +1,7 @@
-// The text of the specifier prompt's "Related issues" section: this issue's
-// links and the other open issues. The fetch job reads it, so the specifier
-// sees links and open issues only through its prompt, never through a tool or
-// a search (R-FACTORY-005). Titles only: no body reaches the prompt.
+// The text of the specifier's related issues: this issue's links and the other
+// open issues. The fetch job reads it, and the specifier reads it only as an
+// input file that the factory writes for the run, never through a tool or a
+// search (R-FACTORY-005, R-FACTORY-006). Titles only: no body reaches it.
 
 import type { FactoryHost, LinkedIssue, OpenIssueSummary } from "../shared/host.ts";
 import type { Issue } from "../shared/issue.ts";

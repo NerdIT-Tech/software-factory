@@ -149,7 +149,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "spec:agent"(io, { host, config }) {
-    const result = await specAgent(host, config, { issue: io.readJson<Issue>("issue.json"), relatedIssues: io.readText("related-issues.md"), cwd: process.cwd() });
+    const result = await specAgent(host, config, { issue: io.readJson<Issue>("issue.json"), relatedIssues: io.readText("related-issues.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("result.json", result);
   },
 

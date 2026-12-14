@@ -45,7 +45,7 @@ export async function runSpec(host: FakeHost, config: RepoConfig, trigger: Issue
   if (!fetched.go) return;
   let result;
   try {
-    result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
   } catch {
     await specBlocked(host, { issueNumber: trigger.issue, runUrl: RUN_URL });
     return;

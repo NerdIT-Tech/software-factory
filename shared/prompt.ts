@@ -13,7 +13,7 @@ import { WORKFLOWS_GLOB } from "./protected.ts";
 
 /** The placeholders each prompt may use. The tests hold each prompt file to its list. */
 export const PROMPT_ARGS = {
-  specifier: ["ISSUE_NUMBER", "ISSUE_CONTEXT", "RELATED_ISSUES", "STANDARDS", "TESTING", "SPEC_RULES", "TEMPLATE"],
+  specifier: ["ISSUE_NUMBER", "INPUT_DIR", "STANDARDS", "TESTING", "SPEC_RULES"],
   implementer: ["ISSUE_NUMBER", "INPUT_DIR", "BRANCH", "NOTES_FILE", "STANDARDS", "TESTING", "BREAKING", "VERIFY", "NEVER_EDIT"],
   reviewer: ["PR_NUMBER", "INPUT_DIR", "DIFF_FILE", "HEAD_DIR", "STANDARDS", "DOOR"],
   addresser: ["PR_NUMBER", "BRANCH", "HEAD_DIR", "INPUT_DIR", "ROUND_TRAILER", "STANDARDS", "VERIFY", "NEVER_EDIT"],

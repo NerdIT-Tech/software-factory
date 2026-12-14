@@ -102,9 +102,9 @@ describe("the spec flow", () => {
     host.script("specifier", reply(BUG));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     assert.equal(stageOf(host.issue(number).labels), "Specced");
-    const prompt = host.agentCalls[0]?.prompt ?? "";
-    assert.doesNotMatch(prompt, /User stories/);
-    assert.match(prompt, /### Testing decisions/);
+    const template = host.agentCalls[0]?.workspace?.inputs["template.md"] ?? "";
+    assert.doesNotMatch(template, /User stories/);
+    assert.match(template, /### Testing decisions/);
   });
 
   it("accepts a spec that includes an optional section or leaves it out", async () => {
@@ -132,14 +132,14 @@ describe("the spec flow", () => {
     const { host, number } = setup(["bug"]);
     host.script("specifier", reply(BUG));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
-    assert.match(host.agentCalls[0]?.prompt ?? "", /### User stories/);
+    assert.match(host.agentCalls[0]?.workspace?.inputs["template.md"] ?? "", /### User stories/);
   });
 
   it("gives an issue with no template rule the full Spec template", async () => {
     const { host, number } = setup();
     host.script("specifier", reply(BUG));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
-    assert.match(host.agentCalls[0]?.prompt ?? "", /### User stories/);
+    assert.match(host.agentCalls[0]?.workspace?.inputs["template.md"] ?? "", /### User stories/);
     assert.equal(stageOf(host.issue(number).labels), "Respeccing");
     assert.match(host.issue(number).comments.at(-1) ?? "", /## User stories/);
   });
@@ -158,6 +158,18 @@ describe("the spec flow", () => {
     const call = host.agentCalls[0];
     assert.equal(call?.setting.effort, "high");
     assert.ok(call?.permissions.deny.includes("Edit"));
+  });
+
+  it("passes the issue, the related issues, and the template as input files, and grants the Role contract's Skills (R-FACTORY-006)", async () => {
+    const { host, number } = setup();
+    host.script("specifier", reply(GOOD));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    const call = host.agentCalls[0];
+    assert.deepEqual(call?.workspace?.skills, ["software-factory:write-spec", "software-factory:writing-standard"]);
+    assert.deepEqual(Object.keys(call?.workspace?.inputs ?? {}).sort(), ["issue.md", "related-issues.md", "template.md"]);
+    assert.match(call?.workspace?.inputs["issue.md"] ?? "", /it is slow/);
+    assert.doesNotMatch(call?.prompt ?? "", /it is slow/);
+    assert.match(call?.prompt ?? "", /`\/run\/spec\/input\/template\.md`/);
   });
 
   it("rejects a spec with no `## Files` section, retries once, then blocks the issue", async () => {
@@ -282,7 +294,7 @@ describe("the spec flow", () => {
     host.script("specifier", reply(GOOD));
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
     await specApply(host, { issue: fetched.issue, result });
     const once = [...host.issue(number).labels].sort();
     await specApply(host, { issue: fetched.issue, result });
@@ -296,7 +308,7 @@ describe("the spec flow", () => {
     host.script("specifier", () => `<specs>\n<spec>\n${GOOD}\n</spec>\n<spec>\n${GOOD.replaceAll("widget", "gadget")}\n</spec>\n</specs>`);
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
     await specApply(host, { issue: fetched.issue, result });
     await specApply(host, { issue: fetched.issue, result });
     assert.equal((await host.issues.list(LABELS.candidate)).filter((issue) => issue.labels.includes(scopeLabel("gadget"))).length, 1);
@@ -309,7 +321,7 @@ describe("the spec flow", () => {
     });
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    assert.deepEqual(await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues }), { ok: false, problems: ["the runner died"] });
+    assert.deepEqual(await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" }), { ok: false, problems: ["the runner died"] });
   });
 
   it("returns one problem when the specifier writes no spec", async () => {
@@ -317,7 +329,7 @@ describe("the spec flow", () => {
     host.script("specifier", () => "<specs></specs>");
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    assert.deepEqual(await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues }), {
+    assert.deepEqual(await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" }), {
       ok: false,
       problems: ["the output has no <spec> block inside <specs>"],
     });
@@ -330,7 +342,7 @@ describe("the spec flow", () => {
       host.script("specifier", output);
       const fetched = await specFetch(host, { issueNumber: number });
       assert.ok(fetched.go);
-      return specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+      return specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
     }
 
     it("carries the sibling Specs and the existing issues that each Spec waits for", async () => {
@@ -408,13 +420,11 @@ describe("the spec flow", () => {
 });
 
 describe("the specifier's Related issues", () => {
-  /** Returns the text of the prompt's "Related issues" section. */
+  /** Returns the related issues that the specifier reads as an input file. */
   const relatedSection = (host: FakeHost): string => {
-    const prompt = host.agentCalls[0]?.prompt ?? "";
-    const start = prompt.indexOf("## Related issues");
-    assert.notEqual(start, -1, "the prompt has no Related issues section");
-    const end = prompt.indexOf("\n## ", start + 1);
-    return prompt.slice(start, end);
+    const text = host.agentCalls[0]?.workspace?.inputs["related-issues.md"];
+    assert.ok(text !== undefined, "the run has no related-issues.md input");
+    return text;
   };
 
   it("shows the issue's links and the other open issues, with titles but no bodies", async () => {
@@ -523,7 +533,7 @@ describe("the links that specApply writes (R-FACTORY-005)", () => {
     host.script("specifier", specs(["", GOOD], ["", GADGET]));
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
 
     await specApply(host, { issue: fetched.issue, result });
     await specApply(host, { issue: fetched.issue, result });
@@ -588,7 +598,7 @@ describe("the links that specApply writes (R-FACTORY-005)", () => {
     host.script("specifier", specs([' blocked-by="#999"', GOOD]));
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
     host.failRelationshipReads = true;
 
     await specApply(host, { issue: fetched.issue, result });
@@ -661,7 +671,7 @@ describe("the links that specApply writes (R-FACTORY-005)", () => {
     host.issue(number).labels = [LABELS.spec];
     const fetched = await specFetch(host, { issueNumber: number });
     assert.ok(fetched.go);
-    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues });
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
     host.failRelationshipReads = true;
 
     await specApply(host, { issue: fetched.issue, result });

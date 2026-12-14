@@ -2,6 +2,7 @@
 // into two step groups: prepare the prompt, then run the specifier and check
 // what it wrote.
 
+import { join } from "node:path";
 import type { RepoConfig } from "../shared/config.ts";
 import { formatIssue, type Issue } from "../shared/issue.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
@@ -33,8 +34,10 @@ export interface SpecResult {
 export interface SpecRequest {
   readonly config: RepoConfig;
   readonly issue: Issue;
-  /** The text of the prompt's "Related issues" section, from the fetch job. */
+  /** This issue's links and the other open issues, from the fetch job. */
   readonly relatedIssues: string;
+  /** The run directory, outside the checkout (R-FACTORY-006). */
+  readonly runDir: string;
   readonly cwd?: string;
 }
 
@@ -53,6 +56,7 @@ export interface WithSpecContext {
 export interface TemplatedRequest extends WithSpecContext {
   readonly issue: Issue;
   readonly relatedIssues: string;
+  readonly runDir: string;
   readonly cwd?: string;
 }
 
@@ -106,9 +110,7 @@ export const buildPrompt = deterministicStep("build-prompt", (input: TemplatedRe
   prompt: loadPrompt("specifier", {
     ...repoValues(input.context.config),
     ISSUE_NUMBER: String(input.issue.number),
-    ISSUE_CONTEXT: formatIssue(input.issue),
-    RELATED_ISSUES: input.relatedIssues,
-    TEMPLATE: input.context.template.text,
+    INPUT_DIR: join(input.runDir, "input"),
   }),
 }));
 
@@ -120,6 +122,10 @@ export const runSpecifier = agenticStep("run-specifier", async (input: Specifier
       access: "read-only",
       prompt: input.prompt,
       name: `spec-${input.issue.number}`,
+      workspace: {
+        dir: input.runDir,
+        inputs: { "issue.md": formatIssue(input.issue), "related-issues.md": input.relatedIssues, "template.md": input.context.template.text },
+      },
       ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     }),
     "specs",
