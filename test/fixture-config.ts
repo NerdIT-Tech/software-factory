@@ -44,14 +44,14 @@ export const fixtureConfig: RepoConfig = {
   verifyCommands: ["make check"],
   prScope,
   commitTypes: [
-    ["bug", "fix"],
-    ["docs", "docs"],
+    ["Bug", "fix"],
+    ["Docs", "docs"],
   ],
   defaultCommitType: "feat",
   priorityLabels: ["urgent"],
   reviewChecks: { workflows: ["ci"], timeoutSeconds: 60 },
   spec: {
-    templates: [["bug", "bug"]],
+    templates: [["Bug", "bug"]],
     finalCriteria: (scope) => ["`make check` passes.", `The \`ci\` workflow passes for \`${scope}\`.`],
     extraSections: async (input) => ((await newComponents(input)).length > 0 ? ["Test kind"] : []),
     extraProblems: (input) =>

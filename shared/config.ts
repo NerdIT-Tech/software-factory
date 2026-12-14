@@ -69,9 +69,13 @@ export interface RepoConfig {
   readonly verifyCommands: readonly string[];
   /** Maps changed paths to one Conventional Commit scope, or explains why it can't. */
   prScope(paths: readonly string[]): ScopeResult;
-  /** Maps an issue label to a Conventional Commit type. The first label that matches wins. */
-  readonly commitTypes: readonly (readonly [label: string, type: string])[];
-  /** The type for an issue with no mapped label, or undefined to refuse such an issue. */
+  /**
+   * Maps an Issue type name, such as `Bug`, to a Conventional Commit type,
+   * such as `fix`. The first rule that matches wins. Labels never count
+   * (R-FACTORY-004).
+   */
+  readonly commitTypes: readonly (readonly [issueType: string, commitType: string])[];
+  /** The type for an issue whose Issue type no rule maps, or undefined to refuse such an issue. */
   readonly defaultCommitType: string | undefined;
   /** Labels that order the implement queue, most urgent first. */
   readonly priorityLabels: readonly string[];
@@ -83,11 +87,12 @@ export interface RepoConfig {
   };
   readonly spec: {
     /**
-     * Maps an issue label to a spec template, a file under
-     * `prompts/spec-templates/`. The first label that matches wins, and an
-     * issue that no rule matches gets the full template.
+     * Maps an Issue type name to a spec template, a file under
+     * `prompts/spec-templates/`. The first rule that matches wins, and an
+     * issue that no rule matches gets the full template. Labels never count
+     * (R-FACTORY-004).
      */
-    readonly templates: readonly (readonly [label: string, template: string])[];
+    readonly templates: readonly (readonly [issueType: string, template: string])[];
     /** The fixed acceptance criteria that end every spec for `scope`, in order. */
     finalCriteria(scope: string): readonly string[];
     /** The extra `##` sections that this spec must have (for example, for a new component). */

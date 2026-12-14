@@ -37,8 +37,12 @@ The behavior that a Spec's user stories, acceptance criteria, and testing decisi
 _Avoid_: requirements, boundary
 
 **Spec template**:
-The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's labels. A bug gets a shorter template than other changes. A Spec with Stories also uses the one Story template, which defines each Story's sections, and the Parent keeps every other section of its template.
+The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes. A Spec with Stories also uses the Story template, which defines the sections of each Story, and the Parent keeps the sections that its Stories share.
 _Avoid_: spec format, spec schema
+
+**Issue type**:
+GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
+_Avoid_: kind, category
 
 **Stage**:
 Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.
@@ -59,6 +63,14 @@ _Avoid_: risk level, severity
 **Agent step**:
 A workflow step that runs a factory job whose manifest credential is `agent`. It is the only step where a model runs and the only step that holds the model credential.
 _Avoid_: model step, AI step
+
+**Step**:
+One named action in TypeScript that does one thing. A step is deterministic or agentic, and only an agentic step gets the model runner. It isn't a workflow step, which is what the Agent step is. A step lives inside a job and never replaces one, because the job carries the credential boundary.
+_Avoid_: stage, task, action
+
+**Step group**:
+An ordered set of loosely coupled Steps that a job runs, where each Step takes the output of the one before it. When a Step throws, the Step group's error names that Step. It isn't a Stage, which is an issue's lifecycle position.
+_Avoid_: stage, pipeline
 
 **Deterministic job**:
 A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
