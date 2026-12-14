@@ -268,6 +268,7 @@ export class FakeHost implements FactoryHost {
       this.issue(number);
       this.issue(subIssue);
       const current = this.parentStore.get(subIssue);
+      // Mirrors GitHub: "add sub-issue" refuses an issue that has a parent unless `replace_parent` is set, and the Host has no remove or change call.
       if (current !== undefined && current !== number) {
         throw new Error(`#${subIssue} already has parent #${current}`);
       }
