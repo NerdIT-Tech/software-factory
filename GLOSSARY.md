@@ -107,7 +107,7 @@ The condition of an issue that has a Blocker that isn't cleared, either its own 
 _Avoid_: blocked (reserve for the Blocked stage), pending, parked
 
 **Parent**:
-An issue whose body is a Spec. It becomes a Parent when `specApply` opens the first Story from that Spec. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
+An issue whose body is a Spec from which `specApply` opened at least one Story. An issue whose Spec has no Stories isn't a Parent, and it is implemented directly. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
