@@ -7,7 +7,7 @@
 
 import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
-import type { AgentRequest, CheckResult, FactoryHost, PrView, ReviewPost } from "../shared/host.ts";
+import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LinkedIssue, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
@@ -29,6 +29,8 @@ interface FakeIssue {
   issueType: string | undefined;
   createdAt: string;
   comments: string[];
+  state: IssueState;
+  closeReason: CloseReason | undefined;
 }
 
 export interface FakePr {
@@ -66,12 +68,28 @@ export class FakeHost implements FactoryHost {
   /** Reviews GitHub rejects when they carry inline comments, as it does when a line misses the diff. */
   rejectInlineComments = false;
   baseTree: Record<string, string> = {};
+  /** Each issue's Blockers by number, in the order they were linked. */
+  readonly blockedByStore = new Map<number, number[]>();
+  /** How many Blockers of each issue the token can't see. */
+  readonly unreadableBlockers = new Map<number, number>();
+  /** Each sub-issue's parent. */
+  readonly parentStore = new Map<number, number>();
+  /** Makes every relationship read fail, as a GitHub outage would. */
+  failRelationshipReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
 
   // ----- Test setup -------------------------------------------------------
 
-  addIssue(input: { title: string; body: string; labels?: string[]; issueType?: string | undefined; comments?: string[] }): number {
+  addIssue(input: {
+    title: string;
+    body: string;
+    labels?: string[];
+    issueType?: string | undefined;
+    comments?: string[];
+    state?: IssueState;
+    closeReason?: CloseReason;
+  }): number {
     const number = this.nextNumber++;
     this.issueStore.set(number, {
       number,
@@ -81,8 +99,16 @@ export class FakeHost implements FactoryHost {
       issueType: input.issueType,
       createdAt: new Date(Date.UTC(2026, 0, number)).toISOString(),
       comments: [...(input.comments ?? [])],
+      state: input.state ?? "open",
+      closeReason: input.state === "closed" ? (input.closeReason ?? "completed") : undefined,
     });
     return number;
+  }
+
+  /** Links a Blocker that the token can't see, such as one in a private repository. */
+  addUnreadableBlocker(number: number): void {
+    this.issue(number);
+    this.unreadableBlockers.set(number, (this.unreadableBlockers.get(number) ?? 0) + 1);
   }
 
   addPr(input: { title: string; body: string; branch: string; author?: string; labels?: string[]; draft?: boolean; headRepository?: string }): number {
@@ -137,6 +163,15 @@ export class FakeHost implements FactoryHost {
   /** Takes and returns the dispatches recorded so far. */
   takeDispatches(): { workflow: string; inputs: Readonly<Record<string, string>> }[] {
     return this.dispatches.splice(0);
+  }
+
+  private linked(number: number): LinkedIssue {
+    const issue = this.issue(number);
+    return { repository: REPOSITORY, number, title: issue.title, body: issue.body, state: issue.state, closeReason: issue.closeReason };
+  }
+
+  private throwIfReadsFail(): void {
+    if (this.failRelationshipReads) throw new Error("relationship read failed");
   }
 
   // ----- Trees ------------------------------------------------------------
@@ -202,6 +237,42 @@ export class FakeHost implements FactoryHost {
     },
     editLabels: async (number, edit) => {
       applyEdit(this.issue(number).labels, edit);
+    },
+    blockedBy: async (number) => {
+      this.throwIfReadsFail();
+      const readable: Blocker[] = (this.blockedByStore.get(number) ?? []).map((blocker) => this.linked(blocker));
+      const unreadable: Blocker[] = Array.from({ length: this.unreadableBlockers.get(number) ?? 0 }, () => ({ state: "unreadable" }));
+      return [...readable, ...unreadable];
+    },
+    blocking: async (number) => {
+      this.throwIfReadsFail();
+      return [...this.blockedByStore.entries()].filter(([, blockers]) => blockers.includes(number)).map(([blocked]) => this.linked(blocked));
+    },
+    parent: async (number) => {
+      this.throwIfReadsFail();
+      const parent = this.parentStore.get(number);
+      return parent === undefined ? undefined : this.linked(parent);
+    },
+    subIssues: async (number) => {
+      this.throwIfReadsFail();
+      return [...this.parentStore.entries()].filter(([, parent]) => parent === number).map(([child]) => this.linked(child));
+    },
+    addBlockedBy: async (number, blocker) => {
+      this.issue(number);
+      this.issue(blocker);
+      const blockers = this.blockedByStore.get(number) ?? [];
+      if (!blockers.includes(blocker)) blockers.push(blocker);
+      this.blockedByStore.set(number, blockers);
+    },
+    addSubIssue: async (number, subIssue) => {
+      this.issue(number);
+      this.issue(subIssue);
+      const current = this.parentStore.get(subIssue);
+      // Mirrors GitHub: "add sub-issue" refuses an issue that has a parent unless `replace_parent` is set, and the Host has no remove or change call.
+      if (current !== undefined && current !== number) {
+        throw new Error(`#${subIssue} already has parent #${current}`);
+      }
+      this.parentStore.set(subIssue, number);
     },
   };
 
@@ -309,7 +380,8 @@ export class FakeHost implements FactoryHost {
 }
 
 function snapshot(issue: FakeIssue): Issue {
-  return { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
+  const { state: _state, closeReason: _closeReason, ...rest } = issue;
+  return { ...rest, labels: [...issue.labels], comments: [...issue.comments] };
 }
 
 function applyEdit(labels: string[], edit: Edit): void {

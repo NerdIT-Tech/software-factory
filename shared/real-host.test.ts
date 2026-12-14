@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { realHost } from "./real-host.ts";
+import { blockersFrom, linkedIssueFrom, realHost } from "./real-host.ts";
 
 let dir = "";
 const run = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
@@ -64,5 +64,55 @@ describe("the real host's git", () => {
     assert.equal(run("rev-list", "--count", "main..squash"), "1");
     assert.equal(run("rev-parse", "squash^{tree}"), tree);
     assert.equal(run("log", "-1", "--format=%B", "squash"), "docs: add both\n\nAddress-Round: 1");
+  });
+});
+
+describe("the real host's relationship reads", () => {
+  const api = (number: number, state: string, stateReason: string | null) => ({
+    id: 900 + number,
+    number,
+    title: `issue ${number}`,
+    body: null,
+    state,
+    state_reason: stateReason,
+    repository_url: "https://api.github.com/repos/owner/repo",
+  });
+
+  const summary = (total: number) => ({ issue_dependencies_summary: { total_blocked_by: total } });
+
+  it("reads a linked issue's repository, state, and close reason", () => {
+    assert.deepEqual(linkedIssueFrom(api(4, "closed", "not_planned")), {
+      repository: "owner/repo",
+      number: 4,
+      title: "issue 4",
+      body: "",
+      state: "closed",
+      closeReason: "not_planned",
+    });
+    assert.equal(linkedIssueFrom(api(5, "open", "reopened")).closeReason, undefined);
+    assert.equal(linkedIssueFrom(api(6, "closed", null)).closeReason, "other");
+    assert.equal(linkedIssueFrom(api(7, "closed", "reopened")).closeReason, "other");
+    assert.equal(linkedIssueFrom({ ...api(8, "closed", null), state_reason: 3 }).closeReason, "other");
+  });
+
+  it("throws on a linked issue it can't read", () => {
+    assert.throws(() => linkedIssueFrom({ message: "Not Found" }));
+  });
+
+  it("counts a Blocker that GitHub counts but doesn't list as unreadable", () => {
+    const blockers = blockersFrom([api(4, "open", null)], summary(3));
+    assert.deepEqual(
+      blockers.map((blocker) => blocker.state),
+      ["open", "unreadable", "unreadable"],
+    );
+  });
+
+  it("throws when GitHub's Blocker count is missing, so a failed read fails the job", () => {
+    assert.throws(() => blockersFrom([api(4, "open", null)], {}));
+    assert.throws(() => blockersFrom([], { issue_dependencies_summary: {} }));
+  });
+
+  it("counts a listed Blocker with no readable fields as unreadable", () => {
+    assert.deepEqual(blockersFrom([null, {}], summary(2)), [{ state: "unreadable" }, { state: "unreadable" }]);
   });
 });

@@ -73,6 +73,31 @@ export interface ReviewPost {
   readonly comments: readonly InlineComment[];
 }
 
+/** Whether an issue is open or closed. */
+export type IssueState = "open" | "closed";
+
+/** How a closed issue closed. "other" covers a closed issue that records no known reason. */
+export type CloseReason = "completed" | "not_planned" | "duplicate" | "other";
+
+/** An issue at the other end of a Dependency or a sub-issue link. */
+export interface LinkedIssue {
+  /** "owner/name". The reads accept a link to another repository; the writes stay within this one. */
+  readonly repository: string;
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+  readonly state: IssueState;
+  /** How the issue closed, or undefined while it's open. */
+  readonly closeReason: CloseReason | undefined;
+}
+
+/** A Blocker that the factory's token can't see, so it reads nothing but the link. */
+export interface UnreadableBlocker {
+  readonly state: "unreadable";
+}
+
+export type Blocker = LinkedIssue | UnreadableBlocker;
+
 export interface FactoryHost {
   /** The repository, as "owner/name". */
   readonly repository: string;
@@ -91,6 +116,24 @@ export interface FactoryHost {
     comment(number: number, body: string): Promise<void>;
     /** Applies a label edit, creating any factory label the repository lacks. */
     editLabels(number: number, edit: Edit): Promise<void>;
+    /** Returns the issue's Blockers. Throws when the list can't be read. A Blocker that the token can't see comes back unreadable. */
+    blockedBy(number: number): Promise<Blocker[]>;
+    /** Returns the issues that wait for this issue through a Dependency. */
+    blocking(number: number): Promise<LinkedIssue[]>;
+    /** Returns the issue's parent, or undefined when it has none. Throws when the parent can't be read. */
+    parent(number: number): Promise<LinkedIssue | undefined>;
+    /** Returns the issue's direct sub-issues. */
+    subIssues(number: number): Promise<LinkedIssue[]>;
+    /**
+     * Adds a Dependency: `number` waits for `blocker`. Both issues are in this repository.
+     * The host offers no call that removes or changes a link (R-FACTORY-005).
+     */
+    addBlockedBy(number: number, blocker: number): Promise<void>;
+    /**
+     * Adds `subIssue` as a sub-issue of `number`. Both issues are in this repository.
+     * The host offers no call that removes or changes a link (R-FACTORY-005).
+     */
+    addSubIssue(number: number, subIssue: number): Promise<void>;
   };
   readonly prs: {
     view(number: number): Promise<PrView>;
