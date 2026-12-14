@@ -13,7 +13,8 @@ export interface Refusal {
 
 export interface Preflight {
   readonly body: string;
-  readonly labels: readonly string[];
+  /** The issue's Issue type, or undefined when it has none. */
+  readonly issueType: string | undefined;
   /** Whether a pull request is already open from the agent branch. */
   readonly hasOpenPr: boolean;
   /** The author emails of commits on the agent branch that the default branch lacks. */
@@ -27,10 +28,10 @@ export function refusalFor(input: Preflight, config: RepoConfig): Refusal | unde
   if (!/^##\s+Acceptance criteria\s*$/im.test(input.body)) {
     return { reason: "no-spec", detail: "The issue has no `## Acceptance criteria` section, so it isn't a spec." };
   }
-  if (commitTypeFor(input.labels, config) === undefined) {
+  if (commitTypeFor(input.issueType, config) === undefined) {
     return {
       reason: "not-implementable",
-      detail: `The issue needs one of these labels: ${config.commitTypes.map(([label]) => label).join(", ")}.`,
+      detail: `The issue needs one of these Issue types: ${config.commitTypes.map(([name]) => name).join(", ")}.`,
     };
   }
   if (input.hasOpenPr) {

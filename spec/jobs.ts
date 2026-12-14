@@ -84,6 +84,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
           title: `${issue.title} (${spec.scope})`,
           body: composeBody(spec.text, note, input.specBase),
           labels: [LABELS.candidate, scopeLabel(spec.scope)],
+          issueType: issue.issueType,
         })),
     );
   }

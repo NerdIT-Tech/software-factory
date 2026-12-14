@@ -90,7 +90,7 @@ function specLabel(count: number, index: number): string {
 /** Picks the Spec template for the issue's labels. */
 export const selectTemplate = deterministicStep("select-template", (input: SpecRequest): TemplatedRequest => {
   const { config, ...rest } = input;
-  return { ...rest, context: { config, template: loadTemplate(templateNameFor(input.issue.labels, config), repoValues(config)) } };
+  return { ...rest, context: { config, template: loadTemplate(templateNameFor(input.issue.issueType, config), repoValues(config)) } };
 });
 
 /** Fills the specifier's prompt. */

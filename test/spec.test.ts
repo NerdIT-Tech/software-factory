@@ -56,10 +56,10 @@ Return an empty result instead.
 - [ ] The \`ci\` workflow passes for \`widget\`.
 `;
 
-function setup(labels: string[] = []): { host: FakeHost; number: number } {
+function setup(labels: string[] = [], issueType?: string): { host: FakeHost; number: number } {
   const host = new FakeHost();
   host.baseTree = { "pkg/widget/main.txt": "v1" };
-  const number = host.addIssue({ title: "Make the widget fast", body: "it is slow", labels: [LABELS.spec, ...labels] });
+  const number = host.addIssue({ title: "Make the widget fast", body: "it is slow", labels: [LABELS.spec, ...labels], issueType });
   return { host, number };
 }
 
@@ -87,8 +87,8 @@ describe("the spec flow", () => {
     assert.match(body, /<details>\n<summary>[^<]+<\/summary>\n\nit is slow\n\n<\/details>$/);
   });
 
-  it("gives a bug the bug Spec template, with no user stories", async () => {
-    const { host, number } = setup(["bug"]);
+  it("gives a Bug the bug Spec template, with no user stories", async () => {
+    const { host, number } = setup([], "Bug");
     host.script("specifier", reply(BUG));
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     assert.equal(stageOf(host.issue(number).labels), "Specced");
@@ -99,7 +99,7 @@ describe("the spec flow", () => {
 
   it("accepts a spec that includes an optional section or leaves it out", async () => {
     for (const spec of [BUG, `${BUG}\n## Out of scope\n- Other widgets.\n`]) {
-      const { host, number } = setup(["bug"]);
+      const { host, number } = setup([], "Bug");
       host.script("specifier", reply(spec));
       await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
       assert.equal(stageOf(host.issue(number).labels), "Specced");
@@ -116,6 +116,13 @@ describe("the spec flow", () => {
     host.issue(number).labels = [LABELS.spec];
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     assert.equal(host.issue(number).body.split(note).length, 2);
+  });
+
+  it("ignores a bug label, because only the Issue type picks the template (R-FACTORY-004)", async () => {
+    const { host, number } = setup(["bug"]);
+    host.script("specifier", reply(BUG));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.match(host.agentCalls[0]?.prompt ?? "", /### User stories/);
   });
 
   it("gives an issue with no template rule the full Spec template", async () => {
@@ -225,6 +232,14 @@ describe("the spec flow", () => {
     const other = host.issue(number + 1);
     assert.ok(other.labels.includes(scopeLabel("gadget")));
     assert.ok(other.labels.includes(LABELS.candidate));
+  });
+
+  it("gives each new issue the Issue type of the issue it splits from", async () => {
+    const { host, number } = setup([], "Feature");
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    host.script("specifier", () => `<specs>\n<spec>\n${GOOD}\n</spec>\n<spec>\n${GOOD.replaceAll("widget", "gadget")}\n</spec>\n</specs>`);
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(host.issue(number + 1).issueType, "Feature");
   });
 
   it("replaces the old scope label when a new spec changes the scope", async () => {

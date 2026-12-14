@@ -43,7 +43,7 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
   const refusal = refusalFor(
     {
       body: issue.body,
-      labels: issue.labels,
+      issueType: issue.issueType,
       hasOpenPr: (await host.prs.openForBranch(branch)).length > 0,
       branchAuthorEmails: await host.git.branchAuthorEmails(config.defaultBranch, branch),
       agentEmail: AGENT_EMAIL,
@@ -127,8 +127,8 @@ export async function implementPublish(
     await host.issues.comment(issue.number, `${describeOutcome(outcome)}${next}\n\nRun: ${input.runUrl}`);
     return;
   }
-  const type = commitTypeFor(issue.labels, config);
-  if (type === undefined) {
+  const commitType = commitTypeFor(issue.issueType, config);
+  if (commitType === undefined) {
     throw new Error(`issue #${issue.number} maps to no commit type, which the preflight check should have refused`);
   }
   const scaffold = await config.scaffold({
@@ -144,7 +144,7 @@ export async function implementPublish(
   await host.prs.create({
     head: branch,
     base: config.defaultBranch,
-    title: prTitle(type, scope, issue.title),
+    title: prTitle(commitType, scope, issue.title),
     body: prBody(issue.number, `${review}${input.notes}`),
   });
   await applyEvent(host, issue.number, "pr-opened");
