@@ -2,7 +2,7 @@
 // (R-FACTORY-005). The claim job, the next job, and the pr-review prepare job
 // all call relationshipState, so they never disagree about an issue.
 
-import type { Blocker, FactoryHost, LinkedIssue } from "./host.ts";
+import type { Blocker, FactoryHost, LinkedIssue, UnreadableBlocker } from "./host.ts";
 
 /** The hidden line at the start of a Story's body. specApply writes it on each Story it opens. */
 export const STORY_MARKER = "<!-- spec-story -->";
@@ -32,7 +32,7 @@ export function hasStoryMarker(body: string): boolean {
 }
 
 /** A Blocker that will never clear: it closed for a reason other than completed, or the factory can't read it. */
-export type BrokenBlocker = Blocker & ({ readonly state: "unreadable" } | { readonly state: "closed" });
+export type BrokenBlocker = UnreadableBlocker | (LinkedIssue & { readonly state: "closed" });
 
 /**
  * An issue's relationship state. Only one applies, checked in this order:
