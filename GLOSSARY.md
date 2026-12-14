@@ -33,12 +33,16 @@ The body of an issue after the specifier expands it. A Spec targets exactly one 
 _Avoid_: ticket, requirements document, feature request
 
 **Spec scope**:
-The behavior that a Spec's user stories, acceptance criteria, and testing decisions require. The Spec's "Out of scope" section is binding. The implementer builds the Spec scope and nothing more, and the reviewer reports anything beyond it. When a Spec has Stories, each pull request covers one Story, so work from another Story counts as out of scope.
+The behavior that a Spec's user stories, acceptance criteria, and testing decisions require. The Spec's "Out of scope" section is binding. The implementer builds the Spec scope and nothing more, and the reviewer reports anything beyond it. When a Spec has Stories, each pull request covers one Story. That Story's Spec scope is its user story and acceptance criteria, plus the Parent's testing decisions that test them. The Parent's "Out of scope" section binds the Story. Work from another Story is out of scope.
 _Avoid_: requirements, boundary
 
 **Spec template**:
-The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's labels. A bug gets a shorter template than other changes.
+The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes. A Spec with Stories also uses the Story template, which defines the sections of each Story. The Parent keeps only the sections that its Stories share.
 _Avoid_: spec format, spec schema
+
+**Issue type**:
+GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
+_Avoid_: kind, category
 
 **Stage**:
 Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.
@@ -56,12 +60,32 @@ _Avoid_: waiting (reserve for an issue with a Blocker that isn't cleared), pause
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
 _Avoid_: risk level, severity
 
+**Flow**:
+One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Jobs, and its Slots mark where a Repository config may add Jobs.
+_Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps, defined under Agent step)
+
+**Job**:
+One unit of a Flow. It has a name, a declared interface (its entry in the Job manifest), and a run behavior. The Factory base and a Repository config both supply Jobs. A Job carries the credential boundary, and the Steps inside it never cross that boundary. A Job isn't a workflow step (see Agent step).
+_Avoid_: step (reserve it for an action inside a Job), stage, task, plugin
+
+**Slot**:
+A named extension point at a fixed position in a Flow. The Factory base defines each Slot and fixes the one credential class and the maximum permissions of the Jobs in it. A Job's declared credential must equal its Slot's, so a Slot never mixes model and non-model Jobs. A Repository config registers its own Jobs for a Slot.
+_Avoid_: hook, extension point
+
 **Agent step**:
-A workflow step that runs a factory job whose manifest credential is `agent`. It is the only step where a model runs and the only step that holds the model credential.
+A workflow step, which is one line in a GitHub Actions workflow file, that runs a Job whose manifest credential is `agent`. It is the only workflow step where a model runs and the only one that holds the model credential.
 _Avoid_: model step, AI step
 
+**Step**:
+One named action in TypeScript that does one thing. A step is deterministic or agentic, and only an agentic step gets the model runner. It isn't a workflow step, which is what the Agent step is. A step lives inside a Job and never replaces one, because the Job carries the credential boundary.
+_Avoid_: stage, task, action
+
+**Step group**:
+An ordered set of loosely coupled Steps that a Job runs, where each Step takes the output of the one before it. When a Step throws, the Step group's error names that Step. It isn't a Stage, which is an issue's lifecycle position.
+_Avoid_: stage, pipeline
+
 **Deterministic job**:
-A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
+A Job that holds no model credential. It is the counterpart of an Agent step. It is safe to run again, so a second run against the same state changes nothing.
 _Avoid_: script, plain job
 
 ### Issue relationships
@@ -83,9 +107,13 @@ The condition of an issue that has a Blocker that isn't cleared, either its own 
 _Avoid_: blocked (reserve for the Blocked stage), pending, parked
 
 **Parent**:
-An issue whose body is a Spec and that has Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. The factory ignores every sub-issue that isn't a Story, even a direct one that a person added. A Parent doesn't set the order of its Stories. Only a Dependency does.
+An issue whose body is a Spec and that has at least one Story. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
-A sub-issue that the factory opened from the Spec in an issue's body, holding one user story from that Spec and that story's acceptance criteria. A sub-issue that a person added is never a Story. That Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
+A direct sub-issue that `specApply` opened from the Spec in an issue's body and that carries the Story marker. It holds one user story from that Spec and that story's acceptance criteria. That Spec holds only the sections that all its Stories share. Only one level counts, so a sub-issue of a Story is never a Story. The factory ignores every other sub-issue link. A Spec that has no Stories is implemented directly.
 _Avoid_: child, task, sub-task
+
+**Story marker**:
+A fixed marker that `specApply` writes into the body of each Story that it opens. The factory tells a Story from any other sub-issue only by this marker, so a sub-issue that a person adds never counts as a Story.
+_Avoid_: story label, story tag

@@ -246,11 +246,12 @@ is_app_id() {
 }
 
 LABELS_HINT="labels (npm ci --prefix .sandcastle && .sandcastle/node_modules/.bin/tsx .sandcastle/setup/labels.ts)"
+TYPES_HINT="Issue types (Settings > Planning > Issue types in the organization, then .sandcastle/node_modules/.bin/tsx .sandcastle/setup/issue-types.ts)"
 KEY_HINT="secret FACTORY_APP_PRIVATE_KEY in factory-publish (gh secret set FACTORY_APP_PRIVATE_KEY --env factory-publish < key.pem)"
 
 run_wizard() {
 
-TOTAL_STAGES=6
+TOTAL_STAGES=7
 
 command -v gh >/dev/null 2>&1 || { warn "Install the GitHub CLI first: https://cli.github.com"; exit 1; }
 gh auth status >/dev/null 2>&1 || { warn "Run 'gh auth login' first, then run this wizard again."; exit 1; }
@@ -275,6 +276,24 @@ if confirm "Create the missing labels in $REPO now?"; then
   fi
 else
   SKIPPED+=("$LABELS_HINT")
+fi
+pause "Press Enter to continue."
+
+stage "Check the Issue types"
+say "The factory picks a commit type and a Spec template from each issue's Issue type."
+say "This checks that every Issue type in .factory/config.ts exists for $REPO."
+say "It creates nothing: an organization owner manages Issue types."
+TYPES_STATUS=0
+npm ci --prefix .sandcastle --no-audit --no-fund >/dev/null \
+  && .sandcastle/node_modules/.bin/tsx .sandcastle/setup/issue-types.ts || TYPES_STATUS=$?
+if [ "$TYPES_STATUS" -eq 0 ]; then
+  say "✓ Issue types are ready."
+elif [ "$TYPES_STATUS" -eq 2 ]; then
+  warn "create the missing Issue types under the organization's Settings > Planning > Issue types."
+  SKIPPED+=("$TYPES_HINT")
+else
+  warn "couldn't check the Issue types."
+  SKIPPED+=("$TYPES_HINT")
 fi
 pause "Press Enter to continue."
 

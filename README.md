@@ -26,6 +26,8 @@ import type { RepoConfig } from "@nerdit-tech/software-factory/contract";
 
 Run a job with `npx software-factory <job>` from the adopting repository's root.
 
+The jobs need GitHub CLI (`gh`) v2.94.0 or later, the first release that reads and sets an issue's Issue type.
+
 ## Develop
 
 ```sh
