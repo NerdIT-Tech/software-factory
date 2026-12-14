@@ -61,19 +61,19 @@ A label on a pull request that says how hard the change is to reverse after rele
 _Avoid_: risk level, severity
 
 **Flow**:
-One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Steps, and its Slots mark where a Repository config may add Steps.
+One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Jobs, and its Slots mark where a Repository config may add Jobs.
 _Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps)
 
-**Step**:
-One job of a Flow. It has a name, a declared interface (the Job manifest's entry for it), and a run behavior. The Factory base and a Repository config both supply Steps. A Step is not a workflow step, which is one line in a workflow file.
-_Avoid_: stage, task, plugin
+**Job**:
+One unit of a Flow. It has a name, a declared interface (its entry in the Job manifest), and a run behavior. The Factory base and a Repository config both supply Jobs. A Job carries the credential boundary, and the Steps inside it never cross that boundary. A Job isn't a workflow step, which is one line in a workflow file.
+_Avoid_: step (reserve it for an action inside a Job), stage, task, plugin
 
 **Slot**:
-A named extension point at a fixed position in a Flow. The Factory base defines each Slot and fixes the one credential class and the maximum permissions of the Steps in it. A Repository config registers its own Steps for a Slot.
+A named extension point at a fixed position in a Flow. The Factory base defines each Slot and fixes the one credential class and the maximum permissions of the Jobs in it. A Repository config registers its own Jobs for a Slot.
 _Avoid_: hook, extension point
 
 **Agent step**:
-A workflow step that runs a Step whose manifest credential is `agent`. It is the only workflow step where a model runs and the only one that holds the model credential.
+A workflow step that runs a Job whose manifest credential is `agent`. It is the only workflow step where a model runs and the only one that holds the model credential.
 _Avoid_: model step, AI step
 
 **Step**:
@@ -85,8 +85,8 @@ An ordered set of loosely coupled Steps that a job runs, where each Step takes t
 _Avoid_: stage, pipeline
 
 **Deterministic job**:
-A Step that holds no model credential. It is the counterpart of an Agent step. It is safe to run again, so a second run against the same state changes nothing.
-_Avoid_: script, plain job, deterministic step
+A Job that holds no model credential. It is the counterpart of an Agent step. It is safe to run again, so a second run against the same state changes nothing.
+_Avoid_: script, plain job
 
 ### Issue relationships
 
