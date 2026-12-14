@@ -49,7 +49,7 @@ Where an issue is in the factory's lifecycle. The stage always follows from the 
 _Avoid_: status, state, phase
 
 **Blocked**:
-The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent also becomes Blocked when the factory refuses a request for a new Spec because at least one of its Stories is queued, in progress, or closed. The factory's comment names those Stories. The Parent keeps its current Spec and closes when every Story closes.
+The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent also becomes Blocked when the factory refuses a request for a new Spec because at least one of its Stories is queued, in progress, or closed. The factory's comment names those Stories. Neither requesting a Spec nor queuing moves that Parent forward. It keeps its current Spec, a person handles the named Stories, and the Parent closes when every Story closes.
 _Avoid_: stuck, failed
 
 **Parked**:
