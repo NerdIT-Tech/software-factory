@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
-import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost } from "./real-host.ts";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost, RUN_SUMMARY_FILE, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
@@ -181,5 +181,47 @@ describe("the real host's run workspace (R-FACTORY-006)", () => {
       enabledPlugins: { "x@builtin": false },
       skillOverrides: { ship: "off" },
     });
+  });
+});
+
+describe("the real host's run summary (R-FACTORY-006)", () => {
+  const base: AgentRequest = {
+    role: "implementer",
+    situation: "default",
+    setting: settingFor("implementer", "default"),
+    permissions: { mode: "bypassPermissions", allow: [], deny: [] },
+    prompt: "p",
+    name: "implement-7",
+  };
+  const line = JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", name: "Skill", input: { skill: "upstream:tdd" } }], usage: { input_tokens: 4, output_tokens: 2 } } });
+
+  it("writes the summary of a run with a workspace into the run directory", () => {
+    const runDir = join(dir, "summary-run");
+    const session = join(dir, "session.jsonl");
+    writeFileSync(session, `${line}\n`);
+    writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionFilePath: session }], completionSignal: "<promise>COMPLETE</promise>" });
+    assert.deepEqual(JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8")), {
+      role: "implementer",
+      name: "implement-7",
+      granted: ["upstream:tdd"],
+      invoked: ["upstream:tdd"],
+      tools: { Skill: 1 },
+      turns: 1,
+      tokens: { input: 4, output: 2, cacheRead: 0, cacheCreation: 0 },
+      signal: "<promise>COMPLETE</promise>",
+      transcript: "read",
+    });
+  });
+
+  it("says so when the transcript is missing, and still writes the summary", () => {
+    const runDir = join(dir, "summary-missing");
+    writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } }, { iterations: [{ sessionFilePath: join(dir, "nowhere.jsonl") }] });
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.transcript, "missing");
+    assert.equal(summary.signal, null);
+  });
+
+  it("writes nothing for a run without a workspace", () => {
+    assert.doesNotThrow(() => writeRunSummary(base, { iterations: [] }));
   });
 });
