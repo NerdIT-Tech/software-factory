@@ -62,7 +62,7 @@ _Avoid_: risk level, severity
 
 **Flow**:
 One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Jobs, and its Slots mark where a Repository config may add Jobs.
-_Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps)
+_Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps, defined under Agent step)
 
 **Job**:
 One unit of a Flow. It has a name, a declared interface (its entry in the Job manifest), and a run behavior. The Factory base and a Repository config both supply Jobs. A Job carries the credential boundary, and the Steps inside it never cross that boundary. A Job isn't a workflow step (see Agent step).
@@ -77,11 +77,11 @@ A workflow step, which is one line in a GitHub Actions workflow file, that runs 
 _Avoid_: model step, AI step
 
 **Step**:
-One named action in TypeScript that does one thing. A step is deterministic or agentic, and only an agentic step gets the model runner. It isn't a workflow step, which is what the Agent step is. A step lives inside a job and never replaces one, because the job carries the credential boundary.
+One named action in TypeScript that does one thing. A step is deterministic or agentic, and only an agentic step gets the model runner. It isn't a workflow step, which is what the Agent step is. A step lives inside a Job and never replaces one, because the Job carries the credential boundary.
 _Avoid_: stage, task, action
 
 **Step group**:
-An ordered set of loosely coupled Steps that a job runs, where each Step takes the output of the one before it. When a Step throws, the Step group's error names that Step. It isn't a Stage, which is an issue's lifecycle position.
+An ordered set of loosely coupled Steps that a Job runs, where each Step takes the output of the one before it. When a Step throws, the Step group's error names that Step. It isn't a Stage, which is an issue's lifecycle position.
 _Avoid_: stage, pipeline
 
 **Deterministic job**:
