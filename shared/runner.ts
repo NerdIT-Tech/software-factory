@@ -3,9 +3,10 @@
 // flow starts an agent through here, so no flow picks a model on its own.
 
 import type { RepoConfig } from "./config.ts";
-import type { AgentRequest } from "./host.ts";
+import type { AgentRequest, RunWorkspace } from "./host.ts";
 import { permissionsFor, type Access } from "./permissions.ts";
 import { settingFor, type RoleName } from "./role.ts";
+import { contractSkills } from "./prompt.ts";
 
 export interface RoleRun {
   readonly role: RoleName;
@@ -18,6 +19,8 @@ export interface RoleRun {
   readonly idleTimeoutSeconds?: number;
   readonly cwd?: string;
   readonly addDirs?: readonly string[];
+  /** The run's directory and input files. The Skills come from the role's Role contract. */
+  readonly workspace?: Omit<RunWorkspace, "skills">;
 }
 
 export function agentRequest(config: RepoConfig, run: RoleRun): AgentRequest {
@@ -33,5 +36,6 @@ export function agentRequest(config: RepoConfig, run: RoleRun): AgentRequest {
     ...(run.idleTimeoutSeconds === undefined ? {} : { idleTimeoutSeconds: run.idleTimeoutSeconds }),
     ...(run.cwd === undefined ? {} : { cwd: run.cwd }),
     ...(run.addDirs === undefined ? {} : { addDirs: run.addDirs }),
+    ...(run.workspace === undefined ? {} : { workspace: { ...run.workspace, skills: contractSkills(run.role) } }),
   };
 }

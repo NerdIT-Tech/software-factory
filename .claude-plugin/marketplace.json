@@ -1,0 +1,26 @@
+{
+  "name": "software-factory",
+  "description": "The Skills that the software factory's roles load, pinned to one version, so a person working locally loads the same Skills (R-FACTORY-006).",
+  "owner": {
+    "name": "Software factory"
+  },
+  "plugins": [
+    {
+      "name": "software-factory",
+      "description": "The Skills that the Factory base owns.",
+      "source": "./"
+    },
+    {
+      "name": "mattpocock-skills",
+      "description": "Third-party engineering Skills. The factory uses tdd.",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/mattpocock/skills.git",
+        "sha": "49dd158d1076134a641b33efb035946536778336"
+      },
+      "icmDeviations": {
+        "tdd": "Keeps its content in tests.md and mocking.md beside SKILL.md instead of in references/, and names no check that ends it."
+      }
+    }
+  ]
+}

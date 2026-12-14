@@ -60,7 +60,28 @@ export function loadPrompt<N extends PromptName>(name: N, values: Readonly<Recor
   const declared: readonly string[] = PROMPT_ARGS[name];
   // Callers may pass the shared repository values; keep only this prompt's own.
   const picked = Object.fromEntries(declared.flatMap((key) => (all[key] === undefined ? [] : [[key, all[key]]])));
-  return render(readFileSync(promptPath(name), "utf8"), picked);
+  return render(withoutFrontmatter(readFileSync(promptPath(name), "utf8")), picked);
+}
+
+const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/;
+
+/** The text of a Role contract after its frontmatter, which only the factory reads. */
+export function withoutFrontmatter(text: string): string {
+  return text.replace(FRONTMATTER, "").replace(/^\n+/, "");
+}
+
+/** The Skills that a Role contract names in its `skills:` frontmatter, as `<plugin>:<skill>` (R-FACTORY-006). */
+export function contractSkills(name: PromptName): string[] {
+  return skillsIn(readFileSync(promptPath(name), "utf8"));
+}
+
+export function skillsIn(text: string): string[] {
+  const frontmatter = FRONTMATTER.exec(text)?.[1] ?? "";
+  const block = /^skills:\n((?:  - .*\n?)*)/m.exec(frontmatter)?.[1] ?? "";
+  return block.split("\n").flatMap((line) => {
+    const item = /^  - (\S+)$/.exec(line)?.[1];
+    return item === undefined ? [] : [item];
+  });
 }
 
 const bullets = (items: readonly string[]): string => items.map((item) => `- ${item}`).join("\n");

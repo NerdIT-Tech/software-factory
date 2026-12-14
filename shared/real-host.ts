@@ -2,9 +2,9 @@
 // Each workflow job builds one with the credentials it holds. A job that holds
 // no push credential gets a host whose push and create calls throw.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Output, claudeCode, run } from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 import type { ZodType } from "zod";
@@ -15,6 +15,7 @@ import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
 import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
+import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
 import { editArgs, type Edit } from "./lifecycle.ts";
 
 export interface RealHostOptions {
@@ -142,20 +143,52 @@ function lines(text: string): string[] {
 
 const BUCKETS: readonly CheckBucket[] = ["pass", "fail", "pending", "skipping", "cancel"];
 
-function provider(request: AgentRequest) {
+/** Writes a run's input files and gives it its Skills. A request without a workspace gets neither. */
+export async function prepareWorkspace(request: AgentRequest, grant: typeof grantSkills = grantSkills): Promise<SkillGrant | undefined> {
+  const workspace = request.workspace;
+  if (workspace === undefined) return undefined;
+  const inputDir = join(workspace.dir, "input");
+  mkdirSync(inputDir, { recursive: true });
+  for (const [name, text] of Object.entries(workspace.inputs)) {
+    if (name !== basename(name) || name.startsWith(".")) throw new Error(`an input is a plain file name, not "${name}"`);
+    writeFileSync(join(inputDir, name), text);
+  }
+  return grant({ skills: workspace.skills, runDir: workspace.dir, checkout: request.cwd ?? process.cwd() });
+}
+
+/** The extra `claude` flags for a request: its added directories, its input directory, and its Skills' plugin folders. */
+export function agentArgs(request: AgentRequest, skills?: SkillGrant): string[] {
+  const dirs = [...(request.addDirs ?? []), ...(request.workspace === undefined ? [] : [join(request.workspace.dir, "input")])];
+  const addDirs = dirs.length === 0 ? [] : ["--add-dir", ...dirs];
+  if (skills === undefined) return addDirs;
+  const pluginDirs = skills.pluginDirs.flatMap((dir) => ["--plugin-dir", dir]);
+  return [...addDirs, "--setting-sources", RUN_SETTING_SOURCES, ...pluginDirs];
+}
+
+/** The Claude Code settings for a request: its permissions, and with Skills, the switches that hide every other Skill. */
+export function agentConfig(request: AgentRequest, skills?: SkillGrant) {
+  const allow = [...request.permissions.allow, ...(skills?.allow ?? [])];
+  return {
+    permissions: { allow, deny: [...request.permissions.deny] },
+    ...(skills === undefined ? {} : { ...skills.settings, enabledPlugins: { ...skills.settings.enabledPlugins }, skillOverrides: { ...skills.settings.skillOverrides } }),
+  };
+}
+
+function provider(request: AgentRequest, skills: SkillGrant | undefined) {
+  const extraArgs = agentArgs(request, skills);
   return claudeCode(request.setting.model, {
     effort: request.setting.effort,
-    ...(request.addDirs === undefined || request.addDirs.length === 0 ? {} : { extraArgs: ["--add-dir", ...request.addDirs] }),
+    ...(extraArgs.length === 0 ? {} : { extraArgs }),
     maxTurns: request.setting.limits.maxTurns,
     maxBudgetUsd: request.setting.limits.maxBudgetUsd,
     permissionMode: request.permissions.mode,
-    config: { permissions: { allow: [...request.permissions.allow], deny: [...request.permissions.deny] } },
+    config: agentConfig(request, skills),
   });
 }
 
-function common(request: AgentRequest) {
+async function common(request: AgentRequest) {
   return {
-    agent: provider(request),
+    agent: provider(request, await prepareWorkspace(request)),
     sandbox: noSandbox(),
     prompt: request.prompt,
     name: request.name,
@@ -354,13 +387,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
     },
     agent: {
-      runForText: async (request, tag) => run({ ...common(request), output: Output.string({ tag }) }),
+      runForText: async (request, tag) => run({ ...(await common(request)), output: Output.string({ tag }) }),
       runForCommits: async (request) => {
-        const result = await run(common(request));
+        const result = await run(await common(request));
         return { commits: result.commits.length, stdout: result.stdout };
       },
       runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
-        const result = await run({ ...common(request), output: Output.object({ tag, schema, maxRetries: 1 }) });
+        const result = await run({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) });
         return { output: result.output as T };
       },
     },
