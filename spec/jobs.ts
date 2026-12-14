@@ -2,8 +2,9 @@
 //
 //   fetch    default token, no model: may the flow run on this issue?
 //   agent    agent credential, read-only: write and check one spec per scope
-//   apply    default token, no model: write the first spec into the issue and
-//            open a Specced issue for each other one, or record the failure
+//   apply    default token, no model: write the first spec into the issue,
+//            open a Specced issue for each other one, and add their
+//            Dependency links, or record the failure
 //   blocked  default token, no model: the agent job itself died
 //
 // A failed spec retries once through a dispatch, then blocks the issue.
@@ -15,12 +16,15 @@ import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
+import { isSplitFrom, specCommentText, splitNote } from "./apply-comment.ts";
+import { planLinks, writeLinks } from "./links.ts";
+import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
 import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult } from "./steps.ts";
 
 export type { ScopedSpec, SpecResult };
 
-export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue };
+export type FetchResult = { readonly go: false; readonly reason: string } | { readonly go: true; readonly issue: Issue; readonly relatedIssues: string };
 
 /** Picks the template and fills the prompt. An error here is a bug in the factory, so it isn't a spec problem. */
 const prepareGroup = stepGroup("spec:prepare", selectTemplate, buildPrompt);
@@ -28,7 +32,11 @@ const prepareGroup = stepGroup("spec:prepare", selectTemplate, buildPrompt);
 /** Runs the specifier, then checks its output and assigns each spec its scope. */
 const checkGroup = stepGroup("spec:check", runSpecifier, parseOutput, validateSpecs, assignScopes);
 
-/** The fetch job: reads the issue and decides whether the spec flow may run on it. */
+/**
+ * The fetch job: reads the issue and decides whether the spec flow may run on
+ * it. When it may, it also reads the text of the prompt's "Related issues"
+ * section. A failed read throws, so the run fails with no label change.
+ */
 export async function specFetch(host: FactoryHost, input: { readonly issueNumber: number }): Promise<FetchResult> {
   const issue = await host.issues.view(input.issueNumber);
   const stage = stageOf(issue.labels);
@@ -38,12 +46,12 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
   if (issue.labels.includes(LABELS.waiting)) {
     return { go: false, reason: `issue #${issue.number} is waiting for a usage limit to reset` };
   }
-  return { go: true, issue };
+  return { go: true, issue, relatedIssues: await readRelatedIssues(host, issue) };
 }
 
 /** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
-export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly cwd?: string }): Promise<SpecResult> {
-  const prepared = await prepareGroup.run(host, { config, issue: input.issue, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
+export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly relatedIssues: string; readonly cwd?: string }): Promise<SpecResult> {
+  const prepared = await prepareGroup.run(host, { config, issue: input.issue, relatedIssues: input.relatedIssues, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
   try {
     return await checkGroup.run(host, prepared);
   } catch (error) {
@@ -54,7 +62,10 @@ export async function specAgent(host: FactoryHost, config: RepoConfig, input: { 
 
 /**
  * The apply job: writes the first good spec into the issue and opens a
- * Specced issue for each other scope, or records the failure.
+ * Specced issue for each other scope, or records the failure. It then adds the
+ * Dependency links: each extra Spec waits for the origin, and each `blocked-by`
+ * reference becomes a link. It only adds links, and a link that fails to write
+ * never fails the job (R-FACTORY-005).
  */
 export async function specApply(host: FactoryHost, input: { readonly issue: Issue; readonly result: SpecResult; readonly specBase?: string }): Promise<void> {
   const { issue, result } = input;
@@ -73,25 +84,24 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   }
   await syncScopeLabel(host, current, first.scope);
   // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
-  const note = `Split from #${issue.number}.`;
   const openCandidates = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
   for (const spec of others) {
-    const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && other.body.includes(note));
+    const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && isSplitFrom(issue.number, other.body));
     opened.push(
       found?.number ??
         (await host.issues.create({
           title: `${issue.title} (${spec.scope})`,
-          body: composeBody(spec.text, note, input.specBase),
+          body: composeBody(spec.text, splitNote(issue.number), input.specBase),
           labels: [LABELS.candidate, scopeLabel(spec.scope)],
           issueType: issue.issueType,
         })),
     );
   }
-  const split = opened.length === 0 ? "" : ` The change spans several scopes, so the factory opened one spec per other scope: ${opened.map((number) => `#${number}`).join(", ")}.`;
+  const skipped = await writeLinks(host, planLinks(issue.number, [first, ...others], opened));
   // A repeat run already told the reader; a second comment would only duplicate it.
   if (!repeated) {
-    await host.issues.comment(issue.number, `The specifier wrote a spec into this issue.${split} Review it. To start the implementer, add the implement label.`);
+    await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped }));
   }
 }
 

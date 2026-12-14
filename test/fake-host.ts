@@ -76,6 +76,10 @@ export class FakeHost implements FactoryHost {
   readonly parentStore = new Map<number, number>();
   /** Makes every relationship read fail, as a GitHub outage would. */
   failRelationshipReads = false;
+  /** Makes every link write fail, as a GitHub outage would. */
+  failLinkWrites = false;
+  /** Makes the list of recently updated open issues fail, as a GitHub outage would. */
+  failRecentIssueReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
 
@@ -228,6 +232,15 @@ export class FakeHost implements FactoryHost {
   readonly issues: FactoryHost["issues"] = {
     view: async (number) => snapshot(this.issue(number)),
     list: async (label) => [...this.issueStore.values()].filter((issue) => issue.labels.includes(label)).map(snapshot),
+    // The fake keeps no update times, so a higher number counts as more recently updated.
+    listRecentlyUpdated: async (limit) => {
+      if (this.failRecentIssueReads) throw new Error("the open issue list read failed");
+      return [...this.issueStore.values()]
+        .filter((issue) => issue.state === "open")
+        .sort((a, b) => b.number - a.number)
+        .slice(0, limit)
+        .map(({ number, title, labels, issueType }) => ({ number, title, labels: [...labels], issueType }));
+    },
     setBody: async (number, body) => {
       this.issue(number).body = body;
     },
@@ -237,6 +250,10 @@ export class FakeHost implements FactoryHost {
     },
     editLabels: async (number, edit) => {
       applyEdit(this.issue(number).labels, edit);
+    },
+    find: async (number) => {
+      this.throwIfReadsFail();
+      return this.issueStore.has(number) ? this.linked(number) : undefined;
     },
     blockedBy: async (number) => {
       this.throwIfReadsFail();
@@ -260,8 +277,11 @@ export class FakeHost implements FactoryHost {
     addBlockedBy: async (number, blocker) => {
       this.issue(number);
       this.issue(blocker);
+      if (this.failLinkWrites) throw new Error("the link write failed");
       const blockers = this.blockedByStore.get(number) ?? [];
-      if (!blockers.includes(blocker)) blockers.push(blocker);
+      // Mirrors GitHub, which refuses a Dependency that already exists.
+      if (blockers.includes(blocker)) throw new Error(`#${number} is already blocked by #${blocker}`);
+      blockers.push(blocker);
       this.blockedByStore.set(number, blockers);
     },
     addSubIssue: async (number, subIssue) => {

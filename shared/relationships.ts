@@ -79,13 +79,24 @@ function canBeParent(body: string): boolean {
 }
 
 /** Reports whether `issue` lives in the host's repository. GitHub ignores case in "owner/name". */
-function isInRepository(host: FactoryHost, issue: LinkedIssue): boolean {
+export function isInRepository(host: FactoryHost, issue: LinkedIssue): boolean {
   return issue.repository.toLowerCase() === host.repository.toLowerCase();
 }
 
-/** A Blocker clears only when it closes as completed (R-FACTORY-005). */
+/** How a Blocker stands: still open, cleared, or a Broken dependency. */
+export type BlockerState = "open" | "cleared" | "broken";
+
+/** How each Blocker state reads in text that the factory writes. */
+export const BLOCKER_STATE_TEXT: Readonly<Record<BlockerState, string>> = { open: "open", cleared: "cleared", broken: "Broken dependency" };
+
+/** A Blocker clears only when it closes as completed (R-FACTORY-005). Any other close, or a Blocker the factory can't read, is broken. */
+export function blockerState(blocker: Blocker): BlockerState {
+  if (blocker.state === "open") return "open";
+  return blocker.state === "closed" && blocker.closeReason === "completed" ? "cleared" : "broken";
+}
+
 function isBroken(blocker: Blocker): blocker is BrokenBlocker {
-  return blocker.state === "unreadable" || (blocker.state === "closed" && blocker.closeReason !== "completed");
+  return blockerState(blocker) === "broken";
 }
 
 /** Drops a Blocker that the Story and its Parent share. Unreadable Blockers can't be told apart, so all stay. */

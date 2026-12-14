@@ -33,6 +33,8 @@ export interface RealHostOptions {
 // The `issueType` field, like `gh issue create --type`, needs GitHub CLI v2.94.0
 // or later (R-FACTORY-004). An older `gh` fails with an unknown-field error.
 const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
+// The other-open-issues list reads no body and no comments, so 100 issues stay small.
+const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
 
 type Json = Record<string, unknown>;
@@ -73,6 +75,26 @@ export function linkedIssueFrom(value: unknown): LinkedIssue {
     state,
     closeReason: state === "open" ? undefined : closeReasonFrom(issue["state_reason"]),
   };
+}
+
+/**
+ * Reads the result of `gh api` on one issue of this repository. A 404, a 410
+ * for a deleted issue, or a pull request is no issue. Any other failure throws, so the caller can tell
+ * a missing issue from a failed read.
+ */
+export function foundIssueFrom(exitCode: number, stdout: string): LinkedIssue | undefined {
+  if (exitCode !== 0) {
+    let status: unknown;
+    try {
+      status = asRecord(JSON.parse(stdout))["status"];
+    } catch {
+      status = undefined;
+    }
+    if (status === "404" || status === "410") return undefined;
+    throw new Error(`the issue read failed with exit code ${exitCode}: ${stdout.trim()}`);
+  }
+  const issue = asRecord(JSON.parse(stdout));
+  return issue["pull_request"] === undefined ? linkedIssueFrom(issue) : undefined;
 }
 
 /**
@@ -196,6 +218,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
         const { stdout } = await gh(["issue", "list", "--state", "open", "--label", label, "--limit", "200", "--json", ISSUE_FIELDS]);
         return list(JSON.parse(stdout)).map(parseIssue);
       },
+      listRecentlyUpdated: async (limit) => {
+        const args = ["issue", "list", "--state", "open", "--search", "sort:updated-desc", "--limit", String(limit), "--json", SUMMARY_FIELDS];
+        return list(JSON.parse((await gh(args)).stdout)).map(parseIssue).map(({ number, title, labels, issueType }) => ({ number, title, labels, issueType }));
+      },
       setBody: async (number, body) => {
         await gh(["issue", "edit", String(number), "--body-file", "-"], { input: body });
       },
@@ -211,6 +237,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
         await gh(["issue", "comment", String(number), "--body-file", "-"], { input: body });
       },
       editLabels: (number, edit) => editIssueOrPr("issue", number, edit),
+      find: async (number) => {
+        const { exitCode, stdout } = await gh(["api", issuePath(number)], { allowFailure: true });
+        return foundIssueFrom(exitCode, stdout);
+      },
       blockedBy: async (number) => {
         const issue = await getIssue(number);
         return blockersFrom(await getList(`${issuePath(number)}/dependencies/blocked_by`), issue);

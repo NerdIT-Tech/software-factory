@@ -141,13 +141,15 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 
   async "spec:fetch"(io, { host }) {
     const result = await specFetch(host, { issueNumber: toNumber(io.env("ISSUE_NUMBER")) });
-    if (result.go) io.writeJson("issue.json", result.issue);
-    else console.log(`Skipping: ${result.reason}.`);
+    if (result.go) {
+      io.writeJson("issue.json", result.issue);
+      io.writeText("related-issues.md", result.relatedIssues);
+    } else console.log(`Skipping: ${result.reason}.`);
     io.setOutput("go", String(result.go));
   },
 
   async "spec:agent"(io, { host, config }) {
-    const result = await specAgent(host, config, { issue: io.readJson<Issue>("issue.json"), cwd: process.cwd() });
+    const result = await specAgent(host, config, { issue: io.readJson<Issue>("issue.json"), relatedIssues: io.readText("related-issues.md"), cwd: process.cwd() });
     io.writeJson("result.json", result);
   },
 
