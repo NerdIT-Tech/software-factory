@@ -21,8 +21,16 @@ The `.factory/` directory in one repository, which holds that repository's setti
 _Avoid_: settings, factory config
 
 **Factory role**:
-One kind of agent that the factory runs, such as the specifier, implementer, reviewer, or addresser. Each has a prompt, a model, an effort level, and a spend limit.
+One kind of agent that the factory runs, such as the specifier, implementer, reviewer, or addresser. Each has a Role contract, a model, an effort level, and a spend limit.
 _Avoid_: agent (reserve for the running process), persona
+
+**Role contract**:
+The stable instructions for one Factory role. It names the role's inputs for one run, the process steps and the Skills each one uses, the outputs, and the one Check that ends the run. It holds what is unique to the role, and the Skills hold the know-how that roles and people share.
+_Avoid_: prompt, stage contract (Stage is an issue's lifecycle position)
+
+**Skill**:
+A named, reusable body of know-how that an agent loads on demand, such as test-driven development or reviewing a change against standards. A person working locally and a Factory role load the same Skill at the same version. A Skill holds no data from one run. It is either a third-party Skill pinned to a version, or one that the Factory base owns.
+_Avoid_: prompt (reserve for a role's prompt), plugin, tool
 
 **Candidate**:
 A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec.
