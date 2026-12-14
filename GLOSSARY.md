@@ -121,7 +121,7 @@ _Avoid_: story label, story tag
 ### Retrospectives
 
 **Retrospective**:
-A look back at how the factory handled one issue, after the factory's work on it ends. It names what to Keep and what to Improve. It judges how the factory worked, not the code that the factory built.
+A look back at how the factory handled one issue, after the factory's work on it ends. It names its Keeps and Improvements. It judges how the factory worked, not the code that the factory built.
 _Avoid_: retro, post-mortem, lessons learned
 
 **Keep**:
