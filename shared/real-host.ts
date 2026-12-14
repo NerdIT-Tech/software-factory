@@ -79,7 +79,7 @@ export function linkedIssueFrom(value: unknown): LinkedIssue {
 
 /**
  * Reads the result of `gh api` on one issue of this repository. A 404, a 410
- * for a deleted issue, or a pull request, is no issue. Any other failure throws, so the caller can tell
+ * for a deleted issue, or a pull request is no issue. Any other failure throws, so the caller can tell
  * a missing issue from a failed read.
  */
 export function foundIssueFrom(exitCode: number, stdout: string): LinkedIssue | undefined {
