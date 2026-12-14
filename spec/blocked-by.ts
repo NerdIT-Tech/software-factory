@@ -91,7 +91,7 @@ function readStoryAttributes(attributes: string, who: string): { title: string; 
 }
 
 /** Returns one cycle among the declared sibling links, as 0-based indexes, or undefined when there is none. */
-export function findCycle(edges: readonly (readonly number[])[]): number[] | undefined {
+function findCycle(edges: readonly (readonly number[])[]): number[] | undefined {
   const state = edges.map(() => "new" as "new" | "open" | "done");
   const path: number[] = [];
   const visit = (node: number): number[] | undefined => {
