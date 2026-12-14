@@ -8,7 +8,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { blockersFrom, foundIssueFrom, linkedIssueFrom, realHost } from "./real-host.ts";
+import type { AgentRequest } from "./host.ts";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, realHost } from "./real-host.ts";
+import { settingFor } from "./role.ts";
 
 let dir = "";
 const run = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
@@ -126,5 +128,37 @@ describe("the real host's relationship reads", () => {
 
   it("counts a listed Blocker with no readable fields as unreadable", () => {
     assert.deepEqual(blockersFrom([null, {}], summary(2)), [{ state: "unreadable" }, { state: "unreadable" }]);
+  });
+});
+
+describe("the real host's agent flags (R-FACTORY-006)", () => {
+  const request: AgentRequest = {
+    role: "implementer",
+    situation: "default",
+    setting: settingFor("implementer", "default"),
+    permissions: { mode: "dontAsk", allow: ["Read"], deny: ["Bash(gh:*)"] },
+    prompt: "p",
+    name: "n",
+    addDirs: ["/run/input"],
+  };
+  const skills = {
+    pluginDirs: ["/run/plugins/base", "/run/plugins/upstream"],
+    allow: ["Skill(upstream:tdd)"],
+    settings: { disableBundledSkills: true as const, skillOverrides: { ship: "off" as const } },
+  };
+
+  it("loads no plugin and changes no Skill setting without a grant", () => {
+    assert.deepEqual(agentArgs(request), ["--add-dir", "/run/input"]);
+    assert.deepEqual(agentConfig(request), { permissions: { allow: ["Read"], deny: ["Bash(gh:*)"] } });
+  });
+
+  it("loads each granted plugin folder and hides every other Skill", () => {
+    const granted = { ...request, skills };
+    assert.deepEqual(agentArgs(granted), ["--add-dir", "/run/input", "--plugin-dir", "/run/plugins/base", "--plugin-dir", "/run/plugins/upstream"]);
+    assert.deepEqual(agentConfig(granted), {
+      permissions: { allow: ["Read", "Skill(upstream:tdd)"], deny: ["Bash(gh:*)"] },
+      disableBundledSkills: true,
+      skillOverrides: { ship: "off" },
+    });
   });
 });

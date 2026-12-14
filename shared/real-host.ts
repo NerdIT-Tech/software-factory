@@ -142,14 +142,31 @@ function lines(text: string): string[] {
 
 const BUCKETS: readonly CheckBucket[] = ["pass", "fail", "pending", "skipping", "cancel"];
 
+/** The extra `claude` flags for a request: its added directories and its Skills' plugin folders. */
+export function agentArgs(request: AgentRequest): string[] {
+  const addDirs = request.addDirs === undefined || request.addDirs.length === 0 ? [] : ["--add-dir", ...request.addDirs];
+  const pluginDirs = (request.skills?.pluginDirs ?? []).flatMap((dir) => ["--plugin-dir", dir]);
+  return [...addDirs, ...pluginDirs];
+}
+
+/** The Claude Code settings for a request: its permissions, and with Skills, the switches that hide every other Skill. */
+export function agentConfig(request: AgentRequest) {
+  const allow = [...request.permissions.allow, ...(request.skills?.allow ?? [])];
+  return {
+    permissions: { allow, deny: [...request.permissions.deny] },
+    ...(request.skills === undefined ? {} : { disableBundledSkills: true, skillOverrides: { ...request.skills.settings.skillOverrides } }),
+  };
+}
+
 function provider(request: AgentRequest) {
+  const extraArgs = agentArgs(request);
   return claudeCode(request.setting.model, {
     effort: request.setting.effort,
-    ...(request.addDirs === undefined || request.addDirs.length === 0 ? {} : { extraArgs: ["--add-dir", ...request.addDirs] }),
+    ...(extraArgs.length === 0 ? {} : { extraArgs }),
     maxTurns: request.setting.limits.maxTurns,
     maxBudgetUsd: request.setting.limits.maxBudgetUsd,
     permissionMode: request.permissions.mode,
-    config: { permissions: { allow: [...request.permissions.allow], deny: [...request.permissions.deny] } },
+    config: agentConfig(request),
   });
 }
 

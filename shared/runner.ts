@@ -6,6 +6,7 @@ import type { RepoConfig } from "./config.ts";
 import type { AgentRequest } from "./host.ts";
 import { permissionsFor, type Access } from "./permissions.ts";
 import { settingFor, type RoleName } from "./role.ts";
+import type { SkillGrant } from "./skills.ts";
 
 export interface RoleRun {
   readonly role: RoleName;
@@ -18,6 +19,7 @@ export interface RoleRun {
   readonly idleTimeoutSeconds?: number;
   readonly cwd?: string;
   readonly addDirs?: readonly string[];
+  readonly skills?: SkillGrant;
 }
 
 export function agentRequest(config: RepoConfig, run: RoleRun): AgentRequest {
@@ -33,5 +35,6 @@ export function agentRequest(config: RepoConfig, run: RoleRun): AgentRequest {
     ...(run.idleTimeoutSeconds === undefined ? {} : { idleTimeoutSeconds: run.idleTimeoutSeconds }),
     ...(run.cwd === undefined ? {} : { cwd: run.cwd }),
     ...(run.addDirs === undefined ? {} : { addDirs: run.addDirs }),
+    ...(run.skills === undefined ? {} : { skills: run.skills }),
   };
 }

@@ -9,6 +9,7 @@ import type { Issue } from "./issue.ts";
 import type { Edit } from "./lifecycle.ts";
 import type { Permissions } from "./permissions.ts";
 import type { RoleName, Setting } from "./role.ts";
+import type { SkillGrant } from "./skills.ts";
 
 /** One agent invocation, with its role's setting and permissions already resolved. */
 export interface AgentRequest {
@@ -30,6 +31,8 @@ export interface AgentRequest {
   readonly cwd?: string;
   /** Untrusted directories the agent may read and edit besides `cwd`. */
   readonly addDirs?: readonly string[];
+  /** The only Skills the agent may load (R-FACTORY-006). Without it, the agent gets no plugin. */
+  readonly skills?: SkillGrant;
 }
 
 export interface PrView {
