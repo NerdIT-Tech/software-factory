@@ -15,7 +15,8 @@ import type { FactoryHost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import { applyEvent, formatIssue, type Issue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
-import { loadPrompt, repoValues } from "../shared/prompt.ts";
+import { contractRequiredSkills, loadPrompt, repoValues } from "../shared/prompt.ts";
+import type { RunSummary } from "../shared/run-summary.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { guardChanges } from "./guard.ts";
@@ -107,7 +108,7 @@ export async function implementAgent(
 export async function implementPublish(
   host: FactoryHost,
   config: RepoConfig,
-  input: { readonly issue: Issue; readonly result: RunResult; readonly notes: string; readonly runUrl: string },
+  input: { readonly issue: Issue; readonly result: RunResult; readonly notes: string; readonly runUrl: string; /** The text of `run-summary.json`, when the run left one. */ readonly runSummary?: string },
 ): Promise<void> {
   const { issue, result } = input;
   const branch = branchFor(issue.number);
@@ -148,14 +149,44 @@ export async function implementPublish(
     await host.git.commitFiles(branch, `chore(${scope}): add ${Object.keys(scaffold).sort().join(", ")}`, scaffold);
   }
   const review = humanReview ? "This change touches paths that need human review.\n\n" : "";
+  const skills = skippedSkillsNote(input.runSummary);
   await host.git.push(branch, branch);
   await host.prs.create({
     head: branch,
     base: config.defaultBranch,
     title: prTitle(commitType, scope, issue.title),
-    body: prBody(issue.number, `${review}${input.notes}`),
+    body: prBody(issue.number, `${review}${skills}${input.notes}`),
   });
   await applyEvent(host, issue.number, "pr-opened");
+}
+
+/** Names each Skill that the Role contract requires and the run didn't invoke (R-FACTORY-006). It only reports, so it never throws. */
+function skippedSkillsNote(text: string | undefined): string {
+  const cannotCheck = (cause: string): string => `The factory couldn't check which Skills the implementer loaded, because ${cause}.\n\n`;
+  if (text === undefined) return cannotCheck("the run left no run summary or transcript");
+  const summary = parseRunSummary(text);
+  if (summary === undefined) return cannotCheck("the run summary is malformed");
+  if (!summary.finished) return cannotCheck("the run didn't finish");
+  if (summary.transcript === "missing") return cannotCheck("the run left no run summary or transcript");
+  const skipped = contractRequiredSkills("implementer").filter((skill) => !summary.invoked.includes(skill));
+  if (skipped.length === 0) return "";
+  return `The implementer didn't load these Skills, which its Role contract requires: ${skipped.map((skill) => `\`${skill}\``).join(", ")}.\n\n`;
+}
+
+/** Reads the fields of a run summary that the Skill check uses, or returns undefined when the text doesn't hold them. */
+function parseRunSummary(text: string): Pick<RunSummary, "invoked" | "transcript" | "finished"> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const { invoked, transcript, finished } = value as Record<string, unknown>;
+  if (!Array.isArray(invoked) || !invoked.every((skill) => typeof skill === "string")) return undefined;
+  if (transcript !== "read" && transcript !== "missing") return undefined;
+  if (typeof finished !== "boolean") return undefined;
+  return { invoked, transcript, finished };
 }
 
 /** The recover job: the agent job died, so the run counts as failed. */
