@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FakeHost } from "../test/fake-host.ts";
-import { STORY_MARKER, isSpecBody, relationshipState, specBaseMarker } from "./relationships.ts";
+import { STORY_MARKER, isSpecBody, relationshipState, specBaseMarker, storiesOf } from "./relationships.ts";
 
 const SPEC = "<!-- spec-base: abc1234 -->\n## Problem\n\nA spec.";
 const STORY = `${STORY_MARKER}\n## User story\n\nOne story.`;
@@ -12,6 +12,20 @@ const STORY = `${STORY_MARKER}\n## User story\n\nOne story.`;
 describe("specBaseMarker", () => {
   it("writes the marker that isSpecBody reads", () => {
     assert.equal(isSpecBody(`${specBaseMarker("abc1234")}\n## Problem\n\nA spec.`), true);
+  });
+});
+
+describe("storiesOf", () => {
+  it("returns the direct sub-issues that carry the Story marker, open or closed, and no other sub-issue", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "spec", body: "text" });
+    const open = host.addIssue({ title: "open story", body: STORY });
+    const done = host.addIssue({ title: "done story", body: STORY, state: "closed" });
+    const other = host.addIssue({ title: "a person's sub-issue", body: "text" });
+    const grandchild = host.addIssue({ title: "grandchild", body: STORY });
+    for (const child of [open, done, other]) await host.issues.addSubIssue(parent, child);
+    await host.issues.addSubIssue(open, grandchild);
+    assert.deepEqual((await storiesOf(host, parent)).map((story) => story.number), [open, done]);
   });
 });
 
