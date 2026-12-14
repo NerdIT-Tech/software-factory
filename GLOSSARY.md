@@ -37,7 +37,7 @@ The behavior that a Spec's user stories, acceptance criteria, and testing decisi
 _Avoid_: requirements, boundary
 
 **Spec template**:
-The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes.
+The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes. A Spec with Stories also uses the Story template, which defines the sections of each Story. The Parent keeps only the sections that its Stories share.
 _Avoid_: spec format, spec schema
 
 **Issue type**:
