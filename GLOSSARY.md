@@ -107,9 +107,13 @@ The condition of an issue that has a Blocker that isn't cleared, either its own 
 _Avoid_: blocked (reserve for the Blocked stage), pending, parked
 
 **Parent**:
-An issue whose body is a Spec and whose sub-issues are that Spec's Stories. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent, and only its direct sub-issues are Stories. The factory ignores any other sub-issue link. A Parent doesn't set the order of its Stories. Only a Dependency does.
+An issue whose body is a Spec and that has at least one Story. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
-A sub-issue of a Parent that holds one user story from the Parent's Spec and that story's acceptance criteria. The Parent's Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
+A direct sub-issue of a Parent that `specApply` opened and that carries the Story marker. It holds one user story from the Parent's Spec and that story's acceptance criteria. The Parent's Spec holds only the sections that all its Stories share. Only one level counts, so a sub-issue of a Story is never a Story. The factory ignores every other sub-issue link. A Spec that has no Stories is implemented directly.
 _Avoid_: child, task, sub-task
+
+**Story marker**:
+A fixed marker that `specApply` writes into the body of each Story that it opens. The factory tells a Story from any other sub-issue only by this marker, so a sub-issue that a person adds never counts as a Story.
+_Avoid_: story label, story tag
