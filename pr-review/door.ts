@@ -1,5 +1,5 @@
 // Decides whether a pull request is a one-way door: a change that is hard to
-// reverse after release. Three things can make it one-way, and nothing makes
+// reverse after release. Four things can make it one-way, and nothing makes
 // it two-way again:
 //
 //   1. a deterministic door rule from the repository config,

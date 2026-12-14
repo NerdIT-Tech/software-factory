@@ -83,6 +83,41 @@ describe("the review flow", () => {
     assert.ok(host.pr(pr).labels.includes(LABELS.humanReview));
   });
 
+  const SUPERSEDED_NOTE = "The reviewer judged this change two-way. The rules above raised the door to one-way, so the door above applies.";
+
+  it("says that the door above applies when the rules raise a door that the reviewer judged two-way", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "config/settings.txt": "x" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    const body = host.pr(pr).reviews[0]?.body ?? "";
+    const heading = body.indexOf("**Door: one-way.**");
+    const note = body.indexOf(SUPERSEDED_NOTE);
+    const summary = body.indexOf("Looks fine.");
+    assert.ok(heading >= 0, "the body has the one-way heading");
+    assert.ok(note > heading, "the note comes after the heading");
+    assert.ok(summary > note, "the summary comes after the note");
+  });
+
+  it("adds no note when the door is two-way", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    assert.ok(!(host.pr(pr).reviews[0]?.body ?? "").includes(SUPERSEDED_NOTE));
+  });
+
+  it("adds no note when the reviewer answers one-way", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("one-way", { reason: "It changes a default." }));
+    await runReview(host, config, pr);
+    assert.ok(!(host.pr(pr).reviews[0]?.body ?? "").includes(SUPERSEDED_NOTE));
+  });
+
   it("counts a failing check as an unmet criterion and tells the reviewer", async () => {
     const host = new FakeHost();
     const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });

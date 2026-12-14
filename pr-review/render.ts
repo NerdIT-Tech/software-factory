@@ -52,7 +52,12 @@ export function renderReview(review: Review, door: ClassifiedDoor, visible: Read
       ? `**Door: one-way.** A person decides this change, and the addresser won't edit it.\n${door.reasons.map((reason) => `- ${reason}`).join("\n")}`
       : "**Door: two-way.** You can reverse this change later.";
 
-  const sections = [REVIEW_MARKER, doorLine, review.summary];
+  const supersededNote =
+    door.door === "one-way" && review.door.kind === "two-way"
+      ? "The reviewer judged this change two-way. The rules above raised the door to one-way, so the door above applies."
+      : undefined;
+
+  const sections = [REVIEW_MARKER, doorLine, ...(supersededNote === undefined ? [] : [supersededNote]), review.summary];
   sections.push(`## Standards\n\n${review.standards.length === 0 ? "No findings." : `${review.standards.length} finding${review.standards.length === 1 ? "" : "s"}.`}`);
   if (outside.length > 0) {
     sections.push(`Findings on lines outside the diff:\n\n${outside.join("\n")}`);
