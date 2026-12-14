@@ -14,12 +14,14 @@ import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
+import { storiesOf } from "../shared/relationships.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { isSplitFrom, specCommentText, splitNote } from "./apply-comment.ts";
-import { planLinks, writeLinks } from "./links.ts";
+import { planLinks, writeLinks, type Link } from "./links.ts";
 import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
+import { openStories } from "./stories.ts";
 import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult } from "./steps.ts";
 
 export type { ScopedSpec, SpecResult };
@@ -34,8 +36,9 @@ const checkGroup = stepGroup("spec:check", runSpecifier, parseOutput, validateSp
 
 /**
  * The fetch job: reads the issue and decides whether the spec flow may run on
- * it. When it may, it also reads the related issues that the specifier gets
- * as an input file. A failed read throws, so the run fails with no label change.
+ * it. A Parent with a Story that is closed or past Specced goes to Blocked
+ * instead. When the flow may run, it also reads the related issues that the
+ * specifier gets as an input file. A failed read throws, so the run fails with no label change.
  */
 export async function specFetch(host: FactoryHost, input: { readonly issueNumber: number }): Promise<FetchResult> {
   const issue = await host.issues.view(input.issueNumber);
@@ -46,7 +49,29 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
   if (issue.labels.includes(LABELS.waiting)) {
     return { go: false, reason: `issue #${issue.number} is waiting for a usage limit to reset` };
   }
+  // A new spec rewrites the Stories, so it may not start once a Story is under way.
+  const moved = await storiesMovedOn(host, issue.number);
+  if (moved.length > 0) {
+    await applyEvent(host, issue.number, "stopped");
+    await host.issues.comment(
+      issue.number,
+      `The specifier didn't run, because a new spec would rewrite work that is under way. These Stories have moved on from Specced:\n\n${moved.map((story) => `- #${story.number} ${JSON.stringify(story.title)}: ${story.stage}`).join("\n")}\n\nA person decides what happens next.`,
+    );
+    return { go: false, reason: `issue #${issue.number} has Stories that have moved on: ${moved.map((story) => `#${story.number}`).join(", ")}` };
+  }
   return { go: true, issue, relatedIssues: await readRelatedIssues(host, issue) };
+}
+
+/** Returns each Story of the issue that is closed or at a stage other than Specced, with that stage. Throws when a read fails. */
+async function storiesMovedOn(host: FactoryHost, number: number): Promise<{ number: number; title: string; stage: string }[]> {
+  const moved: { number: number; title: string; stage: string }[] = [];
+  for (const story of await storiesOf(host, number)) {
+    const stage = story.state === "closed" ? "closed" : stageOf((await host.issues.view(story.number)).labels);
+    if (stage !== "Specced") {
+      moved.push({ number: story.number, title: story.title, stage });
+    }
+  }
+  return moved;
 }
 
 /** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
@@ -64,7 +89,8 @@ export async function specAgent(host: FactoryHost, config: RepoConfig, input: { 
  * The apply job: writes the first good spec into the issue and opens a
  * Specced issue for each other scope, or records the failure. It then adds the
  * Dependency links: each extra Spec waits for the origin, and each `blocked-by`
- * reference becomes a link. It only adds links, and a link that fails to write
+ * reference becomes a link. Each Story of a Spec opens as a sub-issue of the
+ * issue that holds the Spec. It only adds links, and a link that fails to write
  * never fails the job (R-FACTORY-005).
  */
 export async function specApply(host: FactoryHost, input: { readonly issue: Issue; readonly result: SpecResult; readonly specBase?: string }): Promise<void> {
@@ -86,22 +112,35 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
   const openCandidates = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
+  // Each issue that holds a Spec is the Parent of that Spec's Stories.
+  const parents: { number: number; title: string; spec: ScopedSpec }[] = [{ number: issue.number, title: issue.title, spec: first }];
   for (const spec of others) {
     const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && isSplitFrom(issue.number, other.body));
-    opened.push(
+    const title = `${issue.title} (${spec.scope})`;
+    const number =
       found?.number ??
-        (await host.issues.create({
-          title: `${issue.title} (${spec.scope})`,
-          body: composeBody(spec.text, splitNote(issue.number), input.specBase),
-          labels: [LABELS.candidate, scopeLabel(spec.scope)],
-          issueType: issue.issueType,
-        })),
-    );
+      (await host.issues.create({
+        title,
+        body: composeBody(spec.text, splitNote(issue.number), input.specBase),
+        labels: [LABELS.candidate, scopeLabel(spec.scope)],
+        issueType: issue.issueType,
+      }));
+    opened.push(number);
+    parents.push({ number, title: found?.title ?? title, spec });
   }
-  const skipped = await writeLinks(host, planLinks(issue.number, [first, ...others], opened));
+  const storyLinks: Link[] = [];
+  const storyNotes: string[] = [];
+  const opening: { number: number; stories: readonly number[] }[] = [];
+  for (const parent of parents) {
+    const { numbers, links, notes } = await openStories(host, { number: parent.number, title: parent.title, scope: parent.spec.scope, issueType: issue.issueType }, parent.spec.stories, input.specBase);
+    storyLinks.push(...links);
+    storyNotes.push(...notes);
+    opening.push({ number: parent.number, stories: numbers });
+  }
+  const skipped = [...storyNotes, ...(await writeLinks(host, [...planLinks(issue.number, [first, ...others], opened), ...storyLinks]))];
   // A repeat run already told the reader; a second comment would only duplicate it.
   if (!repeated) {
-    await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped }));
+    await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped, parents: opening }));
   }
 }
 

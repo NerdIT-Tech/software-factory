@@ -3,6 +3,7 @@
 // writes one (R-FACTORY-005).
 
 import type { FactoryHost, LinkedIssue } from "../shared/host.ts";
+import { storiesOf } from "../shared/relationships.ts";
 
 /** The note at the start of each extra Spec's body that names the issue it split from. */
 export function splitNote(origin: number): string {
@@ -35,6 +36,8 @@ export interface SpecCommentInput {
   readonly openCandidates: readonly { readonly number: number; readonly body: string }[];
   /** One line for each link that writeLinks skipped or failed to write. */
   readonly skipped: readonly string[];
+  /** The issues that hold a Spec, each with the Stories that this run opened or rewrote. */
+  readonly parents: readonly { readonly number: number; readonly stories: readonly number[] }[];
 }
 
 /** Builds the comment that tells a person the spec is written, what split off, and which links need a look. */
@@ -52,7 +55,9 @@ export async function specCommentText(host: FactoryHost, input: SpecCommentInput
  * open for a person to close. On a split, the origin's other Dependents are
  * named, so a person decides whether each must also wait for a new spec. A
  * failed read of the Dependents becomes a note, not a failed job, and the
- * stale extra Specs found among the open Candidates are still named.
+ * stale extra Specs found among the open Candidates are still named. A Story
+ * that an earlier run opened and this run no longer produces stays open and
+ * linked, and is named the same way.
  */
 async function originNote(host: FactoryHost, input: SpecCommentInput): Promise<string> {
   const { origin, opened, openCandidates } = input;
@@ -64,15 +69,28 @@ async function originNote(host: FactoryHost, input: SpecCommentInput): Promise<s
   } catch (error) {
     readFailure = ` The factory couldn't read the issues that wait for this issue: ${error instanceof Error ? error.message : String(error)}.`;
   }
+  const dropped: number[] = [];
+  let storyReadFailure = "";
+  for (const parent of input.parents) {
+    try {
+      dropped.push(...(await storiesOf(host, parent.number)).map((story) => story.number).filter((number) => !parent.stories.includes(number)));
+    } catch (error) {
+      storyReadFailure += ` The factory couldn't read the Stories of #${parent.number}: ${error instanceof Error ? error.message : String(error)}.`;
+    }
+  }
   const stale = [...new Set([...openCandidates, ...(blocking ?? [])].filter(isSplit).map((other) => other.number))].filter((number) => !opened.includes(number));
   const dependents = opened.length === 0 || blocking === undefined ? [] : blocking.filter((other) => !isSplit(other)).map((other) => other.number);
   const staleText =
     stale.length === 0
       ? ""
       : ` This run no longer produces ${issueList(stale)}, so ${pluralize(stale, "it stays", "they stay")} open. Close ${pluralize(stale, "it", "each one")} that the change no longer needs.`;
+  const droppedText =
+    dropped.length === 0
+      ? ""
+      : ` This run no longer produces the ${pluralize(dropped, "Story", "Stories")} ${issueList(dropped)}, so ${pluralize(dropped, "it stays", "they stay")} open and linked. Close ${pluralize(dropped, "it", "each one")} that the change no longer needs.`;
   const dependentsText =
     dependents.length === 0
       ? ""
       : ` ${issueList(dependents)} ${pluralize(dependents, "waits", "wait")} for this issue. The factory added no links for ${pluralize(dependents, "it", "them")}, so decide whether ${pluralize(dependents, "it", "each")} must also wait for a new spec.`;
-  return `${staleText}${dependentsText}${readFailure}`;
+  return `${staleText}${droppedText}${dependentsText}${readFailure}${storyReadFailure}`;
 }
