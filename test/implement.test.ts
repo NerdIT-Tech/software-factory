@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { STOP_SIGNALS } from "../implement/outcome.ts";
 import { branchFor } from "../shared/branch.ts";
+import { implementClaim, implementNextRun } from "../implement/jobs.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
 import { stageOf } from "../shared/lifecycle.ts";
+import { STORY_MARKER } from "../shared/relationships.ts";
 import { FakeHost, type Files } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runImplement } from "./harness.ts";
@@ -223,5 +225,197 @@ describe("the implement flow", () => {
     assert.equal(stageOf(host.issue(urgent).labels), "PrOpen");
     assert.equal(stageOf(host.issue(older).labels), "Queued");
     assert.deepEqual(host.takeDispatches(), [{ workflow: "factory-implement.yml", inputs: {} }]);
+  });
+});
+
+describe("the implement queue and issue relationships (R-FACTORY-005)", () => {
+  const PARENT_SPEC = `<!-- spec-base: abc1234 -->\n${SPEC}`;
+  const STORY_SPEC = `${STORY_MARKER}\n${SPEC}`;
+
+  /** Adds an issue and links it as a Blocker of `number`. Returns the Blocker's number. */
+  async function blockedBy(host: FakeHost, number: number, blocker: { state?: "open" | "closed"; closeReason?: "completed" | "not_planned" | "duplicate" } = {}): Promise<number> {
+    const id = host.addIssue({ title: "The Blocker", body: "text", ...blocker });
+    await host.issues.addBlockedBy(number, id);
+    return id;
+  }
+
+  function close(host: FakeHost, number: number, closeReason: "completed" | "not_planned" | "duplicate"): void {
+    Object.assign(host.issue(number), { state: "closed", closeReason });
+  }
+
+  const unchanged = (host: FakeHost, number: number) => ({ labels: [...host.issue(number).labels], comments: [...host.issue(number).comments] });
+
+  it("skips an issue with an open Blocker, leaves it untouched, and picks the next issue", async () => {
+    const host = new FakeHost();
+    const waiting = queued(host, "Waits");
+    const later = queued(host, "Later");
+    await blockedBy(host, waiting);
+    const before = unchanged(host, waiting);
+    host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
+    await runImplement(host, config, start);
+    assert.deepEqual(unchanged(host, waiting), before);
+    assert.equal(stageOf(host.issue(later).labels), "PrOpen");
+    assert.equal(host.prForBranch(branchFor(waiting)), undefined);
+    assert.deepEqual(host.takeDispatches(), []);
+  });
+
+  it("runs the issue once its Blocker closes as completed", async () => {
+    const host = new FakeHost();
+    const waiting = queued(host);
+    const blocker = await blockedBy(host, waiting);
+    await runImplement(host, config, start);
+    assert.deepEqual(host.agentCalls, []);
+    close(host, blocker, "completed");
+    host.script("implementer", builds({ "pkg/widget/main.txt": "v2" }));
+    await runImplement(host, config, dispatched);
+    assert.equal(stageOf(host.issue(waiting).labels), "PrOpen");
+  });
+
+  it("makes a Story wait for an open Blocker of its Parent", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "Story", body: STORY_SPEC, labels: [LABELS.implement] });
+    await host.issues.addSubIssue(parent, story);
+    await blockedBy(host, parent);
+    const before = unchanged(host, story);
+    await runImplement(host, config, start);
+    assert.deepEqual(host.agentCalls, []);
+    assert.deepEqual(unchanged(host, story), before);
+  });
+
+  for (const closeReason of ["not_planned", "duplicate"] as const) {
+    it(`sends an issue whose Blocker closed as ${closeReason} to Blocked with broken-dependency`, async () => {
+      const host = new FakeHost();
+      const number = queued(host);
+      const blocker = await blockedBy(host, number, { state: "closed", closeReason });
+      await runImplement(host, config, start);
+      assert.deepEqual(host.agentCalls, []);
+      assert.equal(stageOf(host.issue(number).labels), "Blocked");
+      const comment = host.issue(number).comments.at(-1) ?? "";
+      assert.match(comment, /^The implementer didn't start \(broken-dependency\)\. /);
+      assert.match(comment, new RegExp(`#${blocker}\\b`));
+      assert.match(comment, new RegExp(closeReason === "duplicate" ? "duplicate" : "not planned"));
+    });
+  }
+
+  it("names the Parent when the Broken dependency is on the Parent", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "Story", body: STORY_SPEC, labels: [LABELS.implement] });
+    await host.issues.addSubIssue(parent, story);
+    const blocker = await blockedBy(host, parent, { state: "closed", closeReason: "not_planned" });
+    await runImplement(host, config, start);
+    assert.equal(stageOf(host.issue(story).labels), "Blocked");
+    const comment = host.issue(story).comments.at(-1) ?? "";
+    assert.match(comment, /broken-dependency/);
+    assert.match(comment, new RegExp(`#${blocker}\\b`));
+    assert.match(comment, new RegExp(`#${parent}\\b`));
+  });
+
+  it("sends an issue with an unreadable Blocker to Blocked with unreadable-blocker", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.addUnreadableBlocker(number);
+    await runImplement(host, config, start);
+    assert.deepEqual(host.agentCalls, []);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /\(unreadable-blocker\).*unreadable/);
+  });
+
+  it("prefers unreadable-blocker over broken-dependency and still names every broken Blocker", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.addUnreadableBlocker(number);
+    const dropped = await blockedBy(host, number, { state: "closed", closeReason: "not_planned" });
+    await runImplement(host, config, start);
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, /unreadable-blocker/);
+    assert.match(comment, new RegExp(`#${dropped}\\b`));
+  });
+
+  it("refuses for a Broken dependency even when another Blocker is still open", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    await blockedBy(host, number);
+    await blockedBy(host, number, { state: "closed", closeReason: "not_planned" });
+    await runImplement(host, config, start);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /broken-dependency/);
+  });
+
+  it("refuses a Parent with open Stories and lists its Stories", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC, labels: [LABELS.implement] });
+    const one = host.addIssue({ title: "One", body: STORY_SPEC });
+    const two = host.addIssue({ title: "Two", body: STORY_SPEC });
+    await host.issues.addSubIssue(parent, one);
+    await host.issues.addSubIssue(parent, two);
+    await runImplement(host, config, start);
+    assert.deepEqual(host.agentCalls, []);
+    assert.equal(stageOf(host.issue(parent).labels), "Blocked");
+    const comment = host.issue(parent).comments.at(-1) ?? "";
+    assert.match(comment, /\(parent\)/);
+    assert.match(comment, new RegExp(`#${one}\\b.*#${two}\\b`));
+  });
+
+  it("refuses a Parent whose Stories are all closed and lists them", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC, labels: [LABELS.implement] });
+    const done = host.addIssue({ title: "Done", body: STORY_SPEC, state: "closed" });
+    await host.issues.addSubIssue(parent, done);
+    await runImplement(host, config, start);
+    assert.equal(stageOf(host.issue(parent).labels), "Blocked");
+    const comment = host.issue(parent).comments.at(-1) ?? "";
+    assert.match(comment, /\(parent\)/);
+    assert.match(comment, new RegExp(`#${done}\\b.*closed`));
+  });
+
+  it("sends a Recovering issue with a Broken dependency to Blocked instead of retrying", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.script("implementer", () => "I gave up.");
+    await runImplement(host, config, start);
+    assert.equal(stageOf(host.issue(number).labels), "Recovering");
+    await blockedBy(host, number, { state: "closed", closeReason: "not_planned" });
+    await runImplement(host, config, dispatched);
+    assert.equal(host.agentCalls.length, 1);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /broken-dependency/);
+  });
+
+  it("dispatches no run when every queued issue is Waiting, and one when an issue would be refused", async () => {
+    const host = new FakeHost();
+    const waiting = queued(host, "Waits");
+    await blockedBy(host, waiting);
+    assert.equal((await implementNextRun(host, config)).count, 0);
+    assert.deepEqual(host.takeDispatches(), []);
+    const broken = queued(host, "Broken");
+    await blockedBy(host, broken, { state: "closed", closeReason: "not_planned" });
+    assert.equal((await implementNextRun(host, config)).count, 1);
+    assert.equal(host.takeDispatches().length, 1);
+    assert.equal(stageOf(host.issue(broken).labels), "Queued");
+  });
+
+  it("exposes each skipped Waiting issue with its open Blockers, and writes nothing for it", async () => {
+    const host = new FakeHost();
+    const waiting = queued(host, "Waits");
+    const first = await blockedBy(host, waiting);
+    const second = await blockedBy(host, waiting);
+    const before = unchanged(host, waiting);
+    const claimed = await implementClaim(host, config);
+    assert.equal(claimed.picked, false);
+    assert.deepEqual(claimed.waiting.map((entry) => ({ number: entry.number, blockers: entry.blockers.map((blocker) => blocker.number) })), [{ number: waiting, blockers: [first, second] }]);
+    const next = await implementNextRun(host, config);
+    assert.deepEqual(next.waiting.map((entry) => entry.number), [waiting]);
+    assert.deepEqual(unchanged(host, waiting), before);
+  });
+
+  it("fails the claim job and leaves the labels unchanged when a relationship read fails", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    const before = unchanged(host, number);
+    host.failRelationshipReads = true;
+    await assert.rejects(runImplement(host, config, start), /relationship read failed/);
+    assert.deepEqual(unchanged(host, number), before);
   });
 });
