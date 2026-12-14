@@ -886,3 +886,50 @@ describe("Stories in the spec flow (R-FACTORY-005)", () => {
     }
   });
 });
+
+describe("a split into Stories through the whole flow (R-FACTORY-005)", () => {
+  /** A Parent without the sections that the Story template defines. */
+  const PARENT = GOOD.replace(/## Acceptance criteria\n(?:- .*\n)+\n/, "");
+  const BUG_PARENT = BUG;
+
+  const storyText = (what: string) => `## User story\nAs a user, I want ${what}, so that I wait less.\n\n## Acceptance criteria\n- [ ] It works.\n- [ ] \`make check\` passes.\n- [ ] The \`ci\` workflow passes for \`widget\`.`;
+  const storyTag = (title: string, attributes = "") => `<story title="${title}"${attributes}>\n${storyText(title)}\n</story>`;
+
+  /** Returns specifier output: one `<spec>` tag that holds `parent` and then `stories`. */
+  const withStories = (parent: string, ...stories: string[]) => () => `<specs>\n<spec>\n${parent}\n${stories.join("\n")}\n</spec>\n</specs>`;
+
+  const dispatch = (host: FakeHost, issue: number) => runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue });
+  const subIssues = (host: FakeHost, parent: number) => [...host.parentStore.entries()].filter(([, owner]) => owner === parent).map(([child]) => child);
+
+  it("opens two Story sub-issues for a reply with two Stories", async () => {
+    const { host, number } = setup();
+    host.script("specifier", withStories(PARENT, storyTag("Cache it"), storyTag("Index it", ' blocked-by="1"')));
+
+    await dispatch(host, number);
+
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    const children = subIssues(host, number);
+    assert.deepEqual(children.map((child) => host.issue(child).title), ["Make the widget fast: Cache it", "Make the widget fast: Index it"]);
+    assert.doesNotMatch(host.issue(number).body, /<story|## User story\n/);
+    assert.deepEqual(host.blockedByStore.get(children[1] ?? 0), [children[0]]);
+  });
+
+  for (const [why, parent, issueType, stories, problem] of [
+    ["one Story", PARENT, undefined, [storyTag("Only")], /a spec has no Story or at least two, but this one has 1/],
+    ["Stories on the bug template", BUG_PARENT, "Bug", [storyTag("One"), storyTag("Two")], /only a spec on the full template may have Stories/],
+  ] as const) {
+    it(`sends the run back once for a reply with ${why}, and then blocks the issue`, async () => {
+      const { host, number } = setup([], issueType);
+      const bad = withStories(parent, ...stories);
+      host.script("specifier", bad, bad);
+
+      await dispatch(host, number);
+      assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+      assert.match(host.issue(number).comments.at(-1) ?? "", problem);
+
+      await runSpec(host, config, { eventName: "workflow_dispatch", issue: number });
+      assert.equal(stageOf(host.issue(number).labels), "Blocked");
+      assert.deepEqual(subIssues(host, number), []);
+    });
+  }
+});
