@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { PROMPT_ARGS, placeholdersIn, promptPath, render, skillsIn, withoutFrontmatter, type PromptName } from "./prompt.ts";
+import { fixtureConfig } from "../test/fixture-config.ts";
+import { PROMPT_ARGS, loadPrompt, placeholdersIn, promptPath, render, repoValues, skillsIn, withoutFrontmatter, type PromptName } from "./prompt.ts";
 import { BASE_ROOT, parseSkillRef, readMarketplace } from "./skills.ts";
 
 describe("render", () => {
@@ -86,4 +87,18 @@ describe("the prompt files", () => {
     });
 
   }
+});
+
+describe("the specifier prompt, built with the fixture config", () => {
+  const built = loadPrompt("specifier", { ISSUE_NUMBER: "7", INPUT_DIR: "/in", ...repoValues(fixtureConfig) });
+
+  it("holds the filled Story template", () => {
+    assert.match(built, /### User story/);
+    assert.match(built, /### Acceptance criteria/);
+    assert.ok(built.includes("- [ ] `make check` passes."), "the final criteria are filled");
+  });
+
+  it("has no placeholder left", () => {
+    assert.doesNotMatch(built, /\{\{/);
+  });
 });
