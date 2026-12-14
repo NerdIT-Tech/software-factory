@@ -335,6 +335,42 @@ describe("the spec flow", () => {
     });
   });
 
+  describe("a Spec that quotes the <spec> tag", () => {
+    async function agentResult(output: () => string) {
+      const { host, number } = setup();
+      host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+      host.script("specifier", output);
+      const fetched = await specFetch(host, { issueNumber: number });
+      assert.ok(fetched.go);
+      return specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
+    }
+
+    const QUOTING = GOOD.replace(
+      "The widget is slow.",
+      "The widget is slow. Each `<story>` nests in its `<spec>`, closed by `</spec>`.\n\n```xml\n<spec blocked-by=\"1\">\n<story title=\"A\"></story>\n</spec>\n```",
+    );
+
+    it("keeps a tag inside a code span or a code block as text", async () => {
+      const result = await agentResult(reply(QUOTING));
+      assert.deepEqual(result.problems, []);
+      assert.equal(result.specs?.length, 1);
+      assert.match(result.specs?.[0]?.text ?? "", /closed by `<\/spec>`\./);
+      assert.match(result.specs?.[0]?.text ?? "", /```xml\n<spec blocked-by="1">/);
+    });
+
+    it("still reports a <spec> tag outside code", async () => {
+      const result = await agentResult(reply(GOOD.replace("The widget is slow.", "The widget is slow. <spec>")));
+      assert.deepEqual(result.problems, ["the spec still contains a <spec> tag"]);
+    });
+
+    it("still ends a block at a closing tag outside code", async () => {
+      const result = await agentResult(() => `<specs>\n<spec>\n${QUOTING}\n</spec>\n<spec>\n${GADGET}\n</spec>\n</specs>`);
+      assert.deepEqual(result.problems, []);
+      assert.equal(result.specs?.length, 2);
+      assert.match(result.specs?.[1]?.text ?? "", /^## Problem statement\nThe gadget is slow\./);
+    });
+  });
+
   describe("blocked-by on <spec>", () => {
     async function agentResult(output: () => string) {
       const { host, number } = setup();
