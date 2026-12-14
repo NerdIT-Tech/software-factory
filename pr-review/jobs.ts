@@ -6,6 +6,7 @@
 //   publish  default token, no model: classify the door, post the review, set
 //            the labels, and dispatch the addresser or hand off to a person
 
+import { join } from "node:path";
 import { actionableFindings } from "../address-review/actionable.ts";
 import { countRounds } from "../address-review/rounds.ts";
 import type { RepoConfig } from "../shared/config.ts";
@@ -94,15 +95,13 @@ export async function reviewPrepare(host: FactoryHost, config: RepoConfig, input
 export async function reviewAgent(
   host: FactoryHost,
   config: RepoConfig,
-  input: { readonly info: PrInfo; readonly diffFile: string; readonly headDir: string; readonly outDir: string; readonly cwd?: string },
+  input: { readonly info: PrInfo; readonly diffFile: string; readonly headDir: string; readonly outDir: string; readonly runDir: string; readonly cwd?: string },
 ): Promise<Review> {
   const { info } = input;
   const prompt = loadPrompt("reviewer", {
     ...repoValues(config),
     PR_NUMBER: String(info.number),
-    PR_CONTEXT: info.prContext,
-    SPEC_CONTEXT: info.specContext,
-    CHECKS_CONTEXT: formatChecks(info.checks, config.reviewChecks.workflows),
+    INPUT_DIR: join(input.runDir, "input"),
     DIFF_FILE: input.diffFile,
     HEAD_DIR: input.headDir,
   });
@@ -114,6 +113,14 @@ export async function reviewAgent(
       prompt,
       name: `review-${info.number}`,
       addDirs: [input.headDir, input.outDir],
+      workspace: {
+        dir: input.runDir,
+        inputs: {
+          "pull-request.md": info.prContext,
+          "spec.md": info.specContext,
+          "checks.md": formatChecks(info.checks, config.reviewChecks.workflows),
+        },
+      },
       idleTimeoutSeconds: 600,
       ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     }),

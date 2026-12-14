@@ -38,7 +38,7 @@ describe("placeholdersIn", () => {
 });
 
 /** The prompts that absorb the body of a skill. */
-const ADAPTED: readonly PromptName[] = ["specifier", "reviewer"];
+const ADAPTED: readonly PromptName[] = ["specifier"];
 
 describe("skillsIn", () => {
   it("lists the Skills in a Role contract's frontmatter", () => {

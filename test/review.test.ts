@@ -92,7 +92,12 @@ describe("the review flow", () => {
     ];
     host.script("reviewer", verdict("two-way"));
     await runReview(host, config, pr);
-    assert.match(host.agentCalls[0]?.prompt ?? "", /widget \(unit\)/);
+    const call = host.agentCalls[0];
+    assert.match(call?.workspace?.inputs["checks.md"] ?? "", /widget \(unit\)/);
+    assert.doesNotMatch(call?.prompt ?? "", /widget \(unit\)/);
+    assert.deepEqual(call?.workspace?.skills, ["software-factory:review-change", "software-factory:writing-standard"]);
+    assert.deepEqual(Object.keys(call?.workspace?.inputs ?? {}).sort(), ["checks.md", "pull-request.md", "spec.md"]);
+    assert.match(call?.prompt ?? "", /`\/run\/review\/input\/spec\.md`/);
     const body = host.pr(pr).reviews[0]?.body ?? "";
     assert.match(body, /\*\*missing\*\*.*widget \(unit\)/);
     assert.doesNotMatch(body, /spelling/);

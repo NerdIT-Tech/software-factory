@@ -15,7 +15,7 @@ import { WORKFLOWS_GLOB } from "./protected.ts";
 export const PROMPT_ARGS = {
   specifier: ["ISSUE_NUMBER", "ISSUE_CONTEXT", "RELATED_ISSUES", "STANDARDS", "TESTING", "SPEC_RULES", "TEMPLATE"],
   implementer: ["ISSUE_NUMBER", "INPUT_DIR", "BRANCH", "NOTES_FILE", "STANDARDS", "TESTING", "BREAKING", "VERIFY", "NEVER_EDIT"],
-  reviewer: ["PR_NUMBER", "PR_CONTEXT", "SPEC_CONTEXT", "CHECKS_CONTEXT", "DIFF_FILE", "HEAD_DIR", "STANDARDS", "DOOR"],
+  reviewer: ["PR_NUMBER", "INPUT_DIR", "DIFF_FILE", "HEAD_DIR", "STANDARDS", "DOOR"],
   addresser: ["PR_NUMBER", "BRANCH", "HEAD_DIR", "INPUT_DIR", "ROUND_TRAILER", "STANDARDS", "VERIFY", "NEVER_EDIT"],
 } as const;
 export type PromptName = keyof typeof PROMPT_ARGS;
