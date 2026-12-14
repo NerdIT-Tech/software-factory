@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { PROMPT_ARGS, placeholdersIn, promptPath, render, skillsIn, withoutFrontmatter, type PromptName } from "./prompt.ts";
+import { BASE_ROOT, parseSkillRef, readMarketplace } from "./skills.ts";
 
 describe("render", () => {
   it("fills each placeholder", () => {
@@ -36,7 +38,7 @@ describe("placeholdersIn", () => {
 });
 
 /** The prompts that absorb the body of a skill. */
-const ADAPTED: readonly PromptName[] = ["specifier", "implementer", "reviewer"];
+const ADAPTED: readonly PromptName[] = ["specifier", "reviewer"];
 
 describe("skillsIn", () => {
   it("lists the Skills in a Role contract's frontmatter", () => {
@@ -55,6 +57,7 @@ describe("withoutFrontmatter", () => {
 });
 
 describe("the prompt files", () => {
+  const plugins = new Set(readMarketplace().plugins.map((plugin) => plugin.name));
   for (const name of Object.keys(PROMPT_ARGS) as PromptName[]) {
     const text = readFileSync(promptPath(name), "utf8");
 
@@ -62,8 +65,26 @@ describe("the prompt files", () => {
       assert.deepEqual([...placeholdersIn(text)].sort(), [...PROMPT_ARGS[name]].sort());
     });
 
-    it(`${name} runs unattended: it never asks the user or calls a skill`, () => {
-      assert.doesNotMatch(text, /Skill tool|disable-model-invocation|ask the user|check with the user/i);
+    it(`${name} runs unattended: it never asks the user`, () => {
+      assert.doesNotMatch(text, /disable-model-invocation|ask the user|check with the user/i);
+    });
+
+    it(`${name} names in its text only the Skills in its frontmatter (R-FACTORY-006)`, () => {
+      const named = [...withoutFrontmatter(text).matchAll(/`([a-z0-9-]+:[a-z0-9-]+)`/g)].map((match) => match[1]).filter((ref) => ref !== undefined && plugins.has(ref.split(":")[0] ?? ""));
+      assert.deepEqual([...new Set(named)].sort(), [...skillsIn(text)].sort());
+    });
+
+    it(`${name} has the Role contract form once it names Skills (R-FACTORY-006)`, { skip: skillsIn(text).length === 0 }, () => {
+      const headings = [...text.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
+      assert.deepEqual(headings, ["Inputs", "Process", "Outputs", "Check"]);
+    });
+
+    it(`${name} names only Skills that the marketplace can supply (R-FACTORY-006)`, () => {
+      for (const ref of skillsIn(text)) {
+        const { plugin, skill } = parseSkillRef(ref);
+        assert.ok(plugins.has(plugin), `${ref}: the marketplace lists no plugin "${plugin}"`);
+        if (plugin === "software-factory") assert.ok(existsSync(join(BASE_ROOT, "skills", skill, "SKILL.md")), `${ref}: the base has no such Skill`);
+      }
     });
 
     it(`${name} credits the skill it adapts, when it adapts one`, { skip: !ADAPTED.includes(name) }, () => {

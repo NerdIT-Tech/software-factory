@@ -19,7 +19,7 @@ export async function runImplement(host: FakeHost, config: RepoConfig, trigger: 
   if (claimed.picked) {
     let result;
     try {
-      result = await implementAgent(host, config, { issue: claimed.issue, notesFile: "notes.md" });
+      result = await implementAgent(host, config, { issue: claimed.issue, notesFile: "notes.md", runDir: "/run/implement" });
     } catch {
       result = undefined;
     }

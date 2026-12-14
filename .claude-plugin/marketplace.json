@@ -12,14 +12,15 @@
     },
     {
       "name": "mattpocock-skills",
-      "description": "Third-party engineering Skills. The factory uses tdd.",
+      "description": "Third-party engineering Skills. The factory uses tdd and codebase-design.",
       "source": {
         "source": "url",
         "url": "https://github.com/mattpocock/skills.git",
         "sha": "49dd158d1076134a641b33efb035946536778336"
       },
       "icmDeviations": {
-        "tdd": "Keeps its content in tests.md and mocking.md beside SKILL.md instead of in references/, and names no check that ends it."
+        "tdd": "Keeps its content in tests.md and mocking.md beside SKILL.md instead of in references/, and names no check that ends it.",
+        "codebase-design": "Its SKILL.md holds the content (114 lines) instead of routing to references/, keeps DEEPENING.md and DESIGN-IT-TWICE.md beside it, and names no check, because it is vocabulary to consult, not a step."
       }
     }
   ]

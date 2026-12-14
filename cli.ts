@@ -174,7 +174,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "implement:agent"(io, { host, config }) {
-    const result = await implementAgent(host, config, { issue: io.readJson<Issue>("issue.json"), notesFile: io.path("notes.md"), cwd: process.cwd() });
+    const result = await implementAgent(host, config, { issue: io.readJson<Issue>("issue.json"), notesFile: io.path("notes.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("result.json", result);
     io.setOutput("commits", String(result.commits));
   },
