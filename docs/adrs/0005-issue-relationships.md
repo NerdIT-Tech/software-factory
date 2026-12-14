@@ -15,7 +15,7 @@ MUST: Give the specifier an issue's links and the open issues only through its p
 MUST NOT: Remove or change a link, even one the factory wrote. A person corrects a wrong link.
 MUST NOT: Implement a Parent directly, or reopen a closed Parent.
 MUST NOT: Add a label or a stage that mirrors an issue relationship. GitHub's Blocked marker and the `is:blocked` search already show it.
-MUST NOT: Change a door or a label in pr-review because of an issue relationship.
+MUST NOT: Change a door or a label in pr-review because of an issue relationship. A door records reversibility, not the order of work (R-FACTORY-002).
 SHOULD: Add a fixed note to each review that names the linked issue's open Blockers, Broken dependencies, or Parent role. The note is information, not a finding.
 
 ## Why
@@ -24,9 +24,11 @@ A Dependency or a Parent changes which work can start, so every stage has to rea
 
 Each rule was decided in a ticket of the [Issue relationship model for the factory](https://github.com/NerdIT-Tech/software-factory/issues/45) map, which links the detail.
 
-This ADR stays `proposed` until the last relationship Candidate merges. That Candidate's pull request sets it to `accepted`.
+This ADR stays `proposed` until the pull request for the last relationship Candidate merges. [The relationship ADR text and the stage Candidates](https://github.com/NerdIT-Tech/software-factory/issues/66) lists those Candidates. That last pull request sets this ADR to `accepted`.
 
 ## Verify
+
+The `rg` command catches only a call that removes a link by one of the names it lists, so a removal that uses another name, or a change to a link, passes it. It doesn't check that only `specApply` writes links, or any rule other than the MUST NOT on removing a link. Tests cover the rest. Each relationship Candidate adds its tests and names them here before this ADR becomes `accepted`.
 
     rg -n 'removeSubIssue|removeBlockedBy|sub_issue.*DELETE' shared spec implement pr-review --glob '!**/*.test.ts' && echo "FAIL: the factory removes a link"
     npm test
