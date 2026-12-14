@@ -49,7 +49,7 @@ Where an issue is in the factory's lifecycle. The stage always follows from the 
 _Avoid_: status, state, phase
 
 **Blocked**:
-The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent also becomes Blocked when the factory refuses a request for a new Spec because at least one of its Stories is queued, in progress, or closed. The factory's comment names those Stories. Neither requesting a Spec nor queuing moves that Parent forward. It keeps its current Spec, a person handles the named Stories, and the Parent closes when every Story closes.
+The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent also becomes Blocked when the factory refuses a request for a new Spec because at least one of its Stories is queued, in progress, or closed. The factory's comment names those Stories. Neither requesting a Spec nor queuing moves that Parent forward, and the Parent keeps its current Spec. A person finishes or closes each named Story. The Parent closes when every Story closes, as the Parent entry says.
 _Avoid_: stuck, failed
 
 **Parked**:
@@ -107,7 +107,7 @@ The condition of an issue that has a Blocker that isn't cleared, either its own 
 _Avoid_: blocked (reserve for the Blocked stage), pending, parked
 
 **Parent**:
-An issue whose body is a Spec and that has at least one Story. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
+An issue whose body is a Spec. It becomes a Parent when `specApply` opens the first Story from that Spec. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
