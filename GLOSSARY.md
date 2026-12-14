@@ -131,3 +131,7 @@ _Avoid_: strength (reserve for the `strength:` labels, which rate a Candidate), 
 **Improvement**:
 A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own.
 _Avoid_: change, action item, lesson
+
+**Run record**:
+The numbers that one Agent step run leaves behind: what it used, against which limits, and why it stopped. It never holds what the agent read or wrote.
+_Avoid_: telemetry, transcript, run log, metrics
