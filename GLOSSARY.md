@@ -117,3 +117,17 @@ _Avoid_: child, task, sub-task
 **Story marker**:
 A fixed marker that `specApply` writes into the body of each Story that it opens. The factory tells a Story from any other sub-issue only by this marker, so a sub-issue that a person adds never counts as a Story.
 _Avoid_: story label, story tag
+
+### Retrospectives
+
+**Retrospective**:
+A look back at how the factory handled one issue, after the factory's work on it ends. It names its Keeps and Improvements. It judges how the factory worked, not the code that the factory built.
+_Avoid_: retro, post-mortem, lessons learned
+
+**Keep**:
+A finding from a Retrospective about something that the factory did well and should go on doing. It is a record, not work, so it never becomes an issue.
+_Avoid_: strength (reserve for the `strength:` labels, which rate a Candidate), success
+
+**Improvement**:
+A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own.
+_Avoid_: change, action item, lesson
