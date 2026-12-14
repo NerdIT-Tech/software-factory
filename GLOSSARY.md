@@ -65,15 +65,15 @@ One ordered run of the factory for one purpose: spec, implement, review, address
 _Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps)
 
 **Job**:
-One unit of a Flow. It has a name, a declared interface (its entry in the Job manifest), and a run behavior. The Factory base and a Repository config both supply Jobs. A Job carries the credential boundary, and the Steps inside it never cross that boundary. A Job isn't a workflow step, which is one line in a workflow file.
+One unit of a Flow. It has a name, a declared interface (its entry in the Job manifest), and a run behavior. The Factory base and a Repository config both supply Jobs. A Job carries the credential boundary, and the Steps inside it never cross that boundary. A Job isn't a workflow step (see Agent step).
 _Avoid_: step (reserve it for an action inside a Job), stage, task, plugin
 
 **Slot**:
-A named extension point at a fixed position in a Flow. The Factory base defines each Slot and fixes the one credential class and the maximum permissions of the Jobs in it. A Repository config registers its own Jobs for a Slot.
+A named extension point at a fixed position in a Flow. The Factory base defines each Slot and fixes the one credential class and the maximum permissions of the Jobs in it. A Job's declared credential must equal its Slot's, so a Slot never mixes model and non-model Jobs. A Repository config registers its own Jobs for a Slot.
 _Avoid_: hook, extension point
 
 **Agent step**:
-A workflow step that runs a Job whose manifest credential is `agent`. It is the only workflow step where a model runs and the only one that holds the model credential.
+A workflow step, which is one line in a GitHub Actions workflow file, that runs a Job whose manifest credential is `agent`. It is the only workflow step where a model runs and the only one that holds the model credential.
 _Avoid_: model step, AI step
 
 **Step**:
