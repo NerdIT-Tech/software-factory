@@ -63,6 +63,16 @@ function setup(labels: string[] = [], issueType?: string): { host: FakeHost; num
   return { host, number };
 }
 
+/** Two more Specs in other scopes, for a run that splits. */
+const GADGET = GOOD.replaceAll("widget", "gadget");
+const GIZMO = GOOD.replaceAll("widget", "gizmo");
+
+/** Returns specifier output with one `<spec>` tag per block: its attributes, then its text. */
+const specs =
+  (...blocks: [string, string][]) =>
+  () =>
+    `<specs>\n${blocks.map(([attributes, text]) => `<spec${attributes}>\n${text}\n</spec>`).join("\n")}\n</specs>`;
+
 describe("the spec flow", () => {
   it("writes the spec above the original note and moves the issue to Specced", async () => {
     const { host, number } = setup();
@@ -314,11 +324,6 @@ describe("the spec flow", () => {
   });
 
   describe("blocked-by on <spec>", () => {
-    const GADGET = GOOD.replaceAll("widget", "gadget");
-    const GIZMO = GOOD.replaceAll("widget", "gizmo");
-    const specs = (...blocks: [string, string][]) => () =>
-      `<specs>\n${blocks.map(([attributes, text]) => `<spec${attributes}>\n${text}\n</spec>`).join("\n")}\n</specs>`;
-
     async function agentResult(output: () => string) {
       const { host, number } = setup();
       host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1", "pkg/gizmo/main.txt": "v1" };
@@ -368,7 +373,6 @@ describe("the spec flow", () => {
     for (const [attributes, why] of [
       [' blocked-by="two"', "a token that is neither a position nor an issue"],
       [' blocked-by="#0"', "issue number zero"],
-      [' blocked-by=""', "an empty list"],
       [" blocked-by=2", "an unquoted value"],
       [' depends-on="1"', "an unknown attribute"],
     ] as const) {
@@ -376,7 +380,7 @@ describe("the spec flow", () => {
         const result = await agentResult(specs(["", GOOD], [attributes, GADGET]));
         assert.equal(result.ok, false);
         assert.equal(result.problems.length, 1);
-        assert.match(result.problems[0] ?? "", /^spec 2 has (a malformed|an empty)/);
+        assert.match(result.problems[0] ?? "", /^spec 2 has a malformed/);
       });
     }
 
@@ -490,13 +494,6 @@ describe("the specifier's Related issues", () => {
 });
 
 describe("the links that specApply writes (R-FACTORY-005)", () => {
-  const GADGET = GOOD.replaceAll("widget", "gadget");
-  const GIZMO = GOOD.replaceAll("widget", "gizmo");
-  const specs =
-    (...blocks: [string, string][]) =>
-    () =>
-      `<specs>\n${blocks.map(([attributes, text]) => `<spec${attributes}>\n${text}\n</spec>`).join("\n")}\n</specs>`;
-
   function splitSetup(): { host: FakeHost; number: number } {
     const { host, number } = setup();
     host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1", "pkg/gizmo/main.txt": "v1" };
@@ -563,7 +560,7 @@ describe("the links that specApply writes (R-FACTORY-005)", () => {
     const comment = host.issue(number).comments.at(-1) ?? "";
     assert.match(comment, new RegExp(`#${number} waits for #${done}: skipped, because #${done} closed as completed, so it's already cleared`));
     assert.match(comment, new RegExp(`#${number} waits for #${dropped}: skipped, because #${dropped} is a Broken dependency: it closed as not planned`));
-    assert.match(comment, new RegExp(`#${number} waits for #999: skipped, because #999 doesn't exist`));
+    assert.match(comment, new RegExp(`#${number} waits for #999: skipped, because #999 isn't an issue in this repository`));
     assert.match(comment, new RegExp(`#${number} waits for #${number}: skipped, because an issue can't wait for itself`));
     assert.match(comment, new RegExp(`#${gadget} waits for #${gadget}: skipped, because an issue can't wait for itself`));
     assert.doesNotMatch(comment, new RegExp(`waits for #${open}`));

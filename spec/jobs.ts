@@ -17,7 +17,7 @@ import { stageOf } from "../shared/lifecycle.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { isSplitFrom, specCommentText, splitNote } from "./apply-comment.ts";
-import { writeLinks, type Link } from "./links.ts";
+import { planLinks, writeLinks } from "./links.ts";
 import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
 import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult } from "./steps.ts";
@@ -98,17 +98,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
         })),
     );
   }
-  // Spec 1 is the origin; spec k + 1 is the k-th issue opened. A split is a star, so each extra Spec waits for the origin.
-  const numberOf = (index: number): number => (index === 0 ? issue.number : (opened[index - 1] ?? issue.number));
-  const links: Link[] = [first, ...others].flatMap((spec, index) => {
-    const own = numberOf(index);
-    const siblings = index === 0 ? [] : [0, ...spec.blockedBy.specIndexes];
-    return [
-      ...siblings.map((sibling) => ({ issue: own, blocker: numberOf(sibling), declared: false })),
-      ...spec.blockedBy.issues.map((blocker) => ({ issue: own, blocker, declared: true })),
-    ];
-  });
-  const skipped = await writeLinks(host, links);
+  const skipped = await writeLinks(host, planLinks(issue.number, [first, ...others], opened));
   // A repeat run already told the reader; a second comment would only duplicate it.
   if (!repeated) {
     await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped }));

@@ -28,10 +28,8 @@ function readAttributes(attributes: string, position: number): BlockedBy | strin
   if (match === null) {
     return `spec ${position} has a malformed <spec> tag: the only attribute it may have is blocked-by; ${USAGE}`;
   }
+  // An empty list declares nothing, like a tag with no attribute.
   const tokens = (match[1] ?? "").split(/\s+/).filter((token) => token !== "");
-  if (tokens.length === 0) {
-    return `spec ${position} has an empty blocked-by attribute; leave it out, or ${USAGE}`;
-  }
   const specIndexes: number[] = [];
   const issues: number[] = [];
   for (const token of tokens) {

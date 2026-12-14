@@ -3,6 +3,7 @@
 
 import type { CloseReason, FactoryHost } from "../shared/host.ts";
 import { BLOCKER_STATE_TEXT, blockerState } from "../shared/relationships.ts";
+import type { BlockedBy } from "./blocked-by.ts";
 
 /**
  * One Dependency to add: `issue` waits for `blocker`. A declared link names an
@@ -12,6 +13,29 @@ export interface Link {
   readonly issue: number;
   readonly blocker: number;
   readonly declared: boolean;
+}
+
+/**
+ * Returns the links that a run's Specs need. `specs` holds each Spec's
+ * declared Dependencies in output order, and `opened` holds the issue opened
+ * for each extra Spec, so Spec k + 1 is `opened[k]` and Spec 1 is the origin.
+ * A split is a star: each extra Spec waits for the origin.
+ */
+export function planLinks(origin: number, specs: readonly { readonly blockedBy: BlockedBy }[], opened: readonly number[]): Link[] {
+  const numberOf = (index: number): number => {
+    if (index === 0) return origin;
+    const number = opened[index - 1];
+    if (number === undefined) throw new Error(`spec ${index + 1} has no opened issue`);
+    return number;
+  };
+  return specs.flatMap((spec, index) => {
+    const own = numberOf(index);
+    const siblings = index === 0 ? [] : [0, ...spec.blockedBy.specIndexes];
+    return [
+      ...siblings.map((sibling) => ({ issue: own, blocker: numberOf(sibling), declared: false })),
+      ...spec.blockedBy.issues.map((blocker) => ({ issue: own, blocker, declared: true })),
+    ];
+  });
 }
 
 const CLOSED_AS: Readonly<Record<CloseReason, string>> = {
@@ -26,7 +50,7 @@ async function skipReason(host: FactoryHost, link: Link): Promise<string | undef
   if (!link.declared) return undefined;
   if (link.blocker === link.issue) return "an issue can't wait for itself";
   const blocker = await host.issues.find(link.blocker);
-  if (blocker === undefined) return `#${link.blocker} doesn't exist`;
+  if (blocker === undefined) return `#${link.blocker} isn't an issue in this repository`;
   switch (blockerState(blocker)) {
     case "open":
       return undefined;
