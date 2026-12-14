@@ -33,6 +33,8 @@ export interface RealHostOptions {
 // The `issueType` field, like `gh issue create --type`, needs GitHub CLI v2.94.0
 // or later (R-FACTORY-004). An older `gh` fails with an unknown-field error.
 const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
+// The other-open-issues list reads no body and no comments, so 100 issues stay small.
+const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
 
 type Json = Record<string, unknown>;
@@ -195,6 +197,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
       list: async (label) => {
         const { stdout } = await gh(["issue", "list", "--state", "open", "--label", label, "--limit", "200", "--json", ISSUE_FIELDS]);
         return list(JSON.parse(stdout)).map(parseIssue);
+      },
+      listRecentlyUpdated: async (limit) => {
+        const args = ["issue", "list", "--state", "open", "--search", "sort:updated-desc", "--limit", String(limit), "--json", SUMMARY_FIELDS];
+        return list(JSON.parse((await gh(args)).stdout)).map(parseIssue).map(({ number, title, labels, issueType }) => ({ number, title, labels, issueType }));
       },
       setBody: async (number, body) => {
         await gh(["issue", "edit", String(number), "--body-file", "-"], { input: body });
