@@ -2,7 +2,7 @@
 // Each workflow job builds one with the credentials it holds. A job that holds
 // no push credential gets a host whose push and create calls throw.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Output, claudeCode, run } from "@ai-hero/sandcastle";
@@ -15,6 +15,7 @@ import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
 import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
+import { summarizeTranscript, type RunSummary } from "./run-summary.ts";
 import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
 import { editArgs, type Edit } from "./lifecycle.ts";
 
@@ -29,6 +30,8 @@ export interface RealHostOptions {
   readonly dispatchRef: string;
   /** The local repository that git calls run in. Defaults to the current directory. */
   readonly cwd?: string;
+  /** Starts an agent run. Defaults to Sandcastle's `run`; tests pass a stub. */
+  readonly runAgent?: typeof run;
 }
 
 // The `issueType` field, like `gh issue create --type`, needs GitHub CLI v2.94.0
@@ -186,6 +189,57 @@ function provider(request: AgentRequest, skills: SkillGrant | undefined) {
   });
 }
 
+/** The file in a run's workspace that holds its summary, which the workflows publish. */
+export const RUN_SUMMARY_FILE = "run-summary.json";
+
+/** What the host needs from a run to sum it up. A run that the runner stopped has none of it. */
+export interface FinishedRun {
+  readonly iterations: readonly { readonly sessionFilePath?: string }[];
+  readonly completionSignal?: string;
+}
+
+/**
+ * Runs the agent and always writes its summary (R-FACTORY-006): from the
+ * result when the run finishes, and as an unfinished run when the runner
+ * throws. The error still reaches the caller.
+ */
+export async function runRecorded<R extends FinishedRun>(request: AgentRequest, start: () => Promise<R>): Promise<R> {
+  let finished: R | undefined;
+  try {
+    finished = await start();
+    return finished;
+  } finally {
+    writeRunSummary(request, finished);
+  }
+}
+
+/**
+ * Writes `<workspace>/run-summary.json` for a run that has a workspace
+ * (R-FACTORY-006). It never throws: a summary that can't be written must not
+ * fail a run that succeeded.
+ */
+export function writeRunSummary(request: AgentRequest, finished: FinishedRun | undefined): void {
+  const workspace = request.workspace;
+  if (workspace === undefined) return;
+  try {
+    const paths = (finished?.iterations ?? []).flatMap((iteration) => (iteration.sessionFilePath !== undefined && existsSync(iteration.sessionFilePath) ? [iteration.sessionFilePath] : []));
+    const lines = paths.flatMap((path) => readFileSync(path, "utf8").split("\n"));
+    const summary: RunSummary = {
+      role: request.role,
+      name: request.name,
+      granted: workspace.skills,
+      ...summarizeTranscript(lines, workspace.skills),
+      signal: finished?.completionSignal ?? null,
+      finished: finished !== undefined,
+      transcript: paths.length > 0 ? "read" : "missing",
+    };
+    mkdirSync(workspace.dir, { recursive: true });
+    writeFileSync(join(workspace.dir, RUN_SUMMARY_FILE), `${JSON.stringify(summary, null, 2)}\n`);
+  } catch (error) {
+    console.error(`couldn't write the run summary: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function common(request: AgentRequest) {
   return {
     agent: provider(request, await prepareWorkspace(request)),
@@ -202,6 +256,7 @@ async function common(request: AgentRequest) {
 
 export function realHost(options: RealHostOptions): FactoryHost {
   const repository = options.repository;
+  const runAgent = options.runAgent ?? run;
   const git = (args: readonly string[], extra: ExecOptions = {}) => gitIn(args, { ...extra, ...(options.cwd === undefined ? {} : { cwd: options.cwd }) });
   const pushToken = (): string => {
     if (options.pushToken === undefined || options.pushToken === "") {
@@ -387,13 +442,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
     },
     agent: {
-      runForText: async (request, tag) => run({ ...(await common(request)), output: Output.string({ tag }) }),
+      runForText: async (request, tag) => runRecorded(request, async () => runAgent({ ...(await common(request)), output: Output.string({ tag }) })),
       runForCommits: async (request) => {
-        const result = await run(await common(request));
+        const result = await runRecorded(request, async () => runAgent(await common(request)));
         return { commits: result.commits.length, stdout: result.stdout };
       },
       runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
-        const result = await run({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) });
+        const result = await runRecorded(request, async () => runAgent({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) }));
         return { output: result.output as T };
       },
     },

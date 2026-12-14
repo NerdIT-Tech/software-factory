@@ -1,6 +1,6 @@
 ---
 id: R-FACTORY-006
-applies_to: ["prompts/**", "skills/**", ".claude-plugin/**", "shared/prompt.ts", "shared/runner.ts"]
+applies_to: ["prompts/**", "skills/**", ".claude-plugin/**", "shared/prompt.ts", "shared/runner.ts", "shared/real-host.ts", "shared/run-summary.ts", ".github/workflows/factory-*.yml"]
 status: accepted
 ---
 
@@ -13,6 +13,8 @@ MUST: Write each Skill that the base owns in ICM form. `SKILL.md` is a router of
 MUST: Give a run only the Skills that its Role contract names, copied at their pinned version into the run directory and loaded with `--plugin-dir`.
 MUST: Hide every other Skill from a run: the Skills and built-in plugins that ship with Claude Code, the Skills and plugins that claude.ai syncs to the run's account, the ones installed for the user, and each Skill and command that the checkout holds under any `.claude/skills/` or `.claude/commands/` directory.
 MUST: Pass a run's long inputs, such as an issue body or review findings, as files in the run directory, which is outside the checkout. Keep placeholders only for short values, such as an issue number or a branch name.
+MUST: Publish a summary of each run that has a workspace, `run/run-summary.json`, as a workflow artifact, even when the run or a later step fails. It names the Skills that the run granted and invoked and counts the tool calls, turns, and tokens. A run that the runner stops before it finishes, such as on a timeout, leaves a summary with `"finished": false` and no counts.
+MUST NOT: Publish a run's transcript or agent log, or copy a tool's input or output into its summary. The summary repeats a tool's name only when it is a known built-in tool, and a Skill's name only when the run granted it.
 MUST NOT: Copy a Skill's content into a Role contract.
 MUST NOT: Install a whole plugin into a run, or let a run load a Skill that its Role contract doesn't name.
 
@@ -30,6 +32,8 @@ Each Factory role carried its own copy of know-how that a person working locally
 A third-party Skill whose process fights the role's process, such as one that starts sub-agents, asks a user, or publishes to the tracker, would need a Role contract that contradicts it. The base owns such a Skill instead of forking it. A fork would bring back the drift.
 
 A run gets only its named Skills. A Skill that asks a user who isn't there, or that publishes on its own, would otherwise bypass `specApply` and the Door rules (R-FACTORY-002). That holds for a Skill in an adopting repository's checkout as much as for a third-party one, so the run turns those off too. A permission rule can't do this alone: a role that runs with `bypassPermissions` ignores allow rules, and a deny rule on `Skill` would also block the named Skills. A Skill folder that the agent writes during its own run isn't turned off, and the reviewer sees it in the diff.
+
+A run's summary is the only evidence of which Skills a role used. The transcript would show more, but it holds whatever the agent printed. The implementer and the addresser hold the model credential in their environment, and GitHub masks a secret in a workflow log but not in an artifact, so a transcript stays on the runner.
 
 ## Verify
 

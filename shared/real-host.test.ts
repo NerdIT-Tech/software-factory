@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
-import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost } from "./real-host.ts";
+import type { RealHostOptions } from "./real-host.ts";
+import { z } from "zod";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
@@ -181,5 +183,88 @@ describe("the real host's run workspace (R-FACTORY-006)", () => {
       enabledPlugins: { "x@builtin": false },
       skillOverrides: { ship: "off" },
     });
+  });
+});
+
+describe("the real host's run summary (R-FACTORY-006)", () => {
+  const base: AgentRequest = {
+    role: "implementer",
+    situation: "default",
+    setting: settingFor("implementer", "default"),
+    permissions: { mode: "bypassPermissions", allow: [], deny: [] },
+    prompt: "p",
+    name: "implement-7",
+  };
+  const line = JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", name: "Skill", input: { skill: "upstream:tdd" } }], usage: { input_tokens: 4, output_tokens: 2 } } });
+
+  it("writes the summary of a run with a workspace into the run directory", () => {
+    const runDir = join(dir, "summary-run");
+    const session = join(dir, "session.jsonl");
+    writeFileSync(session, `${line}\n`);
+    writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionFilePath: session }], completionSignal: "<promise>COMPLETE</promise>" });
+    assert.deepEqual(JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8")), {
+      role: "implementer",
+      name: "implement-7",
+      granted: ["upstream:tdd"],
+      invoked: ["upstream:tdd"],
+      tools: { Skill: 1 },
+      turns: 1,
+      tokens: { input: 4, output: 2, cacheRead: 0, cacheCreation: 0 },
+      signal: "<promise>COMPLETE</promise>",
+      finished: true,
+      transcript: "read",
+    });
+  });
+
+  it("says so when the transcript is missing, and still writes the summary", () => {
+    const runDir = join(dir, "summary-missing");
+    writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } }, { iterations: [{ sessionFilePath: join(dir, "nowhere.jsonl") }] });
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.transcript, "missing");
+    assert.equal(summary.signal, null);
+  });
+
+  it("records a run that the runner stops, and still passes on its error", async () => {
+    const runDir = join(dir, "summary-thrown");
+    const request: AgentRequest = { ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } };
+    await assert.rejects(runRecorded(request, async () => { throw new Error("idle timeout"); }), /idle timeout/);
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.finished, false);
+    assert.equal(summary.transcript, "missing");
+    assert.deepEqual(summary.granted, ["upstream:tdd"]);
+  });
+
+  it("records a finished run and returns its result", async () => {
+    const runDir = join(dir, "summary-recorded");
+    const session = join(dir, "recorded.jsonl");
+    writeFileSync(session, `${line}\n`);
+    const result = await runRecorded({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, async () => ({ iterations: [{ sessionFilePath: session }], commits: 2 }));
+    assert.equal(result.commits, 2);
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.finished, true);
+    assert.deepEqual(summary.invoked, ["upstream:tdd"]);
+  });
+
+  it("writes a summary from every way the host starts an agent run", async () => {
+    const session = join(dir, "every-method.jsonl");
+    writeFileSync(session, `${line}\n`);
+    const stub = (async () => ({ iterations: [{ sessionFilePath: session }], commits: [], stdout: "", branch: "b", output: { ok: true } })) as unknown as NonNullable<RealHostOptions["runAgent"]>;
+    const agent = realHost({ repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir, runAgent: stub }).agent;
+    const methods: Record<string, (request: AgentRequest) => Promise<unknown>> = {
+      runForText: (request) => agent.runForText(request, "out"),
+      runForCommits: (request) => agent.runForCommits(request),
+      runForObject: (request) => agent.runForObject(request, "out", z.object({ ok: z.boolean() })),
+    };
+    for (const [method, start] of Object.entries(methods)) {
+      const runDir = join(dir, `summary-${method}`);
+      await start({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } });
+      const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+      assert.equal(summary.finished, true, method);
+      assert.deepEqual(summary.tools, { Skill: 1 }, method);
+    }
+  });
+
+  it("writes nothing for a run without a workspace", () => {
+    assert.doesNotThrow(() => writeRunSummary(base, { iterations: [] }));
   });
 });
