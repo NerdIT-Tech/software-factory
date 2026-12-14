@@ -199,7 +199,7 @@ export interface FinishedRun {
 }
 
 /** Where Claude Code keeps its session transcripts, one folder per project. */
-export function claudeProjectsDir(): string {
+function claudeProjectsDir(): string {
   return join(process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "projects");
 }
 
