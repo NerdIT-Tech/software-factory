@@ -33,6 +33,8 @@ export interface SpecResult {
 export interface SpecRequest {
   readonly config: RepoConfig;
   readonly issue: Issue;
+  /** The text of the prompt's "Related issues" section, from the fetch job. */
+  readonly relatedIssues: string;
   readonly cwd?: string;
 }
 
@@ -50,6 +52,7 @@ export interface WithSpecContext {
 /** The request after `selectTemplate`: the issue and the chosen template. */
 export interface TemplatedRequest extends WithSpecContext {
   readonly issue: Issue;
+  readonly relatedIssues: string;
   readonly cwd?: string;
 }
 
@@ -104,6 +107,7 @@ export const buildPrompt = deterministicStep("build-prompt", (input: TemplatedRe
     ...repoValues(input.context.config),
     ISSUE_NUMBER: String(input.issue.number),
     ISSUE_CONTEXT: formatIssue(input.issue),
+    RELATED_ISSUES: input.relatedIssues,
     TEMPLATE: input.context.template.text,
   }),
 }));

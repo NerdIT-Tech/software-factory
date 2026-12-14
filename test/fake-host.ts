@@ -76,6 +76,8 @@ export class FakeHost implements FactoryHost {
   readonly parentStore = new Map<number, number>();
   /** Makes every relationship read fail, as a GitHub outage would. */
   failRelationshipReads = false;
+  /** Makes the list of recently updated open issues fail, as a GitHub outage would. */
+  failRecentIssueReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
 
@@ -228,6 +230,15 @@ export class FakeHost implements FactoryHost {
   readonly issues: FactoryHost["issues"] = {
     view: async (number) => snapshot(this.issue(number)),
     list: async (label) => [...this.issueStore.values()].filter((issue) => issue.labels.includes(label)).map(snapshot),
+    // The fake keeps no update times, so a higher number counts as more recently updated.
+    listRecentlyUpdated: async (limit) => {
+      if (this.failRecentIssueReads) throw new Error("the open issue list read failed");
+      return [...this.issueStore.values()]
+        .filter((issue) => issue.state === "open")
+        .sort((a, b) => b.number - a.number)
+        .slice(0, limit)
+        .map(({ number, title, labels, issueType }) => ({ number, title, labels: [...labels], issueType }));
+    },
     setBody: async (number, body) => {
       this.issue(number).body = body;
     },

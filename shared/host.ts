@@ -98,6 +98,15 @@ export interface UnreadableBlocker {
 
 export type Blocker = LinkedIssue | UnreadableBlocker;
 
+/** An open issue as the specifier's list of other open issues shows it: no body and no comments. */
+export interface OpenIssueSummary {
+  readonly number: number;
+  readonly title: string;
+  readonly labels: readonly string[];
+  /** The name of the issue's Issue type, or undefined when it has none. */
+  readonly issueType: string | undefined;
+}
+
 export interface FactoryHost {
   /** The repository, as "owner/name". */
   readonly repository: string;
@@ -107,6 +116,8 @@ export interface FactoryHost {
     view(number: number): Promise<Issue>;
     /** Lists open issues that carry `label`. */
     list(label: string): Promise<Issue[]>;
+    /** Lists up to `limit` open issues, the most recently updated first. Throws when the list can't be read. */
+    listRecentlyUpdated(limit: number): Promise<OpenIssueSummary[]>;
     setBody(number: number, body: string): Promise<void>;
     /**
      * Opens an issue with `labels` and, when `issueType` is set, that Issue type.
