@@ -81,7 +81,7 @@ export type CloseReason = "completed" | "not_planned" | "duplicate" | "other";
 
 /** An issue at the other end of a Dependency or a sub-issue link. */
 export interface LinkedIssue {
-  /** "owner/name". A Blocker may live in another repository. */
+  /** "owner/name". The reads accept a link to another repository; the writes stay within this one. */
   readonly repository: string;
   readonly number: number;
   readonly title: string;

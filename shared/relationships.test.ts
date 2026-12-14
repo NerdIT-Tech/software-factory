@@ -4,10 +4,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FakeHost } from "../test/fake-host.ts";
-import { STORY_MARKER, relationshipState } from "./relationships.ts";
+import { STORY_MARKER, isSpecBody, relationshipState, specBaseMarker } from "./relationships.ts";
 
 const SPEC = "<!-- spec-base: abc1234 -->\n## Problem\n\nA spec.";
 const STORY = `${STORY_MARKER}\n## User story\n\nOne story.`;
+
+describe("specBaseMarker", () => {
+  it("writes the marker that isSpecBody reads", () => {
+    assert.equal(isSpecBody(`${specBaseMarker("abc1234")}\n## Problem\n\nA spec.`), true);
+  });
+});
 
 describe("relationshipState", () => {
   it("returns none for an issue with no links", async () => {

@@ -11,6 +11,11 @@ export const STORY_MARKER = "<!-- spec-story -->";
 const LEADING_MARKERS = /^(?:<!-- spec-[a-z]+(?:: [0-9a-f]{7,40})? -->[ \t]*\n?)*/;
 const SPEC_BASE = /<!-- spec-base: [0-9a-f]{7,40} -->/;
 
+/** Returns the hidden line that records the commit a Spec was written against. isSpecBody reads it back. */
+export function specBaseMarker(base: string): string {
+  return `<!-- spec-base: ${base} -->`;
+}
+
 /** Returns the hidden lines that the spec stage wrote at the start of `body`, or "" when it has none. */
 function leadingMarkers(body: string): string {
   return LEADING_MARKERS.exec(body.trimStart())?.[0] ?? "";

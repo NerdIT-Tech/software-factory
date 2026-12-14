@@ -3,6 +3,7 @@
 // names the rule that broke.
 
 import type { RepoConfig, RevisionReader } from "../shared/config.ts";
+import { specBaseMarker } from "../shared/relationships.ts";
 
 function headingsIn(spec: string): string[] {
   return [...spec.matchAll(/^##\s+(.+?)\s*$/gm)].map((match) => (match[1] ?? "").toLowerCase());
@@ -101,7 +102,7 @@ const NOTE_SUMMARY = "<summary>The note this spec replaced</summary>";
 export function composeBody(spec: string, originalNote: string, base?: string): string {
   const note = originalNote.trim();
   const body = spec.trim();
-  const marker = base === undefined ? "" : `<!-- spec-base: ${base} -->\n`;
+  const marker = base === undefined ? "" : `${specBaseMarker(base)}\n`;
   const collapsed = `<details>\n${NOTE_SUMMARY}\n\n${note}\n\n</details>`;
   return `${marker}${note === "" ? body : `${body}\n\n## Original note\n\n${collapsed}`}`;
 }
