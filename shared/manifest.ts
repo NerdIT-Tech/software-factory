@@ -119,7 +119,7 @@ export const MANIFEST = {
     env: { BRANCH: optionalInput(), OUT_DIR: requiredInput(), RUN_URL: requiredInput() },
     runner: {},
     outputs: [],
-    reads: { "issue.json": requiredFile, "result.json": requiredFile, "branch.bundle": optionalFileFrom("step"), "notes.md": optionalFileFrom("agent") },
+    reads: { "issue.json": requiredFile, "result.json": requiredFile, "branch.bundle": optionalFileFrom("step"), "notes.md": optionalFileFrom("agent"), "run-summary.json": optionalFileFrom("agent") },
     writes: {},
     credential: "push",
     permissions: { contents: "read", issues: "write", "pull-requests": "read" },

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fixtureConfig } from "../test/fixture-config.ts";
-import { PROMPT_ARGS, loadPrompt, placeholdersIn, promptPath, render, repoValues, skillsIn, withoutFrontmatter, type PromptName } from "./prompt.ts";
+import { PROMPT_ARGS, contractRequiredSkills, loadPrompt, placeholdersIn, promptPath, render, repoValues, requiredSkillsIn, skillsIn, withoutFrontmatter, type PromptName } from "./prompt.ts";
 import { BASE_ROOT, parseSkillRef, readMarketplace } from "./skills.ts";
 
 describe("render", () => {
@@ -49,6 +49,12 @@ describe("skillsIn", () => {
   });
 });
 
+describe("requiredSkillsIn", () => {
+  it("lists the Skills that a Role contract requires, apart from the ones it only grants", () => {
+    assert.deepEqual(requiredSkillsIn("---\nskills:\n  - a:x\n  - b:y\nrequires:\n  - b:y\n---\n\n# Contract\n"), ["b:y"]);
+  });
+});
+
 describe("withoutFrontmatter", () => {
   it("drops the frontmatter, which the agent never reads", () => {
     assert.equal(withoutFrontmatter("---\nskills:\n  - a:x\n---\n\n# Contract\n"), "# Contract\n");
@@ -86,7 +92,14 @@ describe("the prompt files", () => {
       }
     });
 
+    it(`${name} requires only Skills that it grants (R-FACTORY-006)`, () => {
+      for (const ref of requiredSkillsIn(text)) assert.ok(skillsIn(text).includes(ref), `${ref} is required but not granted`);
+    });
   }
+
+  it("the implementer requires the Skills that its Process always loads, and not the one it loads only when needed", () => {
+    assert.deepEqual(contractRequiredSkills("implementer"), ["mattpocock-skills:tdd", "software-factory:writing-standard"]);
+  });
 });
 
 describe("the specifier prompt, built with the fixture config", () => {

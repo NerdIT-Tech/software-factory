@@ -26,6 +26,7 @@ import { isFlow, startsFlow } from "./shared/lifecycle.ts";
 import { effectiveEnv, jobNames, MANIFEST, SHARED_RUNNER, type EnvDecl, type Form, type JobDef } from "./shared/manifest.ts";
 import { loadConfig } from "./shared/load-config.ts";
 import { realHost } from "./shared/real-host.ts";
+import type { RunSummary } from "./shared/run-summary.ts";
 import { specAgent, specApply, specBlocked, specFetch, type SpecResult } from "./spec/jobs.ts";
 
 type Context = { host: FactoryHost; config: RepoConfig };
@@ -190,7 +191,8 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
       await git(["fetch", io.path("branch.bundle"), `+HEAD:refs/heads/${branch}`]);
     }
     const notes = io.exists("notes.md") ? io.readText("notes.md") : "";
-    await implementPublish(host, config, { issue, result: bundled ? result : { ...result, commits: 0 }, notes, runUrl: io.env("RUN_URL") });
+    const runSummary = io.exists("run-summary.json") ? io.readJson<RunSummary>("run-summary.json") : undefined;
+    await implementPublish(host, config, { issue, result: bundled ? result : { ...result, commits: 0 }, notes, runUrl: io.env("RUN_URL"), ...(runSummary === undefined ? {} : { runSummary }) });
   },
 
   async "implement:recover"(io, { host }) {

@@ -76,8 +76,21 @@ export function contractSkills(name: PromptName): string[] {
 }
 
 export function skillsIn(text: string): string[] {
+  return frontmatterList(text, "skills");
+}
+
+/** The Skills that a Role contract's `requires:` frontmatter says every run must load (R-FACTORY-006). */
+export function contractRequiredSkills(name: PromptName): string[] {
+  return requiredSkillsIn(readFileSync(promptPath(name), "utf8"));
+}
+
+export function requiredSkillsIn(text: string): string[] {
+  return frontmatterList(text, "requires");
+}
+
+function frontmatterList(text: string, key: string): string[] {
   const frontmatter = FRONTMATTER.exec(text)?.[1] ?? "";
-  const block = /^skills:\n((?:  - .*\n?)*)/m.exec(frontmatter)?.[1] ?? "";
+  const block = new RegExp(`^${key}:\\n((?:  - .*\\n?)*)`, "m").exec(frontmatter)?.[1] ?? "";
   return block.split("\n").flatMap((line) => {
     const item = /^  - (\S+)$/.exec(line)?.[1];
     return item === undefined ? [] : [item];

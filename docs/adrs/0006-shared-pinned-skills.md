@@ -1,6 +1,6 @@
 ---
 id: R-FACTORY-006
-applies_to: ["prompts/**", "skills/**", ".claude-plugin/**", "shared/prompt.ts", "shared/runner.ts", "shared/real-host.ts", "shared/run-summary.ts", ".github/workflows/factory-*.yml"]
+applies_to: ["prompts/**", "skills/**", ".claude-plugin/**", "shared/prompt.ts", "shared/runner.ts", "shared/real-host.ts", "shared/run-summary.ts", "implement/jobs.ts", ".github/workflows/factory-*.yml"]
 status: accepted
 ---
 
@@ -14,6 +14,8 @@ MUST: Give a run only the Skills that its Role contract names, copied at their p
 MUST: Hide every other Skill from a run: the Skills and built-in plugins that ship with Claude Code, the Skills and plugins that claude.ai syncs to the run's account, the ones installed for the user, and each Skill and command that the checkout holds under any `.claude/skills/` or `.claude/commands/` directory.
 MUST: Pass a run's long inputs, such as an issue body or review findings, as files in the run directory, which is outside the checkout. Keep placeholders only for short values, such as an issue number or a branch name.
 MUST: Publish a summary of each run that has a workspace, `run/run-summary.json`, as a workflow artifact, even when the run or a later step fails. It names the Skills that the run granted and invoked and counts the tool calls, turns, and tokens. A run that the runner stops before it finishes, such as on a timeout, leaves a summary with `"finished": false` and no counts.
+MUST: List in a Role contract's `requires:` frontmatter each granted Skill that every run of the role must load. A Skill that the Process loads only in some runs stays out of `requires:`. `requires:` names only Skills that `skills:` grants.
+MUST: Report in the implementer's pull request body each Skill in `requires:` that the run summary doesn't list as invoked, and say so when the run left no summary or no transcript to check. The report never blocks the pull request.
 MUST NOT: Publish a run's transcript or agent log, or copy a tool's input or output into its summary. The summary repeats a tool's name only when it is a known built-in tool, and a Skill's name only when the run granted it.
 MUST NOT: Copy a Skill's content into a Role contract.
 MUST NOT: Install a whole plugin into a run, or let a run load a Skill that its Role contract doesn't name.
@@ -34,6 +36,8 @@ A third-party Skill whose process fights the role's process, such as one that st
 A run gets only its named Skills. A Skill that asks a user who isn't there, or that publishes on its own, would otherwise bypass `specApply` and the Door rules (R-FACTORY-002). That holds for a Skill in an adopting repository's checkout as much as for a third-party one, so the run turns those off too. A permission rule can't do this alone: a role that runs with `bypassPermissions` ignores allow rules, and a deny rule on `Skill` would also block the named Skills. A Skill folder that the agent writes during its own run isn't turned off, and the reviewer sees it in the diff.
 
 A run's summary is the only evidence of which Skills a role used. The transcript would show more, but it holds whatever the agent printed. The implementer and the addresser hold the model credential in their environment, and GitHub masks a secret in a workflow log but not in an artifact, so a transcript stays on the runner.
+
+A run can skip a Skill that its Process names, and nothing else notices, so the implementer's publish job compares the summary with `requires:`. The report goes where the reviewer reads, and it doesn't block: loading a Skill doesn't prove that the run followed it, and a missing transcript isn't the agent's fault.
 
 ## Verify
 

@@ -3,6 +3,9 @@ skills:
   - mattpocock-skills:tdd
   - mattpocock-skills:codebase-design
   - software-factory:writing-standard
+requires:
+  - mattpocock-skills:tdd
+  - software-factory:writing-standard
 ---
 
 # Implement issue #{{ISSUE_NUMBER}}: build one Spec on branch `{{BRANCH}}`
