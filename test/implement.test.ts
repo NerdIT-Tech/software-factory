@@ -410,6 +410,27 @@ describe("the implement queue and issue relationships (R-FACTORY-005)", () => {
     assert.deepEqual(unchanged(host, waiting), before);
   });
 
+  it("carries the Parent of a Waiting Story, and none for a Waiting issue that isn't a Story", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "Story", body: STORY_SPEC, labels: [LABELS.implement] });
+    await host.issues.addSubIssue(parent, story);
+    await blockedBy(host, parent);
+    const plain = queued(host, "Waits");
+    await blockedBy(host, plain);
+    const parents = (entries: readonly { number: number; parent: { number: number } | undefined }[]) => entries.map((entry) => ({ number: entry.number, parent: entry.parent?.number }));
+    const expected = [
+      { number: story, parent },
+      { number: plain, parent: undefined },
+    ];
+    const claimed = await implementClaim(host, config);
+    assert.equal(claimed.picked, false);
+    assert.deepEqual(parents(claimed.waiting), expected);
+    const next = await implementNextRun(host, config);
+    assert.equal(next.count, 0);
+    assert.deepEqual(next.waiting, claimed.waiting);
+  });
+
   it("fails the claim job and leaves the labels unchanged when a relationship read fails", async () => {
     const host = new FakeHost();
     const number = queued(host);
