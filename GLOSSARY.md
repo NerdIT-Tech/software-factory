@@ -87,5 +87,5 @@ An issue whose body is a Spec and that has Stories. The work lives in the Storie
 _Avoid_: epic, umbrella, tracking issue
 
 **Story**:
-A sub-issue that the factory opened from the Spec in an issue's body, holding one user story from that Spec and that story's acceptance criteria. A sub-issue that a person added is never a Story. The Parent's Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
+A sub-issue that the factory opened from the Spec in an issue's body, holding one user story from that Spec and that story's acceptance criteria. A sub-issue that a person added is never a Story. That Spec holds only the sections that all its Stories share. A Spec that has no Stories is implemented directly.
 _Avoid_: child, task, sub-task
