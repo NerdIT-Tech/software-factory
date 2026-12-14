@@ -216,6 +216,27 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     });
   });
 
+  it("finds the transcript that Claude Code wrote for the session when the runner didn't copy one", () => {
+    const runDir = join(dir, "summary-by-id");
+    const projects = join(dir, "claude-projects");
+    const id = "0b7d6f3e-2c4a-4d1b-9a8e-5f6c7d8e9a0b";
+    mkdirSync(join(projects, "-home-runner-work-repo"), { recursive: true });
+    writeFileSync(join(projects, "-home-runner-work-repo", `${id}.jsonl`), `${line}\n`);
+    writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionId: id }] }, projects);
+    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    assert.equal(summary.transcript, "read");
+    assert.deepEqual(summary.invoked, ["upstream:tdd"]);
+  });
+
+  it("never reads outside the projects folder for a session ID that isn't an ID", () => {
+    const runDir = join(dir, "summary-bad-id");
+    const projects = join(dir, "claude-projects-2");
+    mkdirSync(join(projects, "p"), { recursive: true });
+    writeFileSync(join(dir, "outside.jsonl"), `${line}\n`);
+    writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionId: "../../outside" }] }, projects);
+    assert.equal(JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8")).transcript, "missing");
+  });
+
   it("says so when the transcript is missing, and still writes the summary", () => {
     const runDir = join(dir, "summary-missing");
     writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } }, { iterations: [{ sessionFilePath: join(dir, "nowhere.jsonl") }] });

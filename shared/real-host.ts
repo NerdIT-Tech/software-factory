@@ -2,8 +2,8 @@
 // Each workflow job builds one with the credentials it holds. A job that holds
 // no push credential gets a host whose push and create calls throw.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Output, claudeCode, run } from "@ai-hero/sandcastle";
 import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
@@ -194,8 +194,31 @@ export const RUN_SUMMARY_FILE = "run-summary.json";
 
 /** What the host needs from a run to sum it up. A run that the runner stopped has none of it. */
 export interface FinishedRun {
-  readonly iterations: readonly { readonly sessionFilePath?: string }[];
+  readonly iterations: readonly { readonly sessionId?: string; readonly sessionFilePath?: string }[];
   readonly completionSignal?: string;
+}
+
+/** Where Claude Code keeps its session transcripts, one folder per project. */
+function claudeProjectsDir(): string {
+  return join(process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "projects");
+}
+
+const SESSION_ID = /^[A-Za-z0-9-]{1,100}$/;
+
+/**
+ * Returns the transcript of one iteration. The runner copies a session only
+ * from a sandbox it mounts, and the factory runs without one, so the host
+ * also looks for the file that Claude Code wrote, `<projects>/<folder>/<id>.jsonl`.
+ */
+function transcriptOf(iteration: FinishedRun["iterations"][number], projectsDir: string): string | undefined {
+  if (iteration.sessionFilePath !== undefined && existsSync(iteration.sessionFilePath)) return iteration.sessionFilePath;
+  const id = iteration.sessionId;
+  if (id === undefined || !SESSION_ID.test(id) || !existsSync(projectsDir)) return undefined;
+  for (const folder of readdirSync(projectsDir, { withFileTypes: true })) {
+    const path = join(projectsDir, folder.name, `${id}.jsonl`);
+    if (folder.isDirectory() && existsSync(path)) return path;
+  }
+  return undefined;
 }
 
 /**
@@ -218,11 +241,11 @@ export async function runRecorded<R extends FinishedRun>(request: AgentRequest, 
  * (R-FACTORY-006). It never throws: a summary that can't be written must not
  * fail a run that succeeded.
  */
-export function writeRunSummary(request: AgentRequest, finished: FinishedRun | undefined): void {
+export function writeRunSummary(request: AgentRequest, finished: FinishedRun | undefined, projectsDir: string = claudeProjectsDir()): void {
   const workspace = request.workspace;
   if (workspace === undefined) return;
   try {
-    const paths = (finished?.iterations ?? []).flatMap((iteration) => (iteration.sessionFilePath !== undefined && existsSync(iteration.sessionFilePath) ? [iteration.sessionFilePath] : []));
+    const paths = (finished?.iterations ?? []).flatMap((iteration) => transcriptOf(iteration, projectsDir) ?? []);
     const lines = paths.flatMap((path) => readFileSync(path, "utf8").split("\n"));
     const summary: RunSummary = {
       role: request.role,
