@@ -222,6 +222,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
       diffFile: io.path("diff.patch"),
       headDir: io.env("HEAD_DIR"),
       outDir: io.dir(),
+      runDir: join(io.dir(), "run"),
       cwd: process.cwd(),
     });
     io.writeJson("review.json", review);

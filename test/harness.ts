@@ -62,7 +62,7 @@ export async function runReview(host: FakeHost, config: RepoConfig, prNumber: nu
   const runId = String(++runs);
   const prepared = await reviewPrepare(host, config, { prNumber });
   if (!prepared.go) return runId;
-  const review = await reviewAgent(host, config, { info: prepared.info, diffFile: "diff.patch", headDir: "pr-head", outDir: "out" });
+  const review = await reviewAgent(host, config, { info: prepared.info, diffFile: "diff.patch", headDir: "pr-head", outDir: "out", runDir: "/run/review" });
   const store = artifacts.get(host) ?? new Map<string, ReviewArtifact>();
   store.set(runId, { info: prepared.info, review });
   artifacts.set(host, store);
