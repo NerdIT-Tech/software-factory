@@ -64,6 +64,14 @@ _Avoid_: risk level, severity
 A workflow step that runs a factory job whose manifest credential is `agent`. It is the only step where a model runs and the only step that holds the model credential.
 _Avoid_: model step, AI step
 
+**Step**:
+One named action in TypeScript that does one thing. A step is deterministic or agentic, and only an agentic step gets the model runner. It isn't a workflow step, which is what the Agent step is. A step lives inside a job and never replaces one, because the job carries the credential boundary.
+_Avoid_: stage, task, action
+
+**Step group**:
+An ordered set of loosely coupled Steps that a job runs, where each Step takes the output of the one before it. When a Step throws, the Step group's error names that Step. It isn't a Stage, which is an issue's lifecycle position.
+_Avoid_: stage, pipeline
+
 **Deterministic job**:
 A factory job that holds no model credential. It is safe to run again, so a second run against the same state changes nothing.
 _Avoid_: script, plain job

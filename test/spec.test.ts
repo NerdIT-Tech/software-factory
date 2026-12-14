@@ -292,6 +292,27 @@ describe("the spec flow", () => {
     assert.equal((await host.issues.list(LABELS.candidate)).filter((issue) => issue.labels.includes(scopeLabel("gadget"))).length, 1);
   });
 
+  it("returns the runner's error message as the only problem when the specifier crashes", async () => {
+    const { host, number } = setup();
+    host.script("specifier", () => {
+      throw new Error("the runner died");
+    });
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    assert.deepEqual(await specAgent(host, config, { issue: fetched.issue }), { ok: false, problems: ["the runner died"] });
+  });
+
+  it("returns one problem when the specifier writes no spec", async () => {
+    const { host, number } = setup();
+    host.script("specifier", () => "<specs></specs>");
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    assert.deepEqual(await specAgent(host, config, { issue: fetched.issue }), {
+      ok: false,
+      problems: ["the output has no <spec> block inside <specs>"],
+    });
+  });
+
   it("skips an issue that isn't waiting for a spec", async () => {
     const { host, number } = setup();
     host.issue(number).labels = [LABELS.candidate];
