@@ -134,6 +134,8 @@ export interface FactoryHost {
     /** Lists up to `limit` open issues, the most recently updated first. Throws when the list can't be read. */
     listRecentlyUpdated(limit: number): Promise<OpenIssueSummary[]>;
     setBody(number: number, body: string): Promise<void>;
+    /** Replaces the issue's title. */
+    setTitle(number: number, title: string): Promise<void>;
     /**
      * Opens an issue with `labels` and, when `issueType` is set, that Issue type.
      * Creates any factory label the repository lacks. Returns its number.

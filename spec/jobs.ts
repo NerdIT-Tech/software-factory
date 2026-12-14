@@ -108,15 +108,20 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   if (!repeated) {
     await applyEvent(host, issue.number, "spec-finished");
   }
+  // The config lists no scopes, so a scope is known from the run's Specs or from the issue's own scope labels.
+  const runScopes = new Set((result.specs ?? []).map((spec) => spec.scope));
+  const knownScopes = (name: string): boolean => runScopes.has(name) || current.labels.includes(scopeLabel(name));
+  const titleNotes: string[] = [];
+  const parentTitle = await syncTitle(host, current, first.scope, knownScopes, titleNotes);
   await syncScopeLabel(host, current, first.scope);
   // A retry must not open an issue twice, so reuse the open candidate that already carries this split's note and scope.
   const openCandidates = await host.issues.list(LABELS.candidate);
   const opened: number[] = [];
   // Each issue that holds a Spec is the Parent of that Spec's Stories.
-  const parents: { number: number; title: string; spec: ScopedSpec }[] = [{ number: issue.number, title: issue.title, spec: first }];
+  const parents: { number: number; title: string; spec: ScopedSpec }[] = [{ number: issue.number, title: parentTitle, spec: first }];
   for (const spec of others) {
     const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && isSplitFrom(issue.number, other.body));
-    const title = `${issue.title} (${spec.scope})`;
+    const title = `${stripScopeSuffixes(current.title, knownScopes).title} (${spec.scope})`;
     const number =
       found?.number ??
       (await host.issues.create({
@@ -137,10 +142,40 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
     storyNotes.push(...notes);
     opening.push({ number: parent.number, stories: numbers });
   }
-  const skipped = [...storyNotes, ...(await writeLinks(host, [...planLinks(issue.number, [first, ...others], opened), ...storyLinks]))];
+  const skipped = [...titleNotes, ...storyNotes, ...(await writeLinks(host, [...planLinks(issue.number, [first, ...others], opened), ...storyLinks]))];
   // A repeat run already told the reader; a second comment would only duplicate it.
   if (!repeated) {
     await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped, parents: opening }));
+  }
+}
+
+/** Returns `title` without its trailing ` (<scope>)` suffixes that name a known scope, and the scope of the last of them. */
+function stripScopeSuffixes(title: string, known: (scope: string) => boolean): { readonly title: string; readonly lastScope: string | undefined } {
+  let stripped = title;
+  let lastScope: string | undefined;
+  for (;;) {
+    const match = /^(.*\S) \(([^()]+)\)$/.exec(stripped);
+    if (match?.[1] === undefined || match[2] === undefined || !known(match[2])) return { title: stripped, lastScope };
+    lastScope ??= match[2];
+    stripped = match[1];
+  }
+}
+
+/**
+ * Replaces the scope suffix of the issue's title with `scope` when the suffix names another known scope.
+ * A title without a known suffix stays as it is. A failed edit adds a note and never fails the job.
+ * Returns the title that the issue holds afterwards.
+ */
+async function syncTitle(host: FactoryHost, issue: Issue, scope: string, known: (scope: string) => boolean, notes: string[]): Promise<string> {
+  const { title: stripped, lastScope } = stripScopeSuffixes(issue.title, known);
+  if (lastScope === undefined || lastScope === scope) return issue.title;
+  const title = `${stripped} (${scope})`;
+  try {
+    await host.issues.setTitle(issue.number, title);
+    return title;
+  } catch (error) {
+    notes.push(`#${issue.number}: its title stays ${JSON.stringify(issue.title)}, because the title edit failed: ${error instanceof Error ? error.message : String(error)}.`);
+    return issue.title;
   }
 }
 

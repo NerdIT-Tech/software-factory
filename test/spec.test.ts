@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { splitNote } from "../spec/apply-comment.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
 import { STORY_MARKER } from "../shared/relationships.ts";
@@ -932,4 +933,109 @@ describe("a split into Stories through the whole flow (R-FACTORY-005)", () => {
       assert.deepEqual(subIssues(host, number), []);
     });
   }
+});
+
+describe("the scope suffix in an issue's title", () => {
+  const scoped = (scope: string): ScopedSpec => ({ text: GOOD, scope, blockedBy: { specIndexes: [], issues: [] }, stories: [] });
+  const resultFor = (...scopes: string[]): SpecResult => ({ ok: true, problems: [], specs: scopes.map(scoped) });
+
+  /** An issue with `title` that carries `labels`, and a host that knows no other issue. */
+  function titled(title: string, labels: string[] = []): { host: FakeHost; number: number } {
+    const host = new FakeHost();
+    const number = host.addIssue({ title, body: "it is slow", labels: [LABELS.spec, ...labels] });
+    return { host, number };
+  }
+
+  async function apply(host: FakeHost, number: number, result: SpecResult): Promise<void> {
+    await specApply(host, { issue: await host.issues.view(number), result });
+  }
+
+  it("gives a split of a split one scope suffix, and a respec the issue's new scope", async () => {
+    const split = titled("Make it fast (implement)", [scopeLabel("implement")]);
+    await apply(split.host, split.number, resultFor("implement", "cli"));
+    assert.equal(split.host.issue(split.number + 1).title, "Make it fast (cli)");
+
+    const respec = titled("Make it fast (cli)", [scopeLabel("cli")]);
+    await apply(respec.host, respec.number, resultFor("implement"));
+    assert.equal(respec.host.issue(respec.number).title, "Make it fast (implement)");
+  });
+
+  it("strips two stacked scope suffixes from the source title of an extra Spec", async () => {
+    const { host, number } = titled("Make it fast (widget) (gadget)", [scopeLabel("widget")]);
+    await apply(host, number, resultFor("gadget", "gizmo"));
+    assert.equal(host.issue(number).title, "Make it fast (widget) (gadget)");
+    assert.equal(host.issue(number + 1).title, "Make it fast (gizmo)");
+  });
+
+  it("opens the Stories of a Parent under the title that the Parent holds after the change", async () => {
+    const { host, number } = titled("Make it fast (cli)", [scopeLabel("cli")]);
+    const result: SpecResult = {
+      ok: true,
+      problems: [],
+      specs: [{ ...scoped("implement"), stories: [{ title: "Cache it", text: GOOD, blockedBy: { specIndexes: [], issues: [] } }] }],
+    };
+    await apply(host, number, result);
+    assert.equal(host.issue(number).title, "Make it fast (implement)");
+    const [story] = [...host.parentStore.entries()].filter(([, parent]) => parent === number).map(([child]) => child);
+    assert.ok(story !== undefined);
+    assert.match(host.issue(story).title, /^Make it fast \(implement\): Cache it$/);
+  });
+
+  it("leaves the title when a respec keeps the scope", async () => {
+    const { host, number } = titled("Make it fast (cli)", [scopeLabel("cli")]);
+    await apply(host, number, resultFor("cli"));
+    assert.equal(host.issue(number).title, "Make it fast (cli)");
+  });
+
+  it("leaves a title with no scope suffix as it is on a respec and gives an extra Spec one suffix", async () => {
+    const { host, number } = titled("Make it fast", [scopeLabel("cli")]);
+    await apply(host, number, resultFor("implement", "gadget"));
+    assert.equal(host.issue(number).title, "Make it fast");
+    assert.equal(host.issue(number + 1).title, "Make it fast (gadget)");
+  });
+
+  it("keeps parentheses that name no known scope on both paths", async () => {
+    const { host, number } = titled("Make it fast (see #12)", [scopeLabel("cli")]);
+    await apply(host, number, resultFor("implement", "gadget"));
+    assert.equal(host.issue(number).title, "Make it fast (see #12)");
+    assert.equal(host.issue(number + 1).title, "Make it fast (see #12) (gadget)");
+  });
+
+  it("makes no further title change and opens no extra issue when the apply step repeats on one result", async () => {
+    const { host, number } = titled("Make it fast (cli)", [scopeLabel("cli")]);
+    const result = resultFor("implement", "gadget");
+    await apply(host, number, result);
+    const titles = () => [number, number + 1].map((n) => host.issue(n).title);
+    const once = titles();
+    assert.deepEqual(once, ["Make it fast (implement)", "Make it fast (gadget)"]);
+    const edits: string[] = [];
+    const setTitle = host.issues.setTitle;
+    host.issues.setTitle = async (n, title) => {
+      edits.push(title);
+      await setTitle(n, title);
+    };
+    await apply(host, number, result);
+    assert.deepEqual(titles(), once);
+    assert.deepEqual(edits, []);
+    assert.equal((await host.issues.list(scopeLabel("gadget"))).length, 1);
+  });
+
+  it("keeps the title of a candidate that a retry reuses", async () => {
+    const { host, number } = titled("Make it fast (implement)", [scopeLabel("implement")]);
+    host.addIssue({ title: "A person renamed this", body: splitNote(number), labels: [LABELS.candidate, scopeLabel("cli")] });
+    await apply(host, number, resultFor("implement", "cli"));
+    assert.equal(host.issue(number + 1).title, "A person renamed this");
+    assert.equal((await host.issues.list(scopeLabel("cli"))).length, 1);
+  });
+
+  it("finishes the job and names the issue in the apply comment when the title edit fails", async () => {
+    const { host, number } = titled("Make it fast (cli)", [scopeLabel("cli")]);
+    host.issues.setTitle = async () => {
+      throw new Error("the title edit failed");
+    };
+    await apply(host, number, resultFor("implement"));
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.equal(host.issue(number).title, "Make it fast (cli)");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /title edit failed/);
+  });
 });
