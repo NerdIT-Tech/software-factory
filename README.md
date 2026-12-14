@@ -28,6 +28,18 @@ Run a job with `npx software-factory <job>` from the adopting repository's root.
 
 The jobs need GitHub CLI (`gh`) v2.94.0 or later, the first release that reads and sets an issue's Issue type.
 
+## Load the roles' Skills locally
+
+The factory's roles load their Skills from this repository's marketplace file, `.claude-plugin/marketplace.json`, which pins each third-party Skill to a commit (R-FACTORY-006). To work from the same Skills as the roles, add the marketplace at the release tag that the adopting repository pins, and install its plugins:
+
+```sh
+claude plugin marketplace add "https://github.com/NerdIT-Tech/software-factory.git#v0.1.0"
+claude plugin install software-factory@software-factory
+claude plugin install mattpocock-skills@software-factory
+```
+
+If you installed `mattpocock-skills` from another marketplace, uninstall that copy first, so that a Skill name resolves to one pinned version. When the adopting repository bumps its tag, remove the marketplace and add it again at the new tag.
+
 ## Develop
 
 ```sh
