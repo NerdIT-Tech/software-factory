@@ -76,7 +76,7 @@ export async function runAddress(host: FakeHost, config: RepoConfig, input: { re
   if (artifact === undefined) throw new Error(`review run ${input.reviewRun} uploaded no result`);
   const prepared = await addressPrepare(host, config, { prNumber: input.pr, artifact });
   if (!prepared.go) return;
-  const result = await addressAgent(host, config, { input: prepared.input, headDir: "pr-head" });
+  const result = await addressAgent(host, config, { input: prepared.input, headDir: "pr-head", runDir: "/run/address" });
   const committed = host.branches.has(ADDRESS_REF);
   await addressPublish(host, config, { input: prepared.input, stdout: result.stdout, committed, runUrl: RUN_URL });
 }

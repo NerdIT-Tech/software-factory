@@ -153,7 +153,7 @@ describe("the real host's run workspace (R-FACTORY-006)", () => {
     assert.deepEqual(agentConfig(request), { permissions: { allow: ["Read"], deny: ["Bash(gh:*)"] } });
   });
 
-  it("writes each input file and grants the workspace's Skills for the checkout", async () => {
+  it("writes each input file and grants the workspace's Skills for the checkout and each added directory", async () => {
     const runDir = join(dir, "run");
     let asked: unknown;
     const result = await prepareWorkspace({ ...request, cwd: "/checkout", workspace: { dir: runDir, inputs: { "issue.md": "# Body" }, skills: ["upstream:tdd"] } }, async (input) => {
@@ -161,7 +161,7 @@ describe("the real host's run workspace (R-FACTORY-006)", () => {
       return grant;
     });
     assert.equal(result, grant);
-    assert.deepEqual(asked, { skills: ["upstream:tdd"], runDir, checkout: "/checkout" });
+    assert.deepEqual(asked, { skills: ["upstream:tdd"], runDir, checkouts: ["/checkout", "/extra"] });
     assert.equal(readFileSync(join(runDir, "input", "issue.md"), "utf8"), "# Body");
   });
 

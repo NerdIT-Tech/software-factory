@@ -251,7 +251,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "address:agent"(io, { host, config }) {
-    const result = await addressAgent(host, config, { input: io.readJson<AddressInput>("address.json"), headDir: io.env("HEAD_DIR"), cwd: process.cwd() });
+    const result = await addressAgent(host, config, { input: io.readJson<AddressInput>("address.json"), headDir: io.env("HEAD_DIR"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("address-result.json", result);
   },
 

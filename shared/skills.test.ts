@@ -38,12 +38,13 @@ beforeEach(() => {
   file(join(root, "base", "skills", "writing-standard", "SKILL.md"), "# writing-standard\n");
   file(join(root, "base", "skills", "review-change", "SKILL.md"), "# review-change\n");
   mkdirSync(join(root, "checkout"));
+  mkdirSync(join(root, "head"));
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function grant(skills: readonly string[], fetched: string[] = []) {
-  return grantSkills({ skills, runDir: join(root, "run"), checkout: join(root, "checkout"), marketplace: MARKETPLACE, baseRoot: join(root, "base"), fetch: fakeFetch(fetched) });
+  return grantSkills({ skills, runDir: join(root, "run"), checkouts: [join(root, "checkout"), join(root, "head")], marketplace: MARKETPLACE, baseRoot: join(root, "base"), fetch: fakeFetch(fetched) });
 }
 
 describe("grantSkills", () => {
@@ -82,6 +83,11 @@ describe("grantSkills", () => {
     file(join(root, "checkout", ".claude", "skills", "grill-me", "SKILL.md"));
     file(join(root, "checkout", ".claude", "commands", "ship.md"));
     assert.deepEqual((await grant(["upstream:tdd"])).settings.skillOverrides, { "grill-me": "off", ship: "off" });
+  });
+
+  it("turns off the Skills of an added directory, such as the pull request's head", async () => {
+    file(join(root, "head", ".claude", "skills", "planted", "SKILL.md"));
+    assert.deepEqual((await grant(["upstream:tdd"])).settings.skillOverrides, { planted: "off" });
   });
 
   it("refuses a plugin that the marketplace doesn't list", async () => {
