@@ -15,6 +15,7 @@ import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf } from "../shared/lifecycle.ts";
 import { storiesOf } from "../shared/relationships.ts";
+import { stripScopeSuffixes } from "../shared/scope-suffix.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { isSplitFrom, specCommentText, splitNote } from "./apply-comment.ts";
@@ -151,18 +152,6 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   // A repeat run already told the reader; a second comment would only duplicate it.
   if (!repeated) {
     await host.issues.comment(issue.number, await specCommentText(host, { origin: issue.number, opened, openCandidates, skipped, parents: opening }));
-  }
-}
-
-/** Returns `title` without its trailing ` (<scope>)` suffixes that name a known scope, and the scope of the last of them. */
-function stripScopeSuffixes(title: string, known: (scope: string) => boolean): { readonly title: string; readonly lastScope: string | undefined } {
-  let stripped = title;
-  let lastScope: string | undefined;
-  for (;;) {
-    const match = /^(.*\S) \(([^()]+)\)$/.exec(stripped);
-    if (match?.[1] === undefined || match[2] === undefined || !known(match[2])) return { title: stripped, lastScope };
-    lastScope ??= match[2];
-    stripped = match[1];
   }
 }
 
