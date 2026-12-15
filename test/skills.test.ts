@@ -1,7 +1,9 @@
 // Holds the base's Skills and its marketplace file to R-FACTORY-006.
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { skillFormProblems } from "../shared/skill-form.ts";
@@ -16,6 +18,24 @@ describe("the base's Skills (R-FACTORY-006)", () => {
       assert.deepEqual(skillFormProblems(join(SKILLS, name)), []);
     });
   }
+});
+
+describe("the ts-* pack (R-FACTORY-006)", () => {
+  const checker = join(SKILLS, "ts-best-practices", "references", "check_pack.py");
+  // Locally the test skips without Python. In CI a missing Python fails it, so the check never goes unrun.
+  const python = spawnSync("python3", ["--version"]);
+
+  it("gives each rule one home that the ledger names", { skip: process.env["CI"] === undefined && python.status !== 0 }, () => {
+    // The check reads a directory that holds only the pack, so copy the pack's Skills.
+    const pack = mkdtempSync(join(tmpdir(), "ts-pack-"));
+    try {
+      for (const name of readdirSync(SKILLS).filter((entry) => entry.startsWith("ts-"))) cpSync(join(SKILLS, name), join(pack, name), { recursive: true });
+      const result = spawnSync("python3", ["-I", checker, pack], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    } finally {
+      rmSync(pack, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the marketplace file (R-FACTORY-006)", () => {
