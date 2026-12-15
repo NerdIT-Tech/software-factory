@@ -13,7 +13,7 @@ from pathlib import Path
 STATUSES = {"kept", "adapted", "contested", "overridden"}
 RULE_IDS = [f"R{n:02d}" for n in range(1, 51)]
 DASHES = ("\u2014", "\u2013")
-MAX_LINES = 200
+MAX_LINES = 60
 MAX_DESC = 1024
 
 
@@ -74,11 +74,10 @@ def main(root):
 
     found = {}
     for name, path in skills.items():
-        # A skill's rules live in SKILL.md or in references/rules.md.
-        for file in (path, path.parent / "references" / "rules.md"):
-            if not file.exists():
-                continue
-            for rid in re.findall(r"^### (R\d\d)\b", file.read_text(encoding="utf-8"), re.M):
+        # R-FACTORY-006: a skill's rules live in references/rules.md, not in SKILL.md.
+        rules = path.parent / "references" / "rules.md"
+        if rules.exists():
+            for rid in re.findall(r"^### (R\d\d)\b", rules.read_text(encoding="utf-8"), re.M):
                 found.setdefault(rid, []).append(name)
     for rid in RULE_IDS:
         where = found.get(rid, [])

@@ -24,17 +24,11 @@ Load one skill per task, two if the task spans concerns. Loading all eight defea
 
 ## Precedence
 
-1. The project's own tsconfig, lint, and formatter settings win over any rule here (R01).
-2. Rules marked contested or adapted in the ledger are defaults, not mandates. When you overrule one, say so and give the reason in one sentence.
-3. When two rules conflict, follow the one a tool can enforce.
+The project's own settings win, and a rule that a tool can enforce wins a conflict. See [precedence and departures](references/precedence.md).
 
 ## Rule IDs
 
 R01 to R50 keep the numbering of the source guide's table of contents. When reporting a finding or justifying a change, cite the ID, for example "R16: split `render(isCompact)` into two functions". Open `references/ledger.md` when a rule is disputed, or when you need its status (kept, adapted, contested, overridden) and the reason.
-
-## Where this pack departs from its source
-
-The source is a general JavaScript and TypeScript guideline with a browser-performance slant. It cites TSLint (deprecated in favor of typescript-eslint), repeats a few micro-performance claims (fastest loop, raw JS is faster), and in two places contradicts itself (R18 vs R19, R27 vs R08). The ledger marks each of these instead of following them silently. Overridden rules are the ones where this pack chooses differently from the source; check them before trusting the pack on a team that follows the source literally.
 
 ## Install and verify
 
