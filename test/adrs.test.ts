@@ -2,11 +2,12 @@
 // rule lines, unique ids, and citations of ids that exist and still bind.
 
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { textFiles } from "../scripts/tree.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ADRS = join(root, "docs", "adrs");
@@ -81,25 +82,8 @@ export function citationProblems(adrs: Adr[], files: { path: string; text: strin
   return problems;
 }
 
-const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", ".claude"]);
-/** Files whose text names ids as examples or as history. */
-const SKIPPED_FILES = new Set(["CHANGELOG.md", "package-lock.json", "test/adrs.test.ts", "scripts/assign-adr-id.test.ts"]);
-
-function walk(directory: string): string[] {
-  return readdirSync(directory).flatMap((entry) => {
-    if (SKIPPED_DIRECTORIES.has(entry)) return [];
-    const path = join(directory, entry);
-    if (statSync(path).isDirectory()) return walk(path);
-    const name = relative(root, path).split("\\").join("/");
-    return SKIPPED_FILES.has(name) ? [] : [path];
-  });
-}
-
 function treeFiles(): { path: string; text: string }[] {
-  return walk(root).flatMap((path) => {
-    const buffer = readFileSync(path);
-    return buffer.includes(0) ? [] : [{ path: relative(root, path).split("\\").join("/"), text: buffer.toString("utf8") }];
-  });
+  return textFiles(root).map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 }
 
 const adrs = readdirSync(ADRS).filter((name) => name.endsWith(".md")).map((file) => readAdr(file));

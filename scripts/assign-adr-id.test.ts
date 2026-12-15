@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { assignAdrId, fillPlaceholder } from "./assign-adr-id.ts";
+import { assignAdrId, fillPlaceholder, planAssignment } from "./assign-adr-id.ts";
 
 let root: string;
 
@@ -61,6 +61,12 @@ describe("npm run adr:assign (R-FACTORY-007)", () => {
     rmSync(join(root, "docs/adrs/NNNN-second.md"));
     rmSync(join(root, "docs/adrs/NNNN-draft.md"));
     assert.throws(() => assignAdrId(root), /exactly one draft/);
+  });
+
+  it("plans without changing the tree, so a failed pull request update leaves the draft for a rerun", () => {
+    assert.equal(planAssignment(root).id, "R-FACTORY-007");
+    assert.ok(existsSync(join(root, "docs/adrs/NNNN-draft.md")));
+    assert.equal(read("shared/code.ts"), "// Follows R-FACTORY-NNN and R-FACTORY-006.\n");
   });
 
   it("fills the placeholder in a pull request title and body", () => {
