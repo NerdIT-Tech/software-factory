@@ -155,11 +155,14 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
   const drafts: SpecDraft[] = [];
   // The Story template is a fixed file, so it loads only when a spec has Stories.
   const storyTemplate = input.specs.some((spec) => spec.stories.length > 0) ? loadTemplate(STORY_TEMPLATE, repoValues(config)) : undefined;
-  for (const spec of input.specs) {
+  for (const [index, spec] of input.specs.entries()) {
     const stories = storyTemplate === undefined || spec.stories.length === 0 ? undefined : { stories: spec.stories, template: storyTemplate, parent: template.name };
     const problems = await specProblems(spec.text, template.required, config, host.git.revision("HEAD"), stories);
     if (spec.issueType !== undefined && !issueTypeNames(config).includes(spec.issueType)) {
       problems.push(`the type attribute names "${spec.issueType}", which no key of commitTypes or spec.templates names`);
+    }
+    if (index > 0 && spec.issueType !== undefined) {
+      problems.push("the type attribute belongs on the first spec tag only");
     }
     drafts.push({ ...spec, problems });
   }

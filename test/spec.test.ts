@@ -163,6 +163,15 @@ describe("the spec flow", () => {
     assert.equal(host.issue(number).issueType, undefined);
   });
 
+  it("fails the spec check on a type attribute on a later spec tag", async () => {
+    const { host, number } = setup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    host.script("specifier", specs(["", GOOD], [' type="Bug"', GADGET]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /first/);
+  });
+
   it("opens a Story and an extra Spec issue with the Issue type that the run set", async () => {
     const { host, number } = setup();
     host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
