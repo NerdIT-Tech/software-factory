@@ -25,7 +25,7 @@ Each stage's output is a section of `review.md`. Do not start a stage until the 
 | 04 async-errors | Is every promise awaited and every failure visible? | ts-async-and-errors |
 | 05 readability | Do names, comments, and declarations say what they mean? | ts-readability |
 
-Add ts-modules-and-structure if the diff moves files or adds configuration, and ts-web-delivery if the code runs in a browser. If the gate fails, stop after stage 01 and report; reviewing style on a broken build wastes the reviewer's time.
+Add ts-modules-and-structure if the diff moves files or adds configuration, and ts-web-delivery if the code runs in a browser. If the run can't execute commands, stage 01 reads the CI results for the change instead and says so in the review. If the gate fails, stop after stage 01 and report; reviewing style on a broken build wastes the reviewer's time.
 
 ## Process
 
