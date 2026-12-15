@@ -2,7 +2,7 @@
 
 A state-changing command rewrites files, or changes external state such as an
 issue, a label, or a pull request. A reviewer reports only the lines that a
-change touched, so it finds one failure window for each round. Ask for every
+change touched, so the reviewer finds one failure window for each round. Ask for every
 failure window in the Spec, so that the implementer builds against all of them
 in the first pull request.
 
