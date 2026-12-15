@@ -20,6 +20,8 @@ One job: pick the ts-* skill that fits the task, then get out of the way. This f
 | Browser code: DOM, script loading, bundle size, main-thread work | ts-web-delivery |
 | Reviewing a diff or file end to end | ts-review (it calls the others in order) |
 
+A run can load only the Skills that its Role contract grants and names (R-FACTORY-006), so a Role contract that adopts this router must name each Skill it routes to.
+
 Load one skill per task, two if the task spans concerns. Loading all eight defeats the point: each skill is sized so that its rules plus the code under change fit comfortably in context.
 
 ## Precedence
