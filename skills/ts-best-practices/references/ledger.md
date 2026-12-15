@@ -13,8 +13,8 @@ Source: andredesousa/typescript-best-practices (MIT). Each rule's text lives in 
 |---|---|---|---|---|
 | R01 | Follow conventions | ts-project-setup | kept | Encode the team's style in linter and formatter config; the source suggests the Airbnb guide as a base. |
 | R02 | Testing | ts-project-setup | kept | New features and modules ship with tests. |
-| R03 | Strict configuration | ts-project-setup | adapted | The source says strict covers four flags; it covers more (see skill). Source flag list kept. |
-| R04 | Avoid any, type everything | ts-type-design | adapted | Ban on untyped any kept. Pack annotates boundaries and lets inference handle locals, where the source leans toward annotating everything. |
+| R03 | Strict configuration | ts-project-setup | adapted | The source sets `strict` plus three extra flags; `strict` itself covers eight (see skill). Source flag list kept. |
+| R04 | Avoid any, prefer unknown | ts-type-design | adapted | Ban on untyped any kept. Pack annotates boundaries and lets inference handle locals, where the source leans toward annotating everything. |
 | R05 | Strings should be safe | ts-type-design | kept | Literal unions instead of string. |
 | R06 | Call things by their name | ts-readability | kept | Names state intent, not a hard-coded value. |
 | R07 | Use utility types | ts-type-design | kept | Derive types; split only along domain lines. |

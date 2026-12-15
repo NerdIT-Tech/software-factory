@@ -32,11 +32,11 @@ R01 to R50 keep the numbering of the source guide's table of contents. When repo
 
 ## Install and verify
 
-Keep all nine folders together in one skills directory. Cross references use skill names, not paths, so each skill still loads alone, but a lone skill loses this router and the ledger. To verify the pack is internally consistent (every rule has exactly one home, names match folders, descriptions fit): `python3 references/check_pack.py <skills-dir>`.
+Keep all nine folders together in one skills directory. Cross references use skill names, not paths, so each skill still loads alone, but a lone skill loses this router and the ledger. To verify the pack is internally consistent (every rule has exactly one home, names match folders, descriptions fit): `python3 references/check_pack.py <skills-dir>`. This is a manual aid: neither `npm test` nor CI runs it, so run it after you change a rule or the ledger.
 
 ## Attribution
 
-Rules adapted from andredesousa/typescript-best-practices (MIT). Pack structure follows the Interpretable Context Methodology as implemented in RinDig/icm-architect (MIT).
+Rules adapted from andredesousa/typescript-best-practices (MIT). Pack structure follows the Interpretable Context Methodology as implemented in RinDig/icm-architect (MIT). The copyright notices and license text are in [the notices](references/NOTICE.md).
 
 ## Check
 
