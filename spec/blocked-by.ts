@@ -65,7 +65,7 @@ function readAttributes(attributes: string, position: number): { blockedBy: Bloc
     const match = pairs.exec(rest);
     const name = match?.[1];
     if (match === null || name === undefined || (name !== "type" && name !== "blocked-by") || seen.has(name)) {
-      return `spec ${position} has a malformed <spec> tag: the only attributes it may have are blocked-by and type, each once; ${USAGE}`;
+      return `spec ${position} has a malformed <spec> tag: the only attributes it may have are blocked-by and type, each once, such as <spec type="Bug" blocked-by="1">; ${USAGE}`;
     }
     seen.add(name);
     if (name === "type") {
