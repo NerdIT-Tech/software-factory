@@ -70,6 +70,7 @@ function main(): void {
   const pr = process.argv[2];
   const plan = planAssignment(root);
   const { id, fileName } = plan;
+  // Neither order is atomic. A rerun after a failure plans from the tree, so it picks the same id and fills the same text again.
   // Update the pull request first, so a failed `gh` call leaves the draft in place for a rerun.
   if (pr !== undefined) {
     const { title, body } = JSON.parse(gh("pr", "view", pr, "--json", "title,body")) as { title: string; body: string };
