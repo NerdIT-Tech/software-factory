@@ -10,7 +10,7 @@ One job: make failures visible and concurrency intentional.
 ## Inputs
 
 - Working (this task): the async or error-handling code under change, and who calls it.
-- Reference (every run): the rules below. R36 keeps the source's advice but not its speed claim.
+- Reference (every run): [the rules](references/rules.md). R36 keeps the source's advice but not its speed claim.
 
 ## Process
 

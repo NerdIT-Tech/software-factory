@@ -10,7 +10,7 @@ One job: get browser-bound TypeScript to the user quickly without blocking the m
 ## Inputs
 
 - Working (this task): the front-end entry points, the HTML that loads them, bundler config, and a performance measurement if one exists.
-- Reference (every run): the rules below. R43 is contested; R39 is adapted.
+- Reference (every run): [the rules](references/rules.md). R43 is contested; R39 is adapted.
 
 ## Process
 

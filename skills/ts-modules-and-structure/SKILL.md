@@ -10,7 +10,7 @@ One job: decide where code lives and how it is configured, so changes stay local
 ## Inputs
 
 - Working (this task): the module or folder tree, plus any config and environment access.
-- Reference (every run): the rules below. R12 is contested.
+- Reference (every run): [the rules](references/rules.md). R12 is contested.
 
 ## Process
 

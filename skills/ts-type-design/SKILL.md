@@ -10,7 +10,7 @@ One job: make illegal states hard to express, and make sure data from outside is
 ## Inputs
 
 - Working (this task): the code or module whose types are changing, plus any external data shape (API sample, schema, env list).
-- Reference (every run): the rules below.
+- Reference (every run): [the rules](references/rules.md).
 
 ## Process
 

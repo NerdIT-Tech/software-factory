@@ -10,7 +10,7 @@ One job: shape functions so each does one thing, is easy to test, and reads top 
 ## Inputs
 
 - Working (this task): the functions under change and their call sites.
-- Reference (every run): the rules below. R18 and R34 are contested; say when you overrule them.
+- Reference (every run): [the rules](references/rules.md). R18 and R34 are contested; say when you overrule them.
 
 ## Process
 

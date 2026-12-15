@@ -10,7 +10,7 @@ One job: turn "is this good TypeScript" into a short, ordered list of findings a
 ## Inputs
 
 - Working (this run): the diff or files to review, and the project's tsconfig and lint config.
-- Reference (every run): the ts-* skill named in each stage below. Load a stage's skill only when you reach that stage.
+- Reference (every run): the ts-* skill named in each stage below. Load a stage's skill only when you reach that stage. A Role contract that adopts this Skill must also grant and name every Skill that its stages load (R-FACTORY-006), or the stages can't load them.
 - Template: [the review template](references/review-template.md).
 
 ## Stages

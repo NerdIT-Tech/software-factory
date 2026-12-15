@@ -10,7 +10,7 @@ One job: make the compiler, linter, formatter, and tests do the enforcing so rev
 ## Inputs
 
 - Working (this task): `package.json`, `tsconfig*.json`, the ESLint and formatter config, the test setup.
-- Reference (every run): the rules below. Rule text lives only here; the ledger in ts-best-practices has status and rationale.
+- Reference (every run): [the rules](references/rules.md). Rule text lives only here; the ledger in ts-best-practices has status and rationale.
 
 ## Process
 

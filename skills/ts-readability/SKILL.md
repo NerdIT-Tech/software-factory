@@ -10,7 +10,7 @@ One job: make each line say what it means, so the next reader does not have to r
 ## Inputs
 
 - Working (this task): the code under change.
-- Reference (every run): the rules below. R27 overrides the source guide; see the ledger in ts-best-practices.
+- Reference (every run): [the rules](references/rules.md). R27 overrides the source guide; see the ledger in ts-best-practices.
 
 ## Process
 
