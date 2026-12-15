@@ -144,6 +144,8 @@ export interface FactoryHost {
      */
     create(input: { readonly title: string; readonly body: string; readonly labels: readonly string[]; readonly issueType?: string | undefined }): Promise<number>;
     comment(number: number, body: string): Promise<void>;
+    /** Closes the issue as completed. */
+    close(number: number): Promise<void>;
     /** Applies a label edit, creating any factory label the repository lacks. */
     editLabels(number: number, edit: Edit): Promise<void>;
     /**

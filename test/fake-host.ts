@@ -254,6 +254,11 @@ export class FakeHost implements FactoryHost {
     comment: async (number, body) => {
       this.issue(number).comments.push(body);
     },
+    close: async (number) => {
+      const issue = this.issue(number);
+      issue.state = "closed";
+      issue.closeReason = "completed";
+    },
     editLabels: async (number, edit) => {
       applyEdit(this.issue(number).labels, edit);
     },
