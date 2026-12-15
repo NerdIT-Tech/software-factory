@@ -25,6 +25,7 @@ beforeEach(() => {
   write("docs/adrs/NNNN-draft.md", "---\nid: R-FACTORY-NNN\n---\n# Draft\n");
   write("shared/code.ts", "// Follows R-FACTORY-NNN and R-FACTORY-006.\n");
   write("docs/plan.md", "Read docs/adrs/NNNN-draft.md. Leave NNN and NNNNN alone.\n");
+  write("skills/writing-standard/references/forms.md", "Draft with the `R-FACTORY-NNN` placeholder and a `NNNN-` file name.\n");
   write("node_modules/dep/index.js", "R-FACTORY-NNN\n");
 });
 
@@ -46,6 +47,7 @@ describe("npm run adr:assign (R-FACTORY-007)", () => {
 
     assert.equal(read("docs/adrs/0006-sixth.md"), "---\nid: R-FACTORY-006\n---\nSee R-FACTORY-001.\n");
     assert.equal(read("node_modules/dep/index.js"), "R-FACTORY-NNN\n");
+    assert.equal(read("skills/writing-standard/references/forms.md"), "Draft with the `R-FACTORY-NNN` placeholder and a `NNNN-` file name.\n");
   });
 
   it("skips a number that a retired ADR file holds, so no id is reused", () => {

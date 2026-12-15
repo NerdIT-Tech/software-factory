@@ -26,7 +26,7 @@ Each rule was decided in a ticket of the [Issue relationship model for the facto
 
 ## Verify
 
-The `rg` command catches only a call that removes a link by one of the names it lists, so a removal that uses another name, or a change to a link, passes it. It doesn't check that only `specApply` writes links, or any rule other than the MUST NOT on removing a link. Tests cover the rest. Each relationship Candidate adds its tests and names them here before this ADR becomes `accepted`.
+The `rg` command catches only a call that removes a link by one of the names it lists, so a removal that uses another name, or a change to a link, passes it. It doesn't check that only `specApply` writes links, or any rule other than the MUST NOT on removing a link. Tests cover the rest. Each relationship Candidate adds its tests and names them here.
 
     rg -n 'removeSubIssue|removeBlockedBy|sub_issue.*DELETE' shared spec implement pr-review --glob '!**/*.test.ts' && echo "FAIL: the factory removes a link"
     npm test

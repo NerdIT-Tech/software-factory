@@ -12,7 +12,7 @@ const PLACEHOLDER_NUMBER = "NNNN";
 const ADRS = "docs/adrs";
 
 /** Files that name the placeholder as text, and so stay as they are. */
-const SKIPPED_FILES = ["docs/adrs/0007-adr-process.md", "scripts/assign-adr-id.ts"];
+const SKIPPED_FILES = ["docs/adrs/0007-adr-process.md", "scripts/assign-adr-id.ts", "skills/writing-standard/references/forms.md"];
 
 export interface Assignment {
   id: string;
