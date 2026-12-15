@@ -1,6 +1,6 @@
 ---
 id: R-FACTORY-007
-applies_to: ["docs/adrs/**", "AGENTS.md", ".factory/config.ts", "test/adrs.test.ts", "scripts/assign-adr-id.ts"]
+applies_to: ["docs/adrs/**", "AGENTS.md", ".factory/config.ts", "test/adrs.test.ts", "scripts/assign-adr-id.ts", "scripts/assign-adr-id.test.ts", "scripts/tree.ts"]
 status: accepted
 ---
 

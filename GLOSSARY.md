@@ -61,7 +61,7 @@ One line of an ADR that starts with `MUST:`, `MUST NOT:`, or `SHOULD:`. An agent
 _Avoid_: guideline, policy, requirement
 
 **ADR status**:
-The one value in an ADR's `status` field: `proposed`, `accepted`, `superseded`, or `deprecated`. It says whether the ADR binds. Every status binds except `proposed`, `superseded`, and `deprecated`. It isn't a Stage, which is an issue's lifecycle position.
+The one value in an ADR's `status` field: `proposed`, `accepted`, `superseded`, or `deprecated`. It says whether the ADR binds. `AGENTS.md` says which statuses bind. It isn't a Stage, which is an issue's lifecycle position.
 _Avoid_: stage, state, phase
 
 **Stage**:
