@@ -13,7 +13,7 @@ import { branchFor } from "../shared/branch.ts";
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
-import { applyEvent, formatIssue, type Issue } from "../shared/issue.ts";
+import { applyEvent, implementContext, type Issue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
 import { contractRequiredSkills, loadPrompt, repoValues } from "../shared/prompt.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
@@ -74,6 +74,7 @@ export async function implementAgent(
   input: { readonly issue: Issue; readonly notesFile: string; readonly runDir: string; readonly cwd?: string },
 ): Promise<RunResult> {
   const { issue } = input;
+  const issueContext = await implementContext(host, issue);
   const prompt = loadPrompt("implementer", {
     ...repoValues(config),
     ISSUE_NUMBER: String(issue.number),
@@ -90,7 +91,7 @@ export async function implementAgent(
         name: `implement-${issue.number}`,
         completionSignals: ALL_SIGNALS,
         idleTimeoutSeconds: 900,
-        workspace: { dir: input.runDir, inputs: { "issue.md": formatIssue(issue) } },
+        workspace: { dir: input.runDir, inputs: { "issue.md": issueContext } },
         ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
       }),
     );
