@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -18,6 +18,29 @@ describe("the base's Skills (R-FACTORY-006)", () => {
       assert.deepEqual(skillFormProblems(join(SKILLS, name)), []);
     });
   }
+});
+
+describe("the write-spec Skill's state-changing requirements (R-FACTORY-006)", () => {
+  const skill = join(SKILLS, "write-spec");
+  const reference = join(skill, "references", "state-changing.md");
+  const text = existsSync(reference) ? readFileSync(reference, "utf8") : "";
+
+  it("routes to the state-changing reference from SKILL.md", () => {
+    assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\]\(references\/state-changing\.md\)/);
+  });
+
+  it("names the three requirements", () => {
+    assert.match(text, /^## .*step order.*stays behind/im);
+    assert.match(text, /^## .*rerun is safe/im);
+    assert.match(text, /^## .*decoy/im);
+  });
+
+  it("holds a sample excerpt with Implementation decisions and a Testing decisions part that names a decoy", () => {
+    const sample = /^## Sample excerpt\n([\s\S]*)$/im.exec(text)?.[1] ?? "";
+    assert.match(sample, /^### Implementation decisions$/m);
+    const testing = /^### Testing decisions\n([\s\S]*?)(?=^### |$(?![\s\S]))/m.exec(sample)?.[1] ?? "";
+    assert.match(testing, /decoy/i);
+  });
 });
 
 describe("the ts-* pack (R-FACTORY-006)", () => {

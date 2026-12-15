@@ -23,3 +23,5 @@ axis.
 For a **missing** or **wrong** finding, quote the Spec line. For a
 **scope-creep** finding, quote the line of the diff instead, and say which part
 of the Spec scope it falls outside.
+
+For a command that changes state, list every failure window in one finding.
