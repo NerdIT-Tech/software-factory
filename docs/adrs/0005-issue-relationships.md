@@ -1,7 +1,7 @@
 ---
 id: R-FACTORY-005
 applies_to: ["shared/relationships.ts", "shared/host.ts", "shared/real-host.ts", "shared/lifecycle.ts", "shared/labels.ts", "spec/**", "implement/**", "pr-review/**", "prompts/specifier.md", "prompts/implementer.md", "prompts/reviewer.md", "prompts/spec-templates/**"]
-status: proposed
+status: accepted
 ---
 
 # The factory reads issue relationships and writes them only in spec
@@ -23,8 +23,6 @@ SHOULD: Add a fixed note to each review that names the linked issue's open Block
 A Dependency or a Parent changes which work can start, so every stage has to read it the same way. One shared function keeps the claim job and the review note from disagreeing. Only `specApply` writes links, and it only adds them, so a link that a person corrected never comes back. A label that mirrors a link would go stale, because GitHub fires no event when a person adds a link or a Blocker in another repository closes. A door records how hard a change is to reverse, not the order of work, and a door can't be lowered (R-FACTORY-002). Counting only marked sub-issues as Stories means a person's own sub-issue never turns a Spec into a Parent that claim would refuse.
 
 Each rule was decided in a ticket of the [Issue relationship model for the factory](https://github.com/NerdIT-Tech/software-factory/issues/45) map, which links the detail.
-
-This ADR stays `proposed` until the pull request for the last relationship Candidate merges. [The relationship ADR text and the stage Candidates](https://github.com/NerdIT-Tech/software-factory/issues/66) lists those Candidates. That last pull request sets this ADR to `accepted`.
 
 ## Verify
 

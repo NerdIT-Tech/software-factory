@@ -88,7 +88,7 @@ export const config: RepoConfig = {
   },
   promptContext: {
     standards:
-      "Read `AGENTS.md`, `GLOSSARY.md`, and every ADR in `docs/adrs/` whose `applies_to` glob matches a path that you change. Cite the rule `id` (for example, `R-FACTORY-001`) wherever a rule decides something.",
+      "Read `AGENTS.md`, `GLOSSARY.md`, and every ADR that `AGENTS.md` says binds and whose `applies_to` glob matches a path that you change. Cite the rule `id` (for example, `R-FACTORY-001`) wherever a rule decides something.",
     testing:
       "Run `npm run typecheck` and `npm test`. Flow tests use the fake host from `testing.ts` and the fixture config in `test/fixture-config.ts`; they never call GitHub or a model.",
     breaking:
