@@ -27,12 +27,17 @@ export function prTitle(type: string, scope: string, issueTitle: string): string
   return title.length <= MAX_TITLE_LENGTH ? title : `${title.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…`;
 }
 
-/** Returns the pull request body: the issue link, the agent's notes, and the attribution line. */
-export function prBody(issueNumber: number, notes: string): string {
+/** Returns the pull request body: the issue link, the preface, the agent's notes, and the attribution line. */
+export function prBody(issueNumber: number, notes: string, preface = ""): string {
   const trimmed = notes.trim();
   const sections = [`Closes #${issueNumber}.`];
+  const lead = preface.trim();
+  if (lead !== "") {
+    sections.push(lead);
+  }
   if (trimmed !== "") {
-    sections.push(`## Notes\n\n${trimmed}`);
+    // Notes that open with their own heading need no wrapper, which would leave an empty `## Notes` section.
+    sections.push(/^#{1,6} /.test(trimmed) ? trimmed : `## Notes\n\n${trimmed}`);
   }
   sections.push("🤖 Generated with [Claude Code](https://claude.com/claude-code)");
   return sections.join("\n\n");

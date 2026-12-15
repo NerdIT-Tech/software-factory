@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { STOP_SIGNALS } from "../implement/outcome.ts";
 import { branchFor } from "../shared/branch.ts";
 import { implementClaim, implementNextRun } from "../implement/jobs.ts";
+import { prBody } from "../implement/pr-body.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
@@ -181,6 +182,18 @@ describe("the implement flow", () => {
     const pr = host.prForBranch(branchFor(number));
     assert.equal(pr?.title, "feat(tooling): make the widget fast");
     assert.match(pr?.body ?? "", /human review/);
+  });
+
+  it("keeps the review sentence before notes that start with a heading, with no Notes heading", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.script("implementer", builds({ "config/settings.txt": "x" }));
+    await runImplement(host, config, start, { notes: "## What changed\n\nThe widget is fast.\n" });
+    const body = host.prForBranch(branchFor(number))?.body ?? "";
+    assert.doesNotMatch(body, /^## Notes$/m);
+    const review = body.indexOf("This change touches paths that need human review.");
+    const notes = body.indexOf("## What changed\n\nThe widget is fast.");
+    assert.ok(review !== -1 && notes > review, body);
   });
 
   it("refuses a change that spans two scopes", async () => {
@@ -500,5 +513,32 @@ describe("the implement queue and issue relationships (R-FACTORY-005)", () => {
     host.failRelationshipReads = true;
     await assert.rejects(runImplement(host, config, start), /relationship read failed/);
     assert.deepEqual(unchanged(host, number), before);
+  });
+});
+
+describe("prBody", () => {
+  const attribution = "🤖 Generated with [Claude Code](https://claude.com/claude-code)";
+
+  for (const notes of ["## What changed\n\nThe widget is fast.", "\n\n  \n## What changed\n\nThe widget is fast.\n"]) {
+    it(`adds notes that start with a heading without a Notes heading: ${JSON.stringify(notes.slice(0, 12))}`, () => {
+      const body = prBody(7, notes);
+      assert.doesNotMatch(body, /^## Notes$/m);
+      assert.ok(body.startsWith("Closes #7."), body);
+      assert.ok(body.includes("## What changed\n\nThe widget is fast."), body);
+      assert.ok(body.endsWith(attribution), body);
+    });
+  }
+
+  it("wraps notes that don't start with a heading under a Notes heading", () => {
+    assert.equal(prBody(7, "Plain notes.\n"), `Closes #7.\n\n## Notes\n\nPlain notes.\n\n${attribution}`);
+  });
+
+  it("adds no notes section for empty notes", () => {
+    assert.equal(prBody(7, " \n"), `Closes #7.\n\n${attribution}`);
+  });
+
+  it("keeps a preface before notes that start with a heading", () => {
+    const body = prBody(7, "## What changed\n\nDone.", "Needs human review.\n\n");
+    assert.equal(body, `Closes #7.\n\nNeeds human review.\n\n## What changed\n\nDone.\n\n${attribution}`);
   });
 });
