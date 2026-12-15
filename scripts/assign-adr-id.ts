@@ -20,9 +20,9 @@ export interface Assignment {
   fileName: string;
 }
 
-/** Gives every placeholder in `text` the assigned id and file number. */
-export function fillPlaceholder(text: string, { id, fileName }: Assignment): string {
-  return text.replaceAll(PLACEHOLDER_ID, id).replaceAll(`${PLACEHOLDER_NUMBER}-`, `${fileName.slice(0, 4)}-`);
+/** Gives the placeholder id and the draft's own file name their assigned values. Other `NNNN-` text stays. */
+export function fillPlaceholder(text: string, { id, fileName, draft }: Assignment & { draft: string }): string {
+  return text.replaceAll(PLACEHOLDER_ID, id).replaceAll(draft, fileName);
 }
 
 /** Finds the next free id and the draft's new name, without changing anything. Throws unless exactly one draft exists. */
@@ -44,12 +44,12 @@ export function planAssignment(root: string): Assignment & { draft: string } {
 }
 
 /** Renames the draft and fills the placeholder in every text file of the tree. */
-export function applyAssignment(root: string, { draft, ...assignment }: Assignment & { draft: string }): void {
-  renameSync(join(root, ADRS, draft), join(root, ADRS, assignment.fileName));
+export function applyAssignment(root: string, plan: Assignment & { draft: string }): void {
+  renameSync(join(root, ADRS, plan.draft), join(root, ADRS, plan.fileName));
   for (const name of textFiles(root, SKIPPED_FILES)) {
     const path = join(root, name);
     const before = readFileSync(path, "utf8");
-    const after = fillPlaceholder(before, assignment);
+    const after = fillPlaceholder(before, plan);
     if (after !== before) writeFileSync(path, after);
   }
 }

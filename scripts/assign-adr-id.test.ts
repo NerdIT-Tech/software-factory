@@ -24,7 +24,7 @@ beforeEach(() => {
   write("docs/adrs/0006-sixth.md", "---\nid: R-FACTORY-006\n---\nSee R-FACTORY-001.\n");
   write("docs/adrs/NNNN-draft.md", "---\nid: R-FACTORY-NNN\n---\n# Draft\n");
   write("shared/code.ts", "// Follows R-FACTORY-NNN and R-FACTORY-006.\n");
-  write("docs/plan.md", "Read docs/adrs/NNNN-draft.md. Leave NNN and NNNNN alone.\n");
+  write("docs/plan.md", "Read docs/adrs/NNNN-draft.md. Leave NNN, NNNNN, and NNNN-other.md alone.\n");
   write("skills/writing-standard/references/forms.md", "Draft with the `R-FACTORY-NNN` placeholder and a `NNNN-` file name.\n");
   write("node_modules/dep/index.js", "R-FACTORY-NNN\n");
 });
@@ -39,7 +39,7 @@ describe("npm run adr:assign (R-FACTORY-007)", () => {
     assert.ok(!existsSync(join(root, "docs/adrs/NNNN-draft.md")));
     assert.equal(read("docs/adrs/0007-draft.md"), "---\nid: R-FACTORY-007\n---\n# Draft\n");
     assert.equal(read("shared/code.ts"), "// Follows R-FACTORY-007 and R-FACTORY-006.\n");
-    assert.equal(read("docs/plan.md"), "Read docs/adrs/0007-draft.md. Leave NNN and NNNNN alone.\n");
+    assert.equal(read("docs/plan.md"), "Read docs/adrs/0007-draft.md. Leave NNN, NNNNN, and NNNN-other.md alone.\n");
   });
 
   it("leaves other text and dependencies alone", () => {
@@ -78,9 +78,9 @@ describe("npm run adr:assign (R-FACTORY-007)", () => {
   });
 
   it("fills the placeholder in a pull request title and body", () => {
-    const assignment = { id: "R-FACTORY-007", fileName: "0007-draft.md" };
+    const assignment = { id: "R-FACTORY-007", fileName: "0007-draft.md", draft: "NNNN-draft.md" };
 
     assert.equal(fillPlaceholder("feat(docs): add R-FACTORY-NNN", assignment), "feat(docs): add R-FACTORY-007");
-    assert.equal(fillPlaceholder("See NNNN-draft.md.", assignment), "See 0007-draft.md.");
+    assert.equal(fillPlaceholder("See NNNN-draft.md and NNNN-other.md.", assignment), "See 0007-draft.md and NNNN-other.md.");
   });
 });
