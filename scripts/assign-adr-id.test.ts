@@ -56,6 +56,12 @@ describe("npm run adr:assign (R-FACTORY-007)", () => {
     assert.equal(assignAdrId(root).id, "R-FACTORY-010");
   });
 
+  it("refuses when no three-digit id is left", () => {
+    write("docs/adrs/0999-last.md", "---\nid: R-FACTORY-999\n---\n");
+
+    assert.throws(() => assignAdrId(root), /No free id/);
+  });
+
   it("refuses when there is no draft or more than one", () => {
     write("docs/adrs/NNNN-second.md", "---\nid: R-FACTORY-NNN\n---\n");
     assert.throws(() => assignAdrId(root), /exactly one draft/);

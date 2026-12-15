@@ -37,6 +37,8 @@ export function planAssignment(root: string): Assignment & { draft: string } {
     return match?.[1] === undefined ? [] : [Number(match[1])];
   });
   const number = String(Math.max(0, ...taken) + 1).padStart(4, "0");
+  // An id has three digits, so the file number can't pass 0999.
+  if (Number(number) > 999) throw new Error(`No free id is left after R-FACTORY-999.`);
   const draft = drafts[0] as string;
   return { draft, id: `R-FACTORY-${number.slice(1)}`, fileName: `${number}${draft.slice(PLACEHOLDER_NUMBER.length)}` };
 }
