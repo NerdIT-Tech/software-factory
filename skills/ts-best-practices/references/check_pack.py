@@ -44,7 +44,8 @@ def main(root):
         desc = meta.get("description", "")
         if not desc or len(desc) > MAX_DESC:
             errors.append(f"{name}: description missing or over {MAX_DESC} chars ({len(desc)})")
-        if len(text.splitlines()) > MAX_LINES:
+        # Count lines as shared/skill-form.ts does, so both checks agree at the limit.
+        if len(text.split("\n")) > MAX_LINES:
             errors.append(f"{name}: SKILL.md over {MAX_LINES} lines")
 
     for path in root.rglob("*"):

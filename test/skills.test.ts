@@ -22,9 +22,10 @@ describe("the base's Skills (R-FACTORY-006)", () => {
 
 describe("the ts-* pack (R-FACTORY-006)", () => {
   const checker = join(SKILLS, "ts-best-practices", "references", "check_pack.py");
+  // Locally the test skips without Python. In CI a missing Python fails it, so the check never goes unrun.
   const python = spawnSync("python3", ["--version"]);
 
-  it("gives each rule one home that the ledger names", { skip: !existsSync(checker) || python.status !== 0 }, () => {
+  it("gives each rule one home that the ledger names", { skip: process.env["CI"] === undefined && python.status !== 0 }, () => {
     // The check reads a directory that holds only the pack, so copy the pack's Skills.
     const pack = mkdtempSync(join(tmpdir(), "ts-pack-"));
     try {
