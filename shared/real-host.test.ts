@@ -310,3 +310,24 @@ describe("the real host's Issue type write (R-FACTORY-004)", () => {
     assert.equal(recorded, 'api\n--method\nPATCH\nrepos/owner/repo/issues/7\n--input\n-\n{"type":"Bug"}');
   });
 });
+
+describe("the real host's issue close", () => {
+  it("closes the issue as completed", async () => {
+    // A stand-in `gh` on the PATH records its arguments.
+    const bin = mkdtempSync(join(tmpdir(), "fake-gh-"));
+    const record = join(bin, "record.txt");
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${record}'\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const path = process.env["PATH"];
+    process.env["PATH"] = `${bin}:${path ?? ""}`;
+    try {
+      await host().issues.close(7);
+    } finally {
+      if (path === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = path;
+    }
+    const recorded = readFileSync(record, "utf8");
+    rmSync(bin, { recursive: true, force: true });
+    assert.equal(recorded, "issue\nclose\n7\n--reason\ncompleted\n");
+  });
+});
