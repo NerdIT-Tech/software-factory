@@ -20,7 +20,7 @@ Enable `strict`, plus the three extra flags from the source:
 }
 ```
 
-`strict` is an umbrella for eight flags, not only the three that the source adds: `noImplicitAny`, `noImplicitThis`, `alwaysStrict`, `strictNullChecks`, `strictFunctionTypes`, `strictBindCallApply`, `strictPropertyInitialization`, and `useUnknownInCatchVariables`. For a legacy codebase, turn these on individually instead and tighten over time.
+`strict` is an umbrella for at least eight flags, not only the three that the source adds, and newer TypeScript versions add more (for example `strictBuiltinIteratorReturn`). It includes: `noImplicitAny`, `noImplicitThis`, `alwaysStrict`, `strictNullChecks`, `strictFunctionTypes`, `strictBindCallApply`, `strictPropertyInitialization`, and `useUnknownInCatchVariables`. For a legacy codebase, turn these on individually instead and tighten over time.
 
 Beyond the source, worth proposing separately because each one creates new errors: `noUncheckedIndexedAccess` (array and record reads become possibly `undefined`) and `noImplicitOverride`.
 
