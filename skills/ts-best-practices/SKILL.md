@@ -1,6 +1,6 @@
 ---
 name: ts-best-practices
-description: "Entry point and router for writing, reviewing, or refactoring TypeScript. Use this skill first whenever the user asks for TypeScript code, a TypeScript review, a tsconfig or lint setup, type design, or says 'make this TypeScript better', 'clean this up', or 'is this idiomatic TS'. It routes to the focused ts-* skills (project setup, type design, functions and flow, readability, async and errors, modules, web delivery, review) and holds the rule ledger R01 to R50. Load it, then load only the one skill the task needs."
+description: "Entry point and router for writing, reviewing, or refactoring TypeScript. Use this skill first whenever the user asks for TypeScript code, a TypeScript review, a tsconfig or lint setup, type design, or says 'make this TypeScript better', 'clean this up', or 'is this idiomatic TS'. It routes to the focused ts-* skills (project setup, type design, functions and flow, readability, async and errors, modules, web delivery, review) and holds the rule ledger R01 to R50. Load it, then load only the one skill the task needs, or two if the task spans concerns."
 ---
 
 # TypeScript best practices: router
