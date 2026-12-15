@@ -33,4 +33,4 @@ Write all agent output, including replies, commit messages, pull request bodies,
 
 ## ADRs
 
-Before you change or review files, read each ADR in `docs/adrs/` whose `applies_to` glob matches a changed path, and follow its MUST and MUST NOT rules. Cite the rule `id` (for example, `R-FACTORY-002`) in every finding, commit, or pull request that a rule decides.
+Before you change or review files, read each ADR in `docs/adrs/` whose `applies_to` glob matches a changed path and whose `status` binds, and follow its MUST and MUST NOT rules. Every status binds except `proposed`, `superseded`, and `deprecated`. A `proposed` ADR is context when a Spec names it, never a rule to enforce. Report a finding only on a line that the change touched. Cite the rule `id` (for example, `R-FACTORY-002`) in every finding, commit, or pull request that a rule decides. `R-FACTORY-007` sets the ADR process.

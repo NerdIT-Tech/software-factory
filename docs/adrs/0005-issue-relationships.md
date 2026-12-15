@@ -1,7 +1,7 @@
 ---
 id: R-FACTORY-005
 applies_to: ["shared/relationships.ts", "shared/host.ts", "shared/real-host.ts", "shared/lifecycle.ts", "shared/labels.ts", "spec/**", "implement/**", "pr-review/**", "prompts/specifier.md", "prompts/implementer.md", "prompts/reviewer.md", "prompts/spec-templates/**"]
-status: proposed
+status: accepted
 ---
 
 # The factory reads issue relationships and writes them only in spec
@@ -24,11 +24,9 @@ A Dependency or a Parent changes which work can start, so every stage has to rea
 
 Each rule was decided in a ticket of the [Issue relationship model for the factory](https://github.com/NerdIT-Tech/software-factory/issues/45) map, which links the detail.
 
-This ADR stays `proposed` until the pull request for the last relationship Candidate merges. [The relationship ADR text and the stage Candidates](https://github.com/NerdIT-Tech/software-factory/issues/66) lists those Candidates. That last pull request sets this ADR to `accepted`.
-
 ## Verify
 
-The `rg` command catches only a call that removes a link by one of the names it lists, so a removal that uses another name, or a change to a link, passes it. It doesn't check that only `specApply` writes links, or any rule other than the MUST NOT on removing a link. Tests cover the rest. Each relationship Candidate adds its tests and names them here before this ADR becomes `accepted`.
+The `rg` command catches only a call that removes a link by one of the names it lists, so a removal that uses another name, or a change to a link, passes it. It doesn't check that only `specApply` writes links, or any rule other than the MUST NOT on removing a link. Tests cover the rest. Each relationship Candidate adds its tests and names them here.
 
     rg -n 'removeSubIssue|removeBlockedBy|sub_issue.*DELETE' shared spec implement pr-review --glob '!**/*.test.ts' && echo "FAIL: the factory removes a link"
     npm test

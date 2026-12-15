@@ -40,3 +40,16 @@ replace them.
   `SHOULD:`.
 - In "Why", give the problem and the reason for the choice, not the history of
   the discussion.
+- Start the front matter with `id`, `applies_to`, and `status`. Draft with the
+  `R-FACTORY-NNN` placeholder id and a `NNNN-` file name.
+- End with "Verify", which names the tests that check the rules and the command
+  that runs them. Name what the tests don't cover.
+- Set `status` to one of these:
+  - `proposed`: a draft that doesn't bind. It never merges as `proposed`.
+  - `accepted`: binds now. A person's merge of the pull request is the
+    acceptance.
+  - `superseded`: replaced by a later ADR. Add `superseded_by` with its id.
+  - `deprecated`: retired with no replacement. Give the reason in the pull
+    request body.
+- A replacing ADR says `supersedes` with the old id. The old ADR gains
+  `superseded_by` and keeps its `applies_to`.

@@ -52,9 +52,21 @@ _Avoid_: spec format, spec schema
 GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
 _Avoid_: kind, category
 
+**ADR**:
+A file in `docs/adrs/` that records a decision as Rules. It has an id such as `R-FACTORY-002`, an `applies_to` list of globs, an ADR status, and the sections Why and Verify. A person's merge of the pull request that adds it accepts it.
+_Avoid_: RFC, design doc
+
+**Rule**:
+One line of an ADR that starts with `MUST:`, `MUST NOT:`, or `SHOULD:`. An agent that works on a path in an ADR's `applies_to` follows the Rules of that ADR when its ADR status binds.
+_Avoid_: guideline, policy, requirement
+
+**ADR status**:
+The one value in an ADR's `status` field: `proposed`, `accepted`, `superseded`, or `deprecated`. It says whether the ADR binds. `AGENTS.md` says which statuses bind. It isn't a Stage, which is an issue's lifecycle position.
+_Avoid_: stage, state, phase
+
 **Stage**:
 Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.
-_Avoid_: status, state, phase
+_Avoid_: status (reserve it for ADR status), state, phase
 
 **Blocked**:
 The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent also becomes Blocked when the factory refuses a request for a new Spec because at least one of its Stories is queued, in progress, or closed. The factory's comment names those Stories. Neither requesting a Spec nor queuing moves that Parent forward, and the Parent keeps its current Spec. A person finishes or closes each named Story. The Parent closes when every Story closes, as the Parent entry says.

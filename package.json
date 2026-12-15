@@ -16,6 +16,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "adr:assign": "tsx scripts/assign-adr-id.ts",
     "test": "tsx --test --test-reporter=spec \"**/*.test.ts\" \".factory/**/*.test.ts\""
   },
   "devDependencies": {
