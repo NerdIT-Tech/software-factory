@@ -46,4 +46,4 @@ Lead with the problem, not with praise. Be specific and constructive, in the ton
 
 ## Check
 
-The person reads `review.md` top to bottom before any edit is made. Apply only the findings they accept; the next step reads whatever is left in the file.
+`review.md` exists, and every finding has a severity, a file and line, a rule ID from R01 to R50, and a concrete fix. The review lists what it did not verify. A person then reads `review.md` and applies only the findings they accept.

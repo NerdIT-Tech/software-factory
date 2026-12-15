@@ -29,4 +29,4 @@ A minimal config diff, plus a table of "flag, new errors it surfaces" if the cod
 
 ## Check
 
-Read the diff and the error table. Pick the flag order; do not let the agent bulk-enable flags in a legacy repo.
+For a codebase that is not yet strict, the error table lists each flag that the config diff enables, with the new errors it surfaces. The diff enables no flag that the table doesn't list, and it never enables all flags at once in a legacy repo. A person then picks the flag order.
