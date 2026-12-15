@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -287,5 +287,26 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
 
   it("writes nothing for a run without a workspace", () => {
     assert.doesNotThrow(() => writeRunSummary(base, { iterations: [] }));
+  });
+});
+
+describe("the real host's Issue type write (R-FACTORY-004)", () => {
+  it("sends a PATCH with the type to the issue's REST path", async () => {
+    // A stand-in `gh` on the PATH records its arguments and its standard input.
+    const bin = mkdtempSync(join(tmpdir(), "fake-gh-"));
+    const record = join(bin, "record.txt");
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${record}'\ncat >> '${record}'\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const path = process.env["PATH"];
+    process.env["PATH"] = `${bin}:${path ?? ""}`;
+    try {
+      await host().issues.setIssueType(7, "Bug");
+    } finally {
+      if (path === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = path;
+    }
+    const recorded = readFileSync(record, "utf8");
+    rmSync(bin, { recursive: true, force: true });
+    assert.equal(recorded, 'api\n--method\nPATCH\nrepos/owner/repo/issues/7\n--input\n-\n{"type":"Bug"}');
   });
 });

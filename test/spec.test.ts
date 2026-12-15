@@ -138,6 +138,57 @@ describe("the spec flow", () => {
     assert.match(host.agentCalls[0]?.workspace?.inputs["template.md"] ?? "", /### User stories/);
   });
 
+  it("sets the Issue type that the first spec names on an issue that has none", async () => {
+    const { host, number } = setup();
+    host.script("specifier", specs([' type="Bug"', GOOD]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.equal(host.issue(number).issueType, "Bug");
+  });
+
+  it("keeps the Issue type that a person set, whatever the spec names", async () => {
+    const { host, number } = setup([], "Feature");
+    host.script("specifier", specs([' type="Bug"', GOOD]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.equal(host.issue(number).issueType, "Feature");
+  });
+
+  it("fails the spec check on a type that no commitTypes or templates key names, and sets no Issue type", async () => {
+    const { host, number } = setup();
+    host.script("specifier", specs([' type="Chore"', GOOD]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /"Chore"/);
+    assert.equal(host.issue(number).issueType, undefined);
+  });
+
+  it("fails the spec check on a type attribute on a later spec tag", async () => {
+    const { host, number } = setup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    host.script("specifier", specs(["", GOOD], [' type="Bug"', GADGET]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /first/);
+  });
+
+  it("opens a Story and an extra Spec issue with the Issue type that the run set", async () => {
+    const { host, number } = setup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    const parent = GOOD.replace(/## Acceptance criteria\n(?:- .*\n)+\n/, "");
+    const storyBody = (title: string) => `<story title="${title}">\n## User story\nAs a user, I want ${title}, so that I wait less.\n\n## Acceptance criteria\n- [ ] It works.\n- [ ] \`make check\` passes.\n- [ ] The \`ci\` workflow passes for \`widget\`.\n</story>`;
+    host.script("specifier", specs([' type="Docs"', `${parent}\n${storyBody("One")}\n${storyBody("Two")}`], ["", GADGET]));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    const children = [...host.parentStore.entries()].filter(([, owner]) => owner === number).map(([child]) => child);
+    assert.equal(children.length, 2);
+    const extra = number + 1;
+    assert.match(host.issue(extra).title, /\(gadget\)$/);
+    for (const created of [...children, extra]) {
+      assert.equal(host.issue(created).issueType, "Docs");
+    }
+  });
+
   it("gives an issue with no template rule the full Spec template", async () => {
     const { host, number } = setup();
     host.script("specifier", reply(BUG));

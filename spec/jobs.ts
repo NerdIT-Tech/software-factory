@@ -111,6 +111,11 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   // The config lists no scopes, so a scope is known from the run's Specs or from the issue's own scope labels.
   const runScopes = new Set((result.specs ?? []).map((spec) => spec.scope));
   const knownScopes = (name: string): boolean => runScopes.has(name) || current.labels.includes(scopeLabel(name));
+  // A type that a person set always wins. The Stories and extra Specs below take the type that the issue holds now.
+  const issueType = current.issueType ?? first.issueType;
+  if (current.issueType === undefined && first.issueType !== undefined) {
+    await host.issues.setIssueType(issue.number, first.issueType);
+  }
   const titleNotes: string[] = [];
   const parentTitle = await syncTitle(host, current, first.scope, knownScopes, titleNotes);
   await syncScopeLabel(host, current, first.scope);
@@ -128,7 +133,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
         title,
         body: composeBody(spec.text, splitNote(issue.number), input.specBase),
         labels: [LABELS.candidate, scopeLabel(spec.scope)],
-        issueType: issue.issueType,
+        issueType,
       }));
     opened.push(number);
     parents.push({ number, title: found?.title ?? title, spec });
@@ -137,7 +142,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   const storyNotes: string[] = [];
   const opening: { number: number; stories: readonly number[] }[] = [];
   for (const parent of parents) {
-    const { numbers, links, notes } = await openStories(host, { number: parent.number, title: parent.title, scope: parent.spec.scope, issueType: issue.issueType }, parent.spec.stories, input.specBase);
+    const { numbers, links, notes } = await openStories(host, { number: parent.number, title: parent.title, scope: parent.spec.scope, issueType }, parent.spec.stories, input.specBase);
     storyLinks.push(...links);
     storyNotes.push(...notes);
     opening.push({ number: parent.number, stories: numbers });
