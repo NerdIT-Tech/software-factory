@@ -136,6 +136,8 @@ export interface FactoryHost {
     setBody(number: number, body: string): Promise<void>;
     /** Replaces the issue's title. */
     setTitle(number: number, title: string): Promise<void>;
+    /** Sets the issue's Issue type to the one named `issueType`. */
+    setIssueType(number: number, issueType: string): Promise<void>;
     /**
      * Opens an issue with `labels` and, when `issueType` is set, that Issue type.
      * Creates any factory label the repository lacks. Returns its number.

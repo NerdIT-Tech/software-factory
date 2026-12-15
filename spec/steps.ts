@@ -21,6 +21,8 @@ export interface ScopedSpec {
   readonly scope: string;
   /** Empty lists when the spec declares no Dependencies. */
   readonly blockedBy: BlockedBy;
+  /** The Issue type that the spec names, checked against the config. The first spec's type is set on an issue that has none. */
+  readonly issueType?: string;
   /** The Stories that the spec splits into, or none. Each opens as a sub-issue of this spec's issue. */
   readonly stories: readonly Story[];
 }
@@ -101,6 +103,11 @@ function specLabel(count: number, index: number): string {
   return count === 1 ? "" : `spec ${index + 1}: `;
 }
 
+/** The Issue type names that the config's `commitTypes` and `spec.templates` rules key on (R-FACTORY-004). */
+function issueTypeNames(config: RepoConfig): string[] {
+  return [...config.commitTypes, ...config.spec.templates].map(([name]) => name);
+}
+
 /** Picks the Spec template for the issue's labels. */
 export const selectTemplate = deterministicStep("select-template", (input: SpecRequest): TemplatedRequest => {
   const { config, ...rest } = input;
@@ -150,7 +157,11 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
   const storyTemplate = input.specs.some((spec) => spec.stories.length > 0) ? loadTemplate(STORY_TEMPLATE, repoValues(config)) : undefined;
   for (const spec of input.specs) {
     const stories = storyTemplate === undefined || spec.stories.length === 0 ? undefined : { stories: spec.stories, template: storyTemplate, parent: template.name };
-    drafts.push({ ...spec, problems: await specProblems(spec.text, template.required, config, host.git.revision("HEAD"), stories) });
+    const problems = await specProblems(spec.text, template.required, config, host.git.revision("HEAD"), stories);
+    if (spec.issueType !== undefined && !issueTypeNames(config).includes(spec.issueType)) {
+      problems.push(`the type attribute names "${spec.issueType}", which no key of commitTypes or spec.templates names`);
+    }
+    drafts.push({ ...spec, problems });
   }
   return { context: input.context, drafts, problems: input.problems };
 });
@@ -167,7 +178,7 @@ export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSp
       if (specs.some((spec) => spec.scope === scoped.scope)) {
         problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
       }
-      specs.push({ text: draft.text, scope: scoped.scope, blockedBy: draft.blockedBy, stories: draft.stories });
+      specs.push({ text: draft.text, scope: scoped.scope, blockedBy: draft.blockedBy, stories: draft.stories, ...(draft.issueType === undefined ? {} : { issueType: draft.issueType }) });
     }
   }
   return problems.length === 0 ? { ok: true, problems, specs } : { ok: false, problems };

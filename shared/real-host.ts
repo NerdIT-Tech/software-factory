@@ -339,6 +339,10 @@ export function realHost(options: RealHostOptions): FactoryHost {
       setTitle: async (number, title) => {
         await gh(["issue", "edit", String(number), "--title", title]);
       },
+      // The REST `type` field, because `gh issue edit` may lack `--type`.
+      setIssueType: async (number, issueType) => {
+        await gh(["api", "--method", "PATCH", issuePath(number), "--input", "-"], { input: JSON.stringify({ type: issueType }) });
+      },
       create: async ({ title, body, labels, issueType }) => {
         await ensureLabels(labels);
         const typeArgs = issueType === undefined ? [] : ["--type", issueType];

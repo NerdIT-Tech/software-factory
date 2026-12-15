@@ -24,6 +24,8 @@ export interface Story {
 export interface SpecBlock {
   readonly text: string;
   readonly blockedBy: BlockedBy;
+  /** The Issue type that the tag names in its `type` attribute, or undefined when it has none. Not checked here. */
+  readonly issueType?: string;
   readonly stories: readonly Story[];
 }
 
@@ -51,16 +53,31 @@ function readBlockedBy(declared: string, who: string): BlockedBy | string {
   return { specIndexes, issues };
 }
 
-/** Reads the attributes of one `<spec>` tag. Returns the declared Dependencies, or a problem. */
-function readAttributes(attributes: string, position: number): BlockedBy | string {
-  if (attributes.trim() === "") {
-    return NONE;
+/** Reads the attributes of one `<spec>` tag: an optional `blocked-by` and an optional `type`, each once, in either order. Returns them, or a problem. */
+function readAttributes(attributes: string, position: number): { blockedBy: BlockedBy; issueType?: string } | string {
+  let blockedBy: BlockedBy = NONE;
+  let issueType: string | undefined;
+  const seen = new Set<string>();
+  const pairs = /\s+([\w-]+)="([^"]*)"/y;
+  let rest = attributes;
+  while (rest.trim() !== "") {
+    pairs.lastIndex = 0;
+    const match = pairs.exec(rest);
+    const name = match?.[1];
+    if (match === null || name === undefined || (name !== "type" && name !== "blocked-by") || seen.has(name)) {
+      return `spec ${position} has a malformed <spec> tag: the only attributes it may have are blocked-by and type, each once; ${USAGE}`;
+    }
+    seen.add(name);
+    if (name === "type") {
+      issueType = (match[2] ?? "").trim();
+    } else {
+      const read = readBlockedBy(match[2] ?? "", `spec ${position}`);
+      if (typeof read === "string") return read;
+      blockedBy = read;
+    }
+    rest = rest.slice(match[0].length);
   }
-  const match = /^\s+blocked-by="([^"]*)"\s*$/.exec(attributes);
-  if (match === null) {
-    return `spec ${position} has a malformed <spec> tag: the only attribute it may have is blocked-by; ${USAGE}`;
-  }
-  return readBlockedBy(match[1] ?? "", `spec ${position}`);
+  return issueType === undefined ? { blockedBy } : { blockedBy, issueType };
 }
 
 /** Reads the attributes of one `<story>` tag: a `title`, and an optional `blocked-by`, in either order. Returns the Story's header, or a problem. */
@@ -203,13 +220,13 @@ export function parseSpecBlocks(output: string): { blocks: SpecBlock[]; problems
   const blocks = [...masked.matchAll(/<spec(\s[^>]*)?>([\s\S]*?)<\/spec>/g)].map((match, index): SpecBlock => {
     const tagEnd = match.index + match[0].length - match[2]!.length - "</spec>".length;
     const attributes = output.slice(match.index + "<spec".length, tagEnd - ">".length);
-    const blockedBy = readAttributes(attributes, index + 1);
-    if (typeof blockedBy === "string") {
-      problems.push(blockedBy);
+    const header = readAttributes(attributes, index + 1);
+    if (typeof header === "string") {
+      problems.push(header);
     }
     const cut = cutStories(output.slice(tagEnd, tagEnd + match[2]!.length), masked.slice(tagEnd, tagEnd + match[2]!.length), index + 1);
     problems.push(...cut.problems);
-    return { text: cut.text, blockedBy: typeof blockedBy === "string" ? NONE : blockedBy, stories: cut.stories };
+    return typeof header === "string" ? { text: cut.text, blockedBy: NONE, stories: cut.stories } : { text: cut.text, ...header, stories: cut.stories };
   });
   return { blocks, problems: [...problems, ...siblingProblems(blocks, "spec")] };
 }
