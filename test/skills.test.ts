@@ -43,6 +43,46 @@ describe("the write-spec Skill's state-changing requirements (R-FACTORY-006)", (
   });
 });
 
+describe("the review-change Skill's title and body judgment (R-FACTORY-006)", () => {
+  const skill = join(SKILLS, "review-change");
+  const reference = join(skill, "references", "spec.md");
+  const text = existsSync(reference) ? readFileSync(reference, "utf8") : "";
+  // The step that judges the pull request's title and body, from its heading to the next heading.
+  const step = /^## .*title.*body.*\n([\s\S]*?)(?=^## |$(?![\s\S]))/im.exec(text)?.[1] ?? "";
+
+  it("lists the pull request's title and body among the working inputs in SKILL.md", () => {
+    const inputs = /^- Working:([\s\S]*?)(?=^- Reference:)/m.exec(readFileSync(join(skill, "SKILL.md"), "utf8"))?.[1] ?? "";
+    assert.match(inputs, /pull request's title and body/i);
+  });
+
+  it("judges whether the title's type and subject match what the Spec delivers", () => {
+    assert.match(step, /title/i);
+    assert.match(step, /type/i);
+    assert.match(step, /subject/i);
+  });
+
+  it("judges whether the body describes the change that the diff makes", () => {
+    assert.match(step, /body/i);
+    assert.match(step, /diff/i);
+  });
+
+  it("leaves the commit type format, a repeated scope suffix, and an empty heading to checks", () => {
+    assert.match(step, /commit type format/i);
+    assert.match(step, /scope suffix/i);
+    assert.match(step, /empty heading/i);
+  });
+
+  it("reports each finding as wrong or missing and quotes the title or body line", () => {
+    assert.match(step, /\*\*wrong\*\*/);
+    assert.match(step, /\*\*missing\*\*/);
+    assert.match(step, /quote/i);
+  });
+
+  it("doesn't run when there is no Spec", () => {
+    assert.match(step, /no Spec/i);
+  });
+});
+
 describe("the ts-* pack (R-FACTORY-006)", () => {
   const checker = join(SKILLS, "ts-best-practices", "references", "check_pack.py");
   // Locally the test skips without Python. In CI a missing Python fails it, so the check never goes unrun.
