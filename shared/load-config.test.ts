@@ -65,6 +65,16 @@ describe("loadConfig", () => {
       );
       return loadConfig(dir);
     };
+    /** Loads the fixture re-exported with `trust` set to a raw value. */
+    const loadWithTrust = (trust: unknown) => {
+      const dir = mkdtempSync(join(cwd, "raw-"));
+      mkdirSync(join(dir, ".factory"));
+      writeFileSync(
+        join(dir, ".factory", "config.ts"),
+        `import { fixtureConfig } from ${fixtureConfig};\nexport const config = { ...fixtureConfig, trust: ${JSON.stringify(trust)} };\n`,
+      );
+      return loadConfig(dir);
+    };
     const merge = { decision: "merge-approval", door: "two-way", tier: "humanReview", rung: 2 };
 
     it("loads a config with no trust field", async () => {
@@ -74,8 +84,8 @@ describe("loadConfig", () => {
 
     it("refuses an entry above its ceiling and names the Slice", async () => {
       await assert.rejects(
-        loadWithEntry({ ...merge, rung: 5 }),
-        (error: Error) => error.message.includes(".factory/config.ts") && error.message.includes("merge-approval/two-way/humanReview"),
+        loadWithEntry({ ...merge, door: "one-way", rung: 4 }),
+        (error: Error) => error.message.includes(".factory/config.ts") && error.message.includes("merge-approval/one-way/humanReview") && error.message.includes("ceiling"),
       );
     });
 
@@ -115,6 +125,30 @@ describe("loadConfig", () => {
         loadWithEntry({ ...merge, door: "one-way", thresholds: { ...thresholds, matchesToRung3: 1, maxAgeDays: 1 } }),
         (error: Error) => ["ceiling", "matchesToRung3", "maxAgeDays"].every((part) => error.message.includes(part)),
       );
+    });
+
+    it("refuses a trust value that is not an array", async () => {
+      await assert.rejects(loadWithTrust({}), (error: Error) => error.message.includes(".factory/config.ts") && error.message.includes("not an array"));
+    });
+
+    it("refuses an entry with no thresholds with the loader's error, not a TypeError", async () => {
+      const { thresholds: _omitted, ...bare } = { thresholds, ...merge };
+      await assert.rejects(loadWithTrust([bare]), (error: Error) => !(error instanceof TypeError) && error.message.includes("trust[0]") && error.message.includes("thresholds"));
+    });
+
+    it("refuses a Door or decision outside the allowed values", async () => {
+      await assert.rejects(loadWithEntry({ ...merge, door: "oneway" }), (error: Error) => error.message.includes("`door`"));
+      await assert.rejects(loadWithEntry({ ...merge, decision: "merge" }), (error: Error) => error.message.includes("`decision`"));
+    });
+
+    it("refuses a Rung outside 1 to 4", async () => {
+      for (const rung of [0, 5, 2.5]) {
+        await assert.rejects(loadWithEntry({ ...merge, rung }), (error: Error) => error.message.includes("`rung`"));
+      }
+    });
+
+    it("refuses a threshold that is not a number", async () => {
+      await assert.rejects(loadWithEntry({ ...merge, thresholds: { ...thresholds, maxAgeDays: null } }), (error: Error) => error.message.includes("maxAgeDays"));
     });
   });
 });

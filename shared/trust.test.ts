@@ -29,4 +29,9 @@ describe("rungOf", () => {
     const oneWay: Slice = { ...twoWayMerge, door: "one-way" };
     assert.equal(rungOf(withTrust([entry(oneWay, 3)]), oneWay), 1);
   });
+
+  it("fails closed for a Door that is not exactly two-way", () => {
+    const typo = { ...twoWayMerge, door: "oneway" } as unknown as Slice;
+    assert.equal(rungOf(withTrust([entry(typo, 4)]), typo), 1);
+  });
 });

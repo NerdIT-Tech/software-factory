@@ -45,9 +45,9 @@ export const THRESHOLD_FLOORS: TrustThresholds = {
   postMergeWindowDays: 14,
 };
 
-/** The highest Rung that the base allows for a Slice. A one-way Slice never leaves Rung 1. */
+/** The highest Rung that the base allows for a Slice. Only a two-way Slice can leave Rung 1, so an unknown Door fails closed. */
 export function ceilingOf(slice: Slice): Rung {
-  return slice.door === "one-way" ? 1 : 4;
+  return slice.door === "two-way" ? 4 : 1;
 }
 
 /** Names a Slice for an error message. */
@@ -55,10 +55,54 @@ export function sliceName(slice: Slice): string {
   return `${slice.decision}/${slice.door}/${slice.tier}`;
 }
 
-/** Returns one message for each limit that the entries break, or an empty list. */
-export function trustProblems(trust: readonly TrustEntry[]): string[] {
+const DECISIONS: readonly string[] = ["merge-approval", "auto-fix", "door-classification"] satisfies readonly DecisionType[];
+const DOORS: readonly string[] = ["one-way", "two-way"] satisfies readonly SliceDoor[];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Returns the messages for one malformed entry, or an empty list when it is well formed. */
+function shapeProblems(entry: unknown, index: number): string[] {
+  const where = `trust[${index}]`;
+  if (!isRecord(entry)) return [`${where} is not an object`];
   const problems: string[] = [];
-  for (const entry of trust) {
+  if (typeof entry.decision !== "string" || !DECISIONS.includes(entry.decision)) {
+    problems.push(`${where} has a \`decision\` outside ${DECISIONS.join(", ")}`);
+  }
+  if (typeof entry.door !== "string" || !DOORS.includes(entry.door)) {
+    problems.push(`${where} has a \`door\` outside ${DOORS.join(", ")}`);
+  }
+  if (typeof entry.tier !== "string" || entry.tier === "") problems.push(`${where} has no \`tier\``);
+  if (!Number.isInteger(entry.rung) || (entry.rung as number) < 1 || (entry.rung as number) > 4) {
+    problems.push(`${where} has a \`rung\` that is not an integer from 1 to 4`);
+  }
+  if (!isRecord(entry.thresholds)) {
+    problems.push(`${where} has no \`thresholds\` object`);
+  } else {
+    for (const field of Object.keys(THRESHOLD_FLOORS)) {
+      if (typeof entry.thresholds[field] !== "number" || Number.isNaN(entry.thresholds[field])) {
+        problems.push(`${where} has a \`${field}\` that is not a number`);
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * Returns one message for each limit that the entries break or each malformed
+ * entry, or an empty list. Takes `unknown` because a config is imported at run time.
+ */
+export function trustProblems(trust: unknown): string[] {
+  if (!Array.isArray(trust)) return ["`trust` is not an array"];
+  const problems: string[] = [];
+  trust.forEach((candidate: unknown, index) => {
+    const malformed = shapeProblems(candidate, index);
+    if (malformed.length > 0) {
+      problems.push(...malformed);
+      return;
+    }
+    const entry = candidate as TrustEntry;
     const ceiling = ceilingOf(entry);
     if (entry.rung > ceiling) {
       problems.push(
@@ -70,7 +114,7 @@ export function trustProblems(trust: readonly TrustEntry[]): string[] {
         problems.push(`the Slice ${sliceName(entry)} sets \`${field}\` to ${entry.thresholds[field]}, below its floor of ${THRESHOLD_FLOORS[field]}`);
       }
     }
-  }
+  });
   return problems;
 }
 
