@@ -92,8 +92,9 @@ function shapeProblems(entry: unknown, index: number): string[] {
 /**
  * Returns one message for each limit that the entries break or each malformed
  * entry, or an empty list. Takes `unknown` because a config is imported at run time.
+ * `tierNames` are the config's path tiers: an entry whose `tier` isn't one of them is a problem.
  */
-export function trustProblems(trust: unknown): string[] {
+export function trustProblems(trust: unknown, tierNames: readonly string[]): string[] {
   if (!Array.isArray(trust)) return ["`trust` is not an array"];
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -106,6 +107,9 @@ export function trustProblems(trust: unknown): string[] {
     const entry = candidate as TrustEntry;
     if (seen.has(sliceName(entry))) problems.push(`the Slice ${sliceName(entry)} has more than one entry`);
     seen.add(sliceName(entry));
+    if (!tierNames.includes(entry.tier)) {
+      problems.push(`the Slice ${sliceName(entry)} names a \`tier\` that isn't in \`tiers\` (${tierNames.join(", ")})`);
+    }
     const ceiling = ceilingOf(entry);
     if (entry.rung > ceiling) {
       problems.push(

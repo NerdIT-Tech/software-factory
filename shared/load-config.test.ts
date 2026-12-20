@@ -157,6 +157,13 @@ describe("loadConfig", () => {
       }
     });
 
+    it("refuses a tier that is not in the config's tiers", async () => {
+      await assert.rejects(
+        loadWithEntry({ ...merge, tier: "humanReveiw" }),
+        (error: Error) => error.message.includes("merge-approval/two-way/humanReveiw") && error.message.includes("`tier`"),
+      );
+    });
+
     it("refuses a threshold that is not a number", async () => {
       await assert.rejects(loadWithEntry({ ...merge, thresholds: { ...thresholds, maxAgeDays: null } }), (error: Error) => error.message.includes("maxAgeDays"));
     });

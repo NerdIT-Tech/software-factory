@@ -50,7 +50,7 @@ export async function loadConfig(dir: string): Promise<RepoConfig> {
   if (typeof config !== "object" || config === null) throw fail("the module has no `config` export");
   const missing = REQUIRED_FIELDS.filter((field) => !(field in config));
   if (missing.length > 0) throw fail(`the config lacks ${missing.map((field) => `\`${field}\``).join(", ")}`);
-  const problems = trustProblems((config as RepoConfig).trust ?? []);
+  const problems = trustProblems((config as RepoConfig).trust ?? [], Object.keys((config as RepoConfig).tiers ?? {}));
   if (problems.length > 0) throw fail(`the \`trust\` entries break the base's limits: ${problems.join("; ")}`);
   return config as RepoConfig;
 }
