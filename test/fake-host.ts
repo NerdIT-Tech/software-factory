@@ -7,11 +7,12 @@
 
 import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
-import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LinkedIssue, PrView, ReviewPost } from "../shared/host.ts";
+import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LinkedIssue, PrComment, PrTimes, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
 import type { RoleName } from "../shared/role.ts";
+import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
 
 export type Files = Readonly<Record<string, string | null>>;
 
@@ -44,8 +45,14 @@ export interface FakePr {
   draft: boolean;
   headRepository: string;
   state: "OPEN" | "CLOSED" | "MERGED";
+  /** The body of each comment. `commentRecords` holds the rest. */
   comments: string[];
+  commentRecords: PrComment[];
   reviews: ReviewPost[];
+  /** The submission time of each review in `reviews`. */
+  reviewTimes: string[];
+  closedAt: string | undefined;
+  mergedAt: string | undefined;
   checks: CheckResult[];
 }
 
@@ -76,12 +83,15 @@ export class FakeHost implements FactoryHost {
   readonly parentStore = new Map<number, number>();
   /** Makes every relationship read fail, as a GitHub outage would. */
   failRelationshipReads = false;
+  /** Makes the reads of a pull request's comments and times fail, as a GitHub outage would. */
+  failPrReads = false;
   /** Makes every link write fail, as a GitHub outage would. */
   failLinkWrites = false;
   /** Makes the list of recently updated open issues fail, as a GitHub outage would. */
   failRecentIssueReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
+  private tick = 0;
 
   // ----- Test setup -------------------------------------------------------
 
@@ -129,10 +139,46 @@ export class FakeHost implements FactoryHost {
       headRepository: input.headRepository ?? REPOSITORY,
       state: "OPEN",
       comments: [],
+      commentRecords: [],
       reviews: [],
+      reviewTimes: [],
+      closedAt: undefined,
+      mergedAt: undefined,
       checks: [],
     });
     return number;
+  }
+
+  /** The next time on the fake clock, one second after the last. */
+  now(): string {
+    return new Date(Date.UTC(2026, 0, 1, 0, 0, this.tick++)).toISOString();
+  }
+
+  /** Adds a comment from `author` to a pull request. Returns its id. */
+  addComment(number: number, author: string, body: string): string {
+    const pr = this.pr(number);
+    const id = `comment-${number}-${pr.commentRecords.length + 1}`;
+    pr.comments.push(body);
+    pr.commentRecords.push({ id, author, body, createdAt: this.now(), edited: false });
+    return id;
+  }
+
+  /** Replaces a comment's body and marks it edited, as GitHub does when a person edits it. */
+  editComment(number: number, id: string, body: string): void {
+    const pr = this.pr(number);
+    const index = pr.commentRecords.findIndex((comment) => comment.id === id);
+    const comment = pr.commentRecords[index];
+    if (comment === undefined) throw new Error(`no comment ${id} on pull request #${number}`);
+    pr.commentRecords[index] = { ...comment, body, edited: true };
+    pr.comments[index] = body;
+  }
+
+  /** Closes a pull request, and merges it when `merged` is true. */
+  close(number: number, merged: boolean): void {
+    const pr = this.pr(number);
+    pr.state = merged ? "MERGED" : "CLOSED";
+    pr.closedAt = this.now();
+    pr.mergedAt = merged ? pr.closedAt : undefined;
   }
 
   /** Adds a commit to a branch, creating the branch when it doesn't exist. */
@@ -311,15 +357,26 @@ export class FakeHost implements FactoryHost {
     reviewBodies: async (number) => this.pr(number).reviews.map((review) => review.body),
     checks: async (number) => [...this.pr(number).checks],
     postReview: async (number, review) => {
-      if (this.rejectInlineComments && review.comments.length > 0) return false;
-      this.pr(number).reviews.push(review);
-      return true;
+      if (this.rejectInlineComments && review.comments.length > 0) return undefined;
+      const pr = this.pr(number);
+      pr.reviews.push(review);
+      pr.reviewTimes.push(this.now());
+      return `https://example.invalid/${this.repository}/pull/${number}#pullrequestreview-${pr.reviews.length}`;
+    },
+    comments: async (number) => {
+      if (this.failPrReads) throw new Error("the comment read failed");
+      return this.pr(number).commentRecords.map((comment) => ({ ...comment }));
+    },
+    times: async (number): Promise<PrTimes> => {
+      if (this.failPrReads) throw new Error("the time read failed");
+      const pr = this.pr(number);
+      return { reviewedAt: [...pr.reviewTimes], closedAt: pr.closedAt, mergedAt: pr.mergedAt };
     },
     editLabels: async (number, edit) => {
       applyEdit(this.pr(number).labels, edit);
     },
     comment: async (number, body) => {
-      this.pr(number).comments.push(body);
+      this.addComment(number, FACTORY_LOGIN, body);
     },
     openForBranch: async (branch) => [...this.prStore.values()].filter((pr) => pr.branch === branch && pr.state === "OPEN").map((pr) => pr.number),
     create: async ({ head, base, title, body }) => {
