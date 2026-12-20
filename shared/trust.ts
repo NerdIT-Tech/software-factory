@@ -96,6 +96,7 @@ function shapeProblems(entry: unknown, index: number): string[] {
 export function trustProblems(trust: unknown): string[] {
   if (!Array.isArray(trust)) return ["`trust` is not an array"];
   const problems: string[] = [];
+  const seen = new Set<string>();
   trust.forEach((candidate: unknown, index) => {
     const malformed = shapeProblems(candidate, index);
     if (malformed.length > 0) {
@@ -103,6 +104,8 @@ export function trustProblems(trust: unknown): string[] {
       return;
     }
     const entry = candidate as TrustEntry;
+    if (seen.has(sliceName(entry))) problems.push(`the Slice ${sliceName(entry)} has more than one entry`);
+    seen.add(sliceName(entry));
     const ceiling = ceilingOf(entry);
     if (entry.rung > ceiling) {
       problems.push(
@@ -118,7 +121,10 @@ export function trustProblems(trust: unknown): string[] {
   return problems;
 }
 
-/** Returns the Rung of a Slice: 1 when the config has no entry for it, and never above the Slice's ceiling. */
+/**
+ * Returns the Rung of a Slice: 1 when the config has no entry for it, and never above the Slice's ceiling.
+ * No job reads this yet. R-FACTORY-008 says a Slice leaves Rung 1 only after the Candidate that records its Evidence has a passing read test, so the job that first acts on a Rung above 1 must enforce that gate.
+ */
 export function rungOf(config: Pick<RepoConfig, "trust">, slice: Slice): Rung {
   const entry = config.trust?.find((candidate) => sliceName(candidate) === sliceName(slice));
   return entry === undefined ? 1 : (Math.min(entry.rung, ceilingOf(slice)) as Rung);

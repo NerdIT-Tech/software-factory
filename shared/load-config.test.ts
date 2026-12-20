@@ -104,6 +104,16 @@ describe("loadConfig", () => {
       });
     }
 
+    it("refuses two entries for the same Slice", async () => {
+      await assert.rejects(
+        loadWithTrust([
+          { ...merge, thresholds },
+          { ...merge, rung: 1, thresholds },
+        ]),
+        (error: Error) => error.message.includes("merge-approval/two-way/humanReview") && error.message.includes("more than one entry"),
+      );
+    });
+
     it("refuses a one-way Slice at Rung 2 and accepts it at Rung 1", async () => {
       await assert.rejects(loadWithEntry({ ...merge, door: "one-way" }), (error: Error) => error.message.includes("merge-approval/one-way/humanReview"));
       await loadWithEntry({ ...merge, door: "one-way", rung: 1 });
