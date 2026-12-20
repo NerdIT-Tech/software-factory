@@ -166,11 +166,13 @@ describe("the real host's reads of a closed, merged pull request", () => {
   });
 
   it("throws on times it can't read", () => {
+    assert.deepEqual(prTimesFrom({ closedAt: "2026-01-05T00:00:00Z", mergedAt: "0001-01-01T00:00:00Z", reviews: [] }), { reviewedAt: [], closedAt: "2026-01-05T00:00:00Z", mergedAt: undefined });
     assert.throws(() => prTimesFrom({ message: "Not Found" }));
   });
 
   it("reads the URL of a posted review and falls back to the pull request URL", () => {
     assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1, html_url: "https://github.com/owner/repo/pull/7#pullrequestreview-1" }), "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7#pullrequestreview-1");
+    assert.equal(postedReviewUrlFrom("not json", "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7");
     assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1 }), "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7");
   });
 });

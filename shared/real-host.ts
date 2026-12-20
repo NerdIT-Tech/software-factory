@@ -169,15 +169,24 @@ export function prTimesFrom(value: unknown): PrTimes {
       const submittedAt = asRecord(review)["submittedAt"];
       return typeof submittedAt === "string" ? [submittedAt] : [];
     }),
-    closedAt: closedAt ?? undefined,
-    mergedAt: mergedAt ?? undefined,
+    closedAt: setTime(closedAt),
+    mergedAt: setTime(mergedAt),
   };
+}
+
+/** Treats null and GitHub's zero time as unset. */
+function setTime(time: string | null): string | undefined {
+  return time === null || time.startsWith("0001-01-01") ? undefined : time;
 }
 
 /** Reads the URL of a posted review from GitHub's reply. Falls back to the pull request's URL when the reply has none, because GitHub has already accepted the review. */
 export function postedReviewUrlFrom(stdout: string, fallback: string): string {
-  const url = asRecord(JSON.parse(stdout))["html_url"];
-  return typeof url === "string" && url !== "" ? url : fallback;
+  try {
+    const url = asRecord(JSON.parse(stdout))["html_url"];
+    return typeof url === "string" && url !== "" ? url : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /** Returns git settings that send a token as a header, so it never appears in a command line. */
