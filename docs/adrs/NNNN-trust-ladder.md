@@ -12,7 +12,7 @@ MUST: Use the final Door for a merge or fix Slice, and the Door the factory clas
 MUST NOT: Let a Slice with Door one-way leave Rung 1. For classification, only the two-way value can climb.
 MUST NOT: Lower a Door or remove a person from a one-way change. This ADR amends nothing in `R-FACTORY-002`.
 MUST NOT: Let any Rung decide what to build, approve a Spec, or promote a Slice. A person does each.
-MUST NOT: Let a Repository config hold a Slice above the base ceiling, or set a threshold below its base floor.
+MUST NOT: Let a Repository config hold a Slice above the highest Rung that the Factory base allows for it, or set a threshold below the lowest value that the Factory base allows.
 MUST: Count a source as Evidence only if no agent wrote its inputs or can change them in the same change. Only checks on the base branch count.
 MUST NOT: Count agreement between the reviewer and the implementer as Evidence.
 MUST: Promote only on a person's verdict plus at least one of: a post-merge outcome, an independent CI or test result, or a mutation or property-test result. No source counts alone.
