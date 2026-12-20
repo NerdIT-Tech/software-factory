@@ -5,7 +5,7 @@ The software factory runs Claude agents through GitHub Actions to write specs, i
 ## Language
 
 **Software factory**:
-The GitHub Actions workflows that run Claude agents on a repository to write specs, implement them, and review and fix pull requests. A person decides what to build and merges every pull request.
+The GitHub Actions workflows that run Claude agents on a repository to write specs, implement them, and review and fix pull requests. A person decides what to build, and a person merges a pull request unless its Slice is at a Rung where the factory decides.
 _Avoid_: bot, automation, pipeline
 
 **Factory base**:
