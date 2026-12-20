@@ -12,6 +12,7 @@ import type { Review } from "../pr-review/review-output.ts";
 import type { PathTiers } from "./config.ts";
 import type { FactoryHost, PrTimes } from "./host.ts";
 import type { Door } from "./lifecycle.ts";
+import { readMarker, writeMarker } from "./marker-comment.ts";
 import { pathsIn } from "./protected.ts";
 import type { Slice } from "./trust.ts";
 
@@ -25,7 +26,6 @@ export const FACTORY_LOGIN = "github-actions[bot]";
 export const OPEN_TIER = "open";
 
 const PREFIX = "<!-- factory-shadow:v1 ";
-const SUFFIX = " -->";
 
 const PayloadSchema = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("merge-approval"), verdict: z.enum(["approve", "withhold"]), key: z.undefined() }),
@@ -111,22 +111,10 @@ export function shadowEntries(input: ShadowInput): ShadowPayload[] {
   return entries;
 }
 
-/** Returns the comment body for a marker: an HTML comment that renders no text. */
-function encode(payload: ShadowPayload): string {
-  // Escaping ">" keeps "-->" out of the payload, so nothing can close the comment early.
-  return `${PREFIX}${JSON.stringify(payload).replaceAll(">", "\\u003e")}${SUFFIX}`;
-}
-
 /** Returns the payload of a marker comment, or undefined when the body isn't a marker or its payload fails validation. */
 function decode(body: string): ShadowPayload | undefined {
-  const text = body.trim();
-  if (!text.startsWith(PREFIX) || !text.endsWith(SUFFIX)) return undefined;
-  try {
-    const parsed = MarkerSchema.safeParse(JSON.parse(text.slice(PREFIX.length, text.length - SUFFIX.length)));
-    return parsed.success ? (parsed.data as ShadowPayload) : undefined;
-  } catch {
-    return undefined;
-  }
+  const parsed = MarkerSchema.safeParse(readMarker(PREFIX, body));
+  return parsed.success ? (parsed.data as ShadowPayload) : undefined;
 }
 
 function identity(payload: ShadowPayload): string {
@@ -141,7 +129,7 @@ export async function recordShadow(host: FactoryHost, prNumber: number, entries:
   );
   for (const entry of entries) {
     if (existing.has(identity(entry))) continue;
-    await host.prs.comment(prNumber, encode(entry));
+    await host.prs.comment(prNumber, writeMarker(PREFIX, entry));
   }
 }
 

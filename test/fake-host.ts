@@ -7,7 +7,7 @@
 
 import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
-import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LinkedIssue, PrComment, PrTimes, PrView, ReviewPost } from "../shared/host.ts";
+import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
@@ -54,7 +54,20 @@ export interface FakePr {
   closedAt: string | undefined;
   mergedAt: string | undefined;
   checks: CheckResult[];
+  /** The checks that branch protection requires on the head commit. */
+  requiredChecks: CheckResult[];
+  approvals: { actor: PrActor; at: string }[];
+  closedBy: { actor: PrActor; at: string } | undefined;
+  labelEvents: LabelEvent[];
 }
+
+/** A person's account, as the host reports it. */
+export function person(login: string): PrActor {
+  return { login, person: true };
+}
+
+/** The factory's own account, which is a bot. */
+const FACTORY_ACTOR: PrActor = { login: FACTORY_LOGIN, person: false };
 
 /** What a scripted agent run returns: text for a text or commit run, or an object for an object run. */
 export type AgentReply = string | object;
@@ -83,7 +96,7 @@ export class FakeHost implements FactoryHost {
   readonly parentStore = new Map<number, number>();
   /** Makes every relationship read fail, as a GitHub outage would. */
   failRelationshipReads = false;
-  /** Makes the reads of a pull request's comments and times fail, as a GitHub outage would. */
+  /** Makes the reads of a pull request's comments, times, decision, label events, and required checks fail, as a GitHub outage would. */
   failPrReads = false;
   /** Makes every link write fail, as a GitHub outage would. */
   failLinkWrites = false;
@@ -145,6 +158,10 @@ export class FakeHost implements FactoryHost {
       closedAt: undefined,
       mergedAt: undefined,
       checks: [],
+      requiredChecks: [],
+      approvals: [],
+      closedBy: undefined,
+      labelEvents: [],
     });
     return number;
   }
@@ -159,7 +176,7 @@ export class FakeHost implements FactoryHost {
     const pr = this.pr(number);
     const id = `comment-${number}-${pr.commentRecords.length + 1}`;
     pr.comments.push(body);
-    pr.commentRecords.push({ id, author, body, createdAt: this.now(), edited: false });
+    pr.commentRecords.push({ id, author, body, createdAt: this.now(), edited: false, url: `https://example.invalid/${REPOSITORY}/pull/${number}#issuecomment-${id}` });
     return id;
   }
 
@@ -173,12 +190,25 @@ export class FakeHost implements FactoryHost {
     pr.comments[index] = body;
   }
 
-  /** Closes a pull request, and merges it when `merged` is true. */
-  close(number: number, merged: boolean): void {
+  /** Closes a pull request, and merges it when `merged` is true. `by` is a person unless a test says otherwise. */
+  close(number: number, merged: boolean, by: PrActor = person("a-person")): void {
     const pr = this.pr(number);
     pr.state = merged ? "MERGED" : "CLOSED";
     pr.closedAt = this.now();
     pr.mergedAt = merged ? pr.closedAt : undefined;
+    pr.closedBy = { actor: by, at: pr.closedAt };
+  }
+
+  /** Adds an approving review from `by`, who is a person unless a test says otherwise. */
+  approve(number: number, by: PrActor = person("a-reviewer")): void {
+    this.pr(number).approvals.push({ actor: by, at: this.now() });
+  }
+
+  /** Adds `label` to a pull request as `by` did, and records the event. */
+  addLabel(number: number, label: string, by: PrActor): void {
+    const pr = this.pr(number);
+    applyEdit(pr.labels, { add: [label], remove: [] });
+    pr.labelEvents.push({ label, action: "added", actor: by, at: this.now() });
   }
 
   /** Adds a commit to a branch, creating the branch when it doesn't exist. */
@@ -372,8 +402,24 @@ export class FakeHost implements FactoryHost {
       const pr = this.pr(number);
       return { reviewedAt: [...pr.reviewTimes], closedAt: pr.closedAt, mergedAt: pr.mergedAt };
     },
+    decision: async (number): Promise<PrDecision> => {
+      if (this.failPrReads) throw new Error("the decision read failed");
+      const pr = this.pr(number);
+      return { approvals: pr.approvals.map((approval) => ({ ...approval })), closedBy: pr.closedBy === undefined ? undefined : { ...pr.closedBy } };
+    },
+    labelEvents: async (number) => {
+      if (this.failPrReads) throw new Error("the label event read failed");
+      return this.pr(number).labelEvents.map((event) => ({ ...event }));
+    },
+    requiredChecks: async (number) => {
+      if (this.failPrReads) throw new Error("the required check read failed");
+      return [...this.pr(number).requiredChecks];
+    },
     editLabels: async (number, edit) => {
-      applyEdit(this.pr(number).labels, edit);
+      const pr = this.pr(number);
+      for (const label of edit.remove.filter((name) => pr.labels.includes(name))) pr.labelEvents.push({ label, action: "removed", actor: FACTORY_ACTOR, at: this.now() });
+      for (const label of edit.add.filter((name) => !pr.labels.includes(name))) pr.labelEvents.push({ label, action: "added", actor: FACTORY_ACTOR, at: this.now() });
+      applyEdit(pr.labels, edit);
     },
     comment: async (number, body) => {
       this.addComment(number, FACTORY_LOGIN, body);
