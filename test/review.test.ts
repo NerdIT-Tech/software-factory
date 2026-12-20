@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
+import { readShadow } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runReview } from "./harness.ts";
@@ -194,5 +195,106 @@ describe("the review flow", () => {
     host.script("reviewer", verdict("two-way", { standards: 1 }));
     await runReview(host, config, pr);
     assert.match(host.pr(pr).reviews[0]?.body ?? "", /Fix thing 1/);
+  });
+
+  describe("the shadow verdicts (R-FACTORY-008)", () => {
+    async function recorded(host: FakeHost, pr: number) {
+      const read = await readShadow(host, pr);
+      return read.status === "read" ? read : assert.fail("the read failed");
+    }
+
+    const summary = "Summary text SECRET-SUMMARY.";
+    const reason = "Door reason SECRET-REASON.";
+    const secretReview = (door: Door) => () => ({
+      summary,
+      door: { kind: door, reason },
+      standards: [
+        { file: "pkg/widget/main.txt", line: 1, severity: "should", body: "Finding text SECRET-FINDING.", rule: "RULES.md" },
+        { file: "pkg/widget/main.txt", line: 1, severity: "nit", body: "Nit text SECRET-NIT.", rule: "RULES.md" },
+      ],
+      spec: [{ kind: "missing", body: "Spec text SECRET-SPEC." }],
+      specSource: "issue #1",
+    });
+
+    it("records a verdict for merge approval, Door classification, and each finding, each linked to the posted review", async () => {
+      const host = new FakeHost();
+      const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+      passingChecks(host, pr);
+      host.script("reviewer", secretReview("two-way"));
+      await runReview(host, config, pr);
+      const read = await recorded(host, pr);
+      const slices = read.verdicts.map((marker) => [marker.payload.slice.decision, marker.payload.slice.door, marker.payload.verdict]);
+      assert.deepEqual(slices, [
+        ["merge-approval", "two-way", "withhold"],
+        ["door-classification", "two-way", "two-way"],
+        ["auto-fix", "two-way", "fix"],
+        ["auto-fix", "two-way", "leave"],
+        ["auto-fix", "two-way", "fix"],
+      ]);
+      for (const marker of read.verdicts) {
+        assert.equal(marker.payload.headSha, host.pr(pr).reviews[0]?.commitId);
+        assert.match(marker.payload.reviewUrl, /pullrequestreview-1$/);
+      }
+    });
+
+    it("holds no review or finding text in a marker, and no verdict in the review, the inline comments, or the labels", async () => {
+      const host = new FakeHost();
+      const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+      passingChecks(host, pr);
+      host.script("reviewer", secretReview("one-way"));
+      await runReview(host, config, pr);
+      assert.ok(host.pr(pr).comments.length > 0);
+      for (const body of host.pr(pr).comments) {
+        assert.doesNotMatch(body, /SECRET|Looks fine/);
+        assert.ok(body.startsWith("<!--") && body.endsWith("-->"), "a marker is an HTML comment and nothing else");
+      }
+      for (const review of host.pr(pr).reviews) {
+        assert.doesNotMatch(review.body, /factory-shadow|approve|withhold/);
+        for (const comment of review.comments) assert.doesNotMatch(comment.body, /factory-shadow|approve|withhold/);
+      }
+      for (const label of host.pr(pr).labels) assert.doesNotMatch(label, /shadow|approve|withhold/);
+    });
+
+    it("takes the strictest tier among the changed paths", async () => {
+      const tierOf = async (files: Record<string, string>) => {
+        const host = new FakeHost();
+        const pr = agentPr(host, files);
+        passingChecks(host, pr);
+        host.script("reviewer", verdict("two-way"));
+        await runReview(host, config, pr);
+        return [...new Set((await recorded(host, pr)).verdicts.map((marker) => marker.payload.slice.tier))];
+      };
+      assert.deepEqual(await tierOf({ "pkg/widget/VERSION": "2", "config/settings.txt": "x" }), ["neverEdit"]);
+      assert.deepEqual(await tierOf({ "config/settings.txt": "x" }), ["humanReview"]);
+      assert.deepEqual(await tierOf({ "pkg/widget/main.txt": "v2" }), ["open"]);
+    });
+
+    it("writes new entries for a new head SHA and none for a repeat run on the same one", async () => {
+      const host = new FakeHost();
+      const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+      passingChecks(host, pr);
+      host.script("reviewer", verdict("two-way"), verdict("two-way"), verdict("two-way"));
+      await runReview(host, config, pr);
+      await runReview(host, config, pr);
+      assert.equal(host.pr(pr).comments.length, 2);
+      host.commit(host.pr(pr).branch, "fix: more", { "pkg/widget/main.txt": "v3" });
+      await runReview(host, config, pr);
+      const read = await recorded(host, pr);
+      assert.equal(host.pr(pr).comments.length, 4);
+      assert.equal(read.verdicts.length, 2);
+      assert.equal(read.superseded.length, 2);
+      assert.equal(new Set(read.verdicts.map((marker) => marker.payload.headSha)).size, 1);
+    });
+
+    it("links the markers to the second review when GitHub rejects the inline comments", async () => {
+      const host = new FakeHost();
+      host.rejectInlineComments = true;
+      const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+      passingChecks(host, pr);
+      host.script("reviewer", verdict("two-way", { standards: 1 }));
+      await runReview(host, config, pr);
+      assert.equal(host.pr(pr).reviews.length, 1);
+      assert.match((await recorded(host, pr)).verdicts[0]?.payload.reviewUrl ?? "", /pullrequestreview-1$/);
+    });
   });
 });

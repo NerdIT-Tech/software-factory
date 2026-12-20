@@ -88,6 +88,29 @@ export interface ReviewPost {
   readonly comments: readonly InlineComment[];
 }
 
+/** One comment on a pull request. */
+export interface PrComment {
+  /** The comment's node id, which stays the same when someone edits it. */
+  readonly id: string;
+  /** The author's login, as REST spells it: a bot ends in `[bot]`. Empty when the account is gone. */
+  readonly author: string;
+  readonly body: string;
+  /** An ISO 8601 time. */
+  readonly createdAt: string;
+  /** Whether anyone edited the comment after it was created. */
+  readonly edited: boolean;
+}
+
+/** When the review, close, and merge actions happened on a pull request. Each time is ISO 8601. */
+export interface PrTimes {
+  /** The submission time of each review, oldest first. */
+  readonly reviewedAt: readonly string[];
+  /** Undefined while the pull request is open. */
+  readonly closedAt: string | undefined;
+  /** Undefined unless the pull request merged. */
+  readonly mergedAt: string | undefined;
+}
+
 /** Whether an issue is open or closed. */
 export type IssueState = "open" | "closed";
 
@@ -177,8 +200,12 @@ export interface FactoryHost {
     reviewBodies(number: number): Promise<string[]>;
     /** The pull request's check runs right now. */
     checks(number: number): Promise<CheckResult[]>;
-    /** Posts a review. Returns false when GitHub rejects it. */
-    postReview(number: number, review: ReviewPost): Promise<boolean>;
+    /** Posts a review. Returns the posted review's URL, or undefined when GitHub rejects it. */
+    postReview(number: number, review: ReviewPost): Promise<string | undefined>;
+    /** The pull request's comments, oldest first. Throws when the read fails. */
+    comments(number: number): Promise<PrComment[]>;
+    /** The times of the pull request's review, close, and merge actions. Throws when the read fails. */
+    times(number: number): Promise<PrTimes>;
     editLabels(number: number, edit: Edit): Promise<void>;
     comment(number: number, body: string): Promise<void>;
     /** The numbers of the open pull requests from `branch`. */

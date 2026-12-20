@@ -13,7 +13,7 @@ import { ensureLabels } from "./ensure-labels.ts";
 import type { ExecOptions } from "./exec.ts";
 import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
-import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView } from "./host.ts";
+import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrComment, PrTimes, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
 import { summarizeTranscript, type RunSummary } from "./run-summary.ts";
 import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
@@ -40,6 +40,18 @@ const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
 // The other-open-issues list reads no body and no comments, so 100 issues stay small.
 const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
+
+/** The comments of one pull request. The `$endCursor` variable lets `gh api --paginate` follow the pages. */
+const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { __typename login } body createdAt updatedAt lastEditedAt }
+      }
+    }
+  }
+}`;
 
 type Json = Record<string, unknown>;
 
@@ -120,6 +132,61 @@ export function blockersFrom(items: readonly unknown[], issue: unknown): Blocker
   });
   const hidden = Array.from({ length: Math.max(0, total - listed.length) }, (): Blocker => ({ state: "unreadable" }));
   return [...listed, ...hidden];
+}
+
+/**
+ * Reads one comment node from GitHub's GraphQL API. A bot's login gets the
+ * `[bot]` suffix that REST uses, so it matches the login that posts. A comment
+ * counts as edited when GraphQL gives an edit time or the update time is later
+ * than the creation time, the stricter of the two readings.
+ */
+export function prCommentFrom(value: unknown): PrComment {
+  const node = asRecord(value);
+  const { id, body, createdAt, updatedAt } = node;
+  if (typeof id !== "string" || typeof body !== "string" || typeof createdAt !== "string" || typeof updatedAt !== "string") {
+    throw new Error("a pull request comment needs an id, a body, a createdAt, and an updatedAt");
+  }
+  const author = node["author"] == null ? undefined : asRecord(node["author"]);
+  const login = str(author?.["login"]);
+  return {
+    id,
+    author: author?.["__typename"] === "Bot" ? `${login}[bot]` : login,
+    body,
+    createdAt,
+    edited: node["lastEditedAt"] != null || updatedAt !== createdAt,
+  };
+}
+
+/** Reads the review, close, and merge times from `gh pr view --json closedAt,mergedAt,reviews`. Throws when a field is missing. */
+export function prTimesFrom(value: unknown): PrTimes {
+  const view = asRecord(value);
+  const { closedAt, mergedAt, reviews } = view;
+  if (!Array.isArray(reviews) || (closedAt !== null && typeof closedAt !== "string") || (mergedAt !== null && typeof mergedAt !== "string")) {
+    throw new Error("a pull request's times need closedAt, mergedAt, and a list of reviews");
+  }
+  return {
+    reviewedAt: reviews.flatMap((review) => {
+      const submittedAt = asRecord(review)["submittedAt"];
+      return typeof submittedAt === "string" ? [submittedAt] : [];
+    }),
+    closedAt: setTime(closedAt),
+    mergedAt: setTime(mergedAt),
+  };
+}
+
+/** Treats null and GitHub's zero time as unset. */
+function setTime(time: string | null): string | undefined {
+  return time === null || time.startsWith("0001-01-01") ? undefined : time;
+}
+
+/** Reads the URL of a posted review from GitHub's reply. Falls back to the pull request's URL when the reply has none, because GitHub has already accepted the review. */
+export function postedReviewUrlFrom(stdout: string, fallback: string): string {
+  try {
+    const url = asRecord(JSON.parse(stdout))["html_url"];
+    return typeof url === "string" && url !== "" ? url : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /** Returns git settings that send a token as a header, so it never appears in a command line. */
@@ -414,8 +481,15 @@ export function realHost(options: RealHostOptions): FactoryHost {
       postReview: async (number, review) => {
         const payload = { commit_id: review.commitId, event: "COMMENT", body: review.body, comments: review.comments };
         const result = await gh(["api", "--method", "POST", `repos/${repository}/pulls/${number}/reviews`, "--input", "-"], { input: JSON.stringify(payload), allowFailure: true });
-        return result.exitCode === 0;
+        return result.exitCode === 0 ? postedReviewUrlFrom(result.stdout, `https://github.com/${repository}/pull/${number}`) : undefined;
       },
+      comments: async (number) => {
+        const [owner = "", name = ""] = repository.split("/");
+        const args = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        const nodes = (await gh([...args, "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"])).stdout;
+        return lines(nodes).map((line) => prCommentFrom(JSON.parse(line)));
+      },
+      times: async (number) => prTimesFrom(JSON.parse((await gh(["pr", "view", String(number), "--json", "closedAt,mergedAt,reviews"])).stdout)),
       editLabels: (number, edit) => editIssueOrPr("pr", number, edit),
       comment: async (number, body) => {
         await gh(["pr", "comment", String(number), "--body-file", "-"], { input: body });

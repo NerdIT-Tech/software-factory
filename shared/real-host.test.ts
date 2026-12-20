@@ -11,7 +11,7 @@ import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
-import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, prepareWorkspace, realHost, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prepareWorkspace, prTimesFrom, realHost, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
@@ -130,6 +130,50 @@ describe("the real host's relationship reads", () => {
 
   it("counts a listed Blocker with no readable fields as unreadable", () => {
     assert.deepEqual(blockersFrom([null, {}], summary(2)), [{ state: "unreadable" }, { state: "unreadable" }]);
+  });
+});
+
+describe("the real host's reads of a closed, merged pull request", () => {
+  const node = (overrides: Record<string, unknown> = {}) => ({
+    id: "IC_kwDOA",
+    author: { __typename: "Bot", login: "github-actions" },
+    body: "<!-- factory-shadow:v1 {} -->",
+    createdAt: "2026-01-02T03:04:05Z",
+    updatedAt: "2026-01-02T03:04:05Z",
+    lastEditedAt: null,
+    ...overrides,
+  });
+
+  it("reads a comment's author, body, creation time, and edit state", () => {
+    assert.deepEqual(prCommentFrom(node()), { id: "IC_kwDOA", author: "github-actions[bot]", body: "<!-- factory-shadow:v1 {} -->", createdAt: "2026-01-02T03:04:05Z", edited: false });
+    assert.equal(prCommentFrom(node({ author: { __typename: "User", login: "a-person" } })).author, "a-person");
+    assert.equal(prCommentFrom(node({ author: null })).author, "");
+  });
+
+  it("reads a comment as edited when GitHub reports an edit time or a later update time", () => {
+    assert.equal(prCommentFrom(node({ lastEditedAt: "2026-01-03T00:00:00Z" })).edited, true);
+    assert.equal(prCommentFrom(node({ updatedAt: "2026-01-04T00:00:00Z" })).edited, true);
+  });
+
+  it("throws on a comment it can't read", () => {
+    assert.throws(() => prCommentFrom({ message: "Bad credentials" }));
+  });
+
+  it("reads the review, close, and merge times", () => {
+    const times = prTimesFrom({ closedAt: "2026-01-05T00:00:00Z", mergedAt: "2026-01-05T00:00:00Z", reviews: [{ submittedAt: "2026-01-02T00:00:00Z" }, { submittedAt: "2026-01-03T00:00:00Z" }] });
+    assert.deepEqual(times, { reviewedAt: ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"], closedAt: "2026-01-05T00:00:00Z", mergedAt: "2026-01-05T00:00:00Z" });
+    assert.deepEqual(prTimesFrom({ closedAt: "2026-01-05T00:00:00Z", mergedAt: null, reviews: [] }), { reviewedAt: [], closedAt: "2026-01-05T00:00:00Z", mergedAt: undefined });
+  });
+
+  it("throws on times it can't read", () => {
+    assert.deepEqual(prTimesFrom({ closedAt: "2026-01-05T00:00:00Z", mergedAt: "0001-01-01T00:00:00Z", reviews: [] }), { reviewedAt: [], closedAt: "2026-01-05T00:00:00Z", mergedAt: undefined });
+    assert.throws(() => prTimesFrom({ message: "Not Found" }));
+  });
+
+  it("reads the URL of a posted review and falls back to the pull request URL", () => {
+    assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1, html_url: "https://github.com/owner/repo/pull/7#pullrequestreview-1" }), "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7#pullrequestreview-1");
+    assert.equal(postedReviewUrlFrom("not json", "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7");
+    assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1 }), "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7");
   });
 });
 
