@@ -99,6 +99,33 @@ export interface PrComment {
   readonly createdAt: string;
   /** Whether anyone edited the comment after it was created. */
   readonly edited: boolean;
+  /** The comment's web address, which a later record can link to. */
+  readonly url: string;
+}
+
+/** The account behind an action on a pull request. */
+export interface PrActor {
+  /** The login, as REST spells it: a bot ends in `[bot]`. Empty when the account is gone. */
+  readonly login: string;
+  /** True for a person's account. A bot, an app, and a deleted account aren't a person. */
+  readonly person: boolean;
+}
+
+/** What a person did to settle a closed pull request: the approving reviews and the close or merge. */
+export interface PrDecision {
+  /** The reviews that approve, oldest first, whoever wrote them. */
+  readonly approvals: readonly { readonly actor: PrActor; readonly at: string }[];
+  /** Who merged the pull request, or who closed it without merging. Undefined while it's open. */
+  readonly closedBy: { readonly actor: PrActor; readonly at: string } | undefined;
+}
+
+/** One time that someone added or removed a label on a pull request. */
+export interface LabelEvent {
+  readonly label: string;
+  readonly action: "added" | "removed";
+  readonly actor: PrActor;
+  /** An ISO 8601 time. */
+  readonly at: string;
 }
 
 /** When the review, close, and merge actions happened on a pull request. Each time is ISO 8601. */
@@ -206,6 +233,12 @@ export interface FactoryHost {
     comments(number: number): Promise<PrComment[]>;
     /** The times of the pull request's review, close, and merge actions. Throws when the read fails. */
     times(number: number): Promise<PrTimes>;
+    /** The approving reviews and the close or merge, with their actors and times. Throws when the read fails. */
+    decision(number: number): Promise<PrDecision>;
+    /** Each label add and remove on the pull request, oldest first. Throws when the read fails. */
+    labelEvents(number: number): Promise<LabelEvent[]>;
+    /** The checks that branch protection requires, as they stand on the head commit. Throws when the read fails. */
+    requiredChecks(number: number): Promise<CheckResult[]>;
     editLabels(number: number, edit: Edit): Promise<void>;
     comment(number: number, body: string): Promise<void>;
     /** The numbers of the open pull requests from `branch`. */

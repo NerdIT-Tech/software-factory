@@ -11,7 +11,7 @@ import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
-import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prepareWorkspace, prTimesFrom, realHost, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
+import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
@@ -141,11 +141,12 @@ describe("the real host's reads of a closed, merged pull request", () => {
     createdAt: "2026-01-02T03:04:05Z",
     updatedAt: "2026-01-02T03:04:05Z",
     lastEditedAt: null,
+    url: "https://github.com/owner/repo/pull/7#issuecomment-1",
     ...overrides,
   });
 
   it("reads a comment's author, body, creation time, and edit state", () => {
-    assert.deepEqual(prCommentFrom(node()), { id: "IC_kwDOA", author: "github-actions[bot]", body: "<!-- factory-shadow:v1 {} -->", createdAt: "2026-01-02T03:04:05Z", edited: false });
+    assert.deepEqual(prCommentFrom(node()), { id: "IC_kwDOA", author: "github-actions[bot]", body: "<!-- factory-shadow:v1 {} -->", createdAt: "2026-01-02T03:04:05Z", edited: false, url: "https://github.com/owner/repo/pull/7#issuecomment-1" });
     assert.equal(prCommentFrom(node({ author: { __typename: "User", login: "a-person" } })).author, "a-person");
     assert.equal(prCommentFrom(node({ author: null })).author, "");
   });
@@ -168,6 +169,82 @@ describe("the real host's reads of a closed, merged pull request", () => {
   it("throws on times it can't read", () => {
     assert.deepEqual(prTimesFrom({ closedAt: "2026-01-05T00:00:00Z", mergedAt: "0001-01-01T00:00:00Z", reviews: [] }), { reviewedAt: [], closedAt: "2026-01-05T00:00:00Z", mergedAt: undefined });
     assert.throws(() => prTimesFrom({ message: "Not Found" }));
+  });
+
+  const user = { login: "a-person", type: "User" };
+  const bot = { login: "github-actions[bot]", type: "Bot" };
+
+  it("reads the approving reviews and who merged the pull request", () => {
+    const reviews = [
+      { user, state: "COMMENTED", submitted_at: "2026-01-02T00:00:00Z" },
+      { user, state: "APPROVED", submitted_at: "2026-01-03T00:00:00Z" },
+      { user: bot, state: "APPROVED", submitted_at: "2026-01-03T01:00:00Z" },
+    ];
+    const events = [
+      { event: "labeled", actor: user, created_at: "2026-01-02T00:00:00Z", label: { name: "x" } },
+      { event: "merged", actor: user, created_at: "2026-01-05T00:00:00Z" },
+      { event: "closed", actor: user, created_at: "2026-01-05T00:00:00Z" },
+    ];
+    assert.deepEqual(prDecisionFrom(reviews, events), {
+      approvals: [
+        { actor: { login: "a-person", person: true }, at: "2026-01-03T00:00:00Z" },
+        { actor: { login: "github-actions[bot]", person: false }, at: "2026-01-03T01:00:00Z" },
+      ],
+      closedBy: { actor: { login: "a-person", person: true }, at: "2026-01-05T00:00:00Z" },
+    });
+  });
+
+  it("reads who closed a pull request without merging, and reads no closer for an open one", () => {
+    const closed = prDecisionFrom([], [{ event: "closed", actor: bot, created_at: "2026-01-05T00:00:00Z" }]);
+    assert.deepEqual(closed.closedBy, { actor: { login: "github-actions[bot]", person: false }, at: "2026-01-05T00:00:00Z" });
+    assert.equal(prDecisionFrom([], []).closedBy, undefined);
+    assert.equal(prDecisionFrom([], [{ event: "closed", actor: null, created_at: "2026-01-05T00:00:00Z" }]).closedBy?.actor.person, false);
+  });
+
+  it("throws on a decision it can't read", () => {
+    assert.throws(() => prDecisionFrom([{ message: "Not Found" }], []));
+    assert.throws(() => prDecisionFrom([], [{ event: "closed" }]));
+  });
+
+  it("reads each label add and remove with its actor", () => {
+    const events = [
+      { event: "labeled", actor: bot, created_at: "2026-01-02T00:00:00Z", label: { name: "door: two-way" } },
+      { event: "unlabeled", actor: user, created_at: "2026-01-03T00:00:00Z", label: { name: "door: two-way" } },
+      { event: "labeled", actor: user, created_at: "2026-01-03T00:00:01Z", label: { name: "door: one-way" } },
+      { event: "closed", actor: user, created_at: "2026-01-05T00:00:00Z" },
+    ];
+    assert.deepEqual(labelEventsFrom(events), [
+      { label: "door: two-way", action: "added", actor: { login: "github-actions[bot]", person: false }, at: "2026-01-02T00:00:00Z" },
+      { label: "door: two-way", action: "removed", actor: { login: "a-person", person: true }, at: "2026-01-03T00:00:00Z" },
+      { label: "door: one-way", action: "added", actor: { login: "a-person", person: true }, at: "2026-01-03T00:00:01Z" },
+    ]);
+    assert.throws(() => labelEventsFrom([{ event: "labeled", actor: user }]));
+  });
+
+  const rollup = (nodes: unknown[], hasNextPage = false) => ({
+    data: { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage }, nodes } } } }] } } } },
+  });
+
+  it("reads only the required checks from the head commit's rollup", () => {
+    const nodes = [
+      { __typename: "CheckRun", name: "build", conclusion: "FAILURE", status: "COMPLETED", detailsUrl: "https://example.invalid/1", isRequired: true, checkSuite: { workflowRun: { workflow: { name: "ci" } } } },
+      { __typename: "CheckRun", name: "lint", conclusion: "SUCCESS", status: "COMPLETED", detailsUrl: "https://example.invalid/2", isRequired: false, checkSuite: null },
+      { __typename: "CheckRun", name: "test", conclusion: "SUCCESS", status: "COMPLETED", detailsUrl: "https://example.invalid/3", isRequired: true, checkSuite: null },
+      { __typename: "CheckRun", name: "slow", conclusion: null, status: "IN_PROGRESS", detailsUrl: null, isRequired: true, checkSuite: null },
+      { __typename: "StatusContext", context: "legacy", state: "ERROR", targetUrl: "https://example.invalid/4", isRequired: true },
+    ];
+    assert.deepEqual(requiredChecksFrom(rollup(nodes)), [
+      { name: "build", workflow: "ci", bucket: "fail", link: "https://example.invalid/1" },
+      { name: "test", workflow: "", bucket: "pass", link: "https://example.invalid/3" },
+      { name: "slow", workflow: "", bucket: "pending", link: "" },
+      { name: "legacy", workflow: "", bucket: "fail", link: "https://example.invalid/4" },
+    ]);
+  });
+
+  it("reads no required checks from a commit with no rollup, and throws on a read it can't trust", () => {
+    assert.deepEqual(requiredChecksFrom({ data: { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } } } } }), []);
+    assert.throws(() => requiredChecksFrom(rollup([], true)));
+    assert.throws(() => requiredChecksFrom({ errors: [{ message: "Bad credentials" }] }));
   });
 
   it("reads the URL of a posted review and falls back to the pull request URL", () => {
