@@ -4,3 +4,4 @@
 
 export type { DoorRule, DoorRuleInput, DoorVerdict, PathTiers, RepoConfig, RevisionReader, ScopeResult, SpecCheckInput } from "./shared/config.ts";
 export { sectionOf } from "./spec/spec-output.ts";
+export type { DecisionType, Rung, Slice, SliceDoor, TrustEntry, TrustThresholds } from "./shared/trust.ts";
