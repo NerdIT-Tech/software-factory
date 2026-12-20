@@ -1,5 +1,5 @@
 ---
-id: R-FACTORY-NNN
+id: R-FACTORY-008
 applies_to: ["contract.ts", ".factory/config.ts", "shared/trust*.ts", "pr-review/**", "address-review/**", "closeout/**", "test/trust*.test.ts", "scripts/check-promotion*.ts", "docs/adrs/**"]
 status: accepted
 ---
