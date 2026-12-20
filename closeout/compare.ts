@@ -49,6 +49,9 @@ interface Judgment {
   readonly at: string;
 }
 
+// An approving review counts as "would merge" even if it was left on an earlier head SHA or dismissed
+// later, because the host reports only reviews in the APPROVED state. This choice sets the evidence
+// that R-FACTORY-008 counts, so change it only with that rule.
 function mergeJudgment(pr: PrView, decision: PrDecision): Judgment | undefined {
   const closer = decision.closedBy;
   if (closer === undefined || !closer.actor.person) return undefined;
