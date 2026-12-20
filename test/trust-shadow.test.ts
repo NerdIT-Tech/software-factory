@@ -64,6 +64,20 @@ describe("reading the shadow verdicts back from a closed, merged pull request", 
     assert.equal(read.markers.length, 2);
   });
 
+  it("still records an entry when another identity or an edit forged its marker", async () => {
+    const host = new FakeHost();
+    const pr = closedPr(host);
+    host.addComment(pr, "someone-else", `<!-- factory-shadow:v1 ${JSON.stringify(payload())} -->`);
+    await recordShadow(host, pr, [payload()]);
+    const read = await verdictsOf(host, pr);
+    assert.equal(read.verdicts.length, 1);
+    await recordShadow(host, pr, [payload({ headSha: "sha-2" })]);
+    const comment = host.pr(pr).commentRecords.find((record) => record.author === FACTORY_LOGIN && record.body.includes("sha-2"));
+    host.editComment(pr, comment?.id ?? "", comment?.body ?? "");
+    await recordShadow(host, pr, [payload({ headSha: "sha-2" })]);
+    assert.equal((await verdictsOf(host, pr)).verdicts.length, 1);
+  });
+
   it("counts a marker with a malformed payload as no verdict", async () => {
     const host = new FakeHost();
     const pr = closedPr(host);

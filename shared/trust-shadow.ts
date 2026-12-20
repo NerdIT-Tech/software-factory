@@ -135,7 +135,10 @@ function identity(payload: ShadowPayload): string {
 
 /** Writes a marker comment for each entry that the pull request lacks. A repeat run for the same head SHA writes nothing new. */
 export async function recordShadow(host: FactoryHost, prNumber: number, entries: readonly ShadowPayload[]): Promise<void> {
-  const existing = new Set((await host.prs.comments(prNumber)).flatMap((comment) => decode(comment.body) ?? []).map(identity));
+  // Only an unedited marker that the factory's login wrote counts, so a forged or edited marker can't suppress a record (R-FACTORY-008).
+  const existing = new Set(
+    (await host.prs.comments(prNumber)).filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decode(comment.body) ?? []).map(identity),
+  );
   for (const entry of entries) {
     if (existing.has(identity(entry))) continue;
     await host.prs.comment(prNumber, encode(entry));
