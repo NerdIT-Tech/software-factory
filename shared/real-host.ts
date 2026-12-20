@@ -174,11 +174,10 @@ export function prTimesFrom(value: unknown): PrTimes {
   };
 }
 
-/** Reads the URL of a posted review from GitHub's reply. Throws when the reply has none. */
-export function postedReviewUrlFrom(stdout: string): string {
+/** Reads the URL of a posted review from GitHub's reply. Falls back to the pull request's URL when the reply has none, because GitHub has already accepted the review. */
+export function postedReviewUrlFrom(stdout: string, fallback: string): string {
   const url = asRecord(JSON.parse(stdout))["html_url"];
-  if (typeof url !== "string" || url === "") throw new Error("GitHub posted the review but returned no URL");
-  return url;
+  return typeof url === "string" && url !== "" ? url : fallback;
 }
 
 /** Returns git settings that send a token as a header, so it never appears in a command line. */
@@ -473,7 +472,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
       postReview: async (number, review) => {
         const payload = { commit_id: review.commitId, event: "COMMENT", body: review.body, comments: review.comments };
         const result = await gh(["api", "--method", "POST", `repos/${repository}/pulls/${number}/reviews`, "--input", "-"], { input: JSON.stringify(payload), allowFailure: true });
-        return result.exitCode === 0 ? postedReviewUrlFrom(result.stdout) : undefined;
+        return result.exitCode === 0 ? postedReviewUrlFrom(result.stdout, `https://github.com/${repository}/pull/${number}`) : undefined;
       },
       comments: async (number) => {
         const [owner = "", name = ""] = repository.split("/");

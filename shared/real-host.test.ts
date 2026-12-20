@@ -169,9 +169,9 @@ describe("the real host's reads of a closed, merged pull request", () => {
     assert.throws(() => prTimesFrom({ message: "Not Found" }));
   });
 
-  it("reads the URL of a posted review", () => {
-    assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1, html_url: "https://github.com/owner/repo/pull/7#pullrequestreview-1" })), "https://github.com/owner/repo/pull/7#pullrequestreview-1");
-    assert.throws(() => postedReviewUrlFrom(JSON.stringify({ id: 1 })));
+  it("reads the URL of a posted review and falls back to the pull request URL", () => {
+    assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1, html_url: "https://github.com/owner/repo/pull/7#pullrequestreview-1" }), "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7#pullrequestreview-1");
+    assert.equal(postedReviewUrlFrom(JSON.stringify({ id: 1 }), "https://github.com/owner/repo/pull/7"), "https://github.com/owner/repo/pull/7");
   });
 });
 

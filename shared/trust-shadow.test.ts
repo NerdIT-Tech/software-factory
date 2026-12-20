@@ -34,7 +34,7 @@ describe("shadowEntries", () => {
     assert.equal(merge?.verdict, "approve");
   });
 
-  it("withholds approval for a must finding, a missing or wrong spec finding, or a failing check finding", () => {
+  it("withholds approval for a must finding, or a missing or wrong spec finding", () => {
     for (const input of [{ standards: [standards("must")] }, { spec: [{ kind: "missing" as const, body: "Gap." }] }, { spec: [{ kind: "wrong" as const, body: "Off." }] }]) {
       assert.equal(entries(input)[0]?.verdict, "withhold");
     }
