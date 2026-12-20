@@ -3,6 +3,8 @@
 // The command-line entry point (run.ts) loads it and passes it to each job, and
 // tests pass a fixture config instead.
 
+import type { TrustEntry } from "./trust.ts";
+
 /** Reads files from one revision of the repository. */
 export interface RevisionReader {
   /** Returns the file at `path` in this revision, or undefined when it doesn't exist. */
@@ -113,4 +115,9 @@ export interface RepoConfig {
     /** The repository's extra spec rules and sections, for the specifier. */
     readonly specRules: string;
   };
+  /**
+   * The Rung of each Slice that this config holds above Rung 1. A Slice with no
+   * entry is at Rung 1. The base limits each entry (R-FACTORY-008).
+   */
+  readonly trust?: readonly TrustEntry[];
 }

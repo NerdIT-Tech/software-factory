@@ -51,4 +51,70 @@ describe("loadConfig", () => {
     const path = write(`import { fixtureConfig as full } from ${fixtureConfig};\nconst { tiers, ...rest } = full;\nexport const config = rest;\n`);
     await assert.rejects(loadConfig(cwd), (error: Error) => error.message.includes(path) && error.message.includes("tiers"));
   });
+
+  describe("trust", () => {
+    const thresholds = { matchesToRung3: 20, matchesToRung4: 50, maxAgeDays: 90, postMergeWindowDays: 14 };
+    /** Loads the fixture re-exported with one trust entry. Each call uses its own directory, because Node caches an imported module by path. */
+    const loadWithEntry = (entry: Record<string, unknown>) => {
+      const dir = mkdtempSync(join(cwd, "entry-"));
+      mkdirSync(join(dir, ".factory"));
+      writeFileSync(
+        join(dir, ".factory", "config.ts"),
+        `import { fixtureConfig } from ${fixtureConfig};\n` +
+          `export const config = { ...fixtureConfig, trust: [${JSON.stringify({ thresholds, ...entry })}] };\n`,
+      );
+      return loadConfig(dir);
+    };
+    const merge = { decision: "merge-approval", door: "two-way", tier: "humanReview", rung: 2 };
+
+    it("loads a config with no trust field", async () => {
+      write(`export { fixtureConfig as config } from ${fixtureConfig};\n`);
+      assert.equal((await loadConfig(cwd)).trust, undefined);
+    });
+
+    it("refuses an entry above its ceiling and names the Slice", async () => {
+      await assert.rejects(
+        loadWithEntry({ ...merge, rung: 5 }),
+        (error: Error) => error.message.includes(".factory/config.ts") && error.message.includes("merge-approval/two-way/humanReview"),
+      );
+    });
+
+    for (const [field, below, above] of [
+      ["matchesToRung3", 19, 21],
+      ["matchesToRung4", 49, 51],
+      ["maxAgeDays", 89, 91],
+      ["postMergeWindowDays", 13, 15],
+    ] as const) {
+      it(`refuses ${field} below its floor and accepts it above`, async () => {
+        await assert.rejects(
+          loadWithEntry({ ...merge, thresholds: { ...thresholds, [field]: below } }),
+          (error: Error) => error.message.includes(field) && error.message.includes("merge-approval/two-way/humanReview"),
+        );
+        await loadWithEntry({ ...merge, thresholds: { ...thresholds, [field]: above } });
+      });
+    }
+
+    it("refuses a one-way Slice at Rung 2 and accepts it at Rung 1", async () => {
+      await assert.rejects(loadWithEntry({ ...merge, door: "one-way" }), (error: Error) => error.message.includes("merge-approval/one-way/humanReview"));
+      await loadWithEntry({ ...merge, door: "one-way", rung: 1 });
+    });
+
+    it("refuses a Door classification Slice above Rung 1 with Door one-way", async () => {
+      await assert.rejects(
+        loadWithEntry({ ...merge, decision: "door-classification", door: "one-way" }),
+        (error: Error) => error.message.includes("door-classification/one-way/humanReview"),
+      );
+    });
+
+    it("accepts a Door classification Slice with Door two-way up to its ceiling", async () => {
+      await loadWithEntry({ ...merge, decision: "door-classification", rung: 4 });
+    });
+
+    it("names every break in one error", async () => {
+      await assert.rejects(
+        loadWithEntry({ ...merge, door: "one-way", thresholds: { ...thresholds, matchesToRung3: 1, maxAgeDays: 1 } }),
+        (error: Error) => ["ceiling", "matchesToRung3", "maxAgeDays"].every((part) => error.message.includes(part)),
+      );
+    });
+  });
 });
