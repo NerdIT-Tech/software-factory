@@ -8,6 +8,7 @@ import type { RepoConfig } from "../shared/config.ts";
 import { matchesAny } from "../shared/glob.ts";
 import type { FactoryHost, LabelEvent, PrDecision, PrView } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
+import { readMarker, writeMarker } from "../shared/marker-comment.ts";
 import { FACTORY_LOGIN, readShadow, type ShadowMarker } from "../shared/trust-shadow.ts";
 import type { Slice } from "../shared/trust.ts";
 
@@ -30,29 +31,16 @@ export interface ComparisonRecord {
 }
 
 const PREFIX = "<!-- factory-compare:v1 ";
-const SUFFIX = " -->";
 
 const RecordSchema = z.object({
   slice: z.object({ decision: z.string(), door: z.string(), tier: z.string() }),
   headSha: z.string().min(1),
 });
 
-/** Returns the comment body for a record: an HTML comment that renders no text. */
-function encode(record: ComparisonRecord): string {
-  // Escaping ">" keeps "-->" out of the payload, so nothing can close the comment early.
-  return `${PREFIX}${JSON.stringify(record).replaceAll(">", "\\u003e")}${SUFFIX}`;
-}
-
 /** Returns the head SHA and decision type of a record comment, or undefined when the body isn't one. */
 function decode(body: string): { readonly headSha: string; readonly decision: string } | undefined {
-  const text = body.trim();
-  if (!text.startsWith(PREFIX) || !text.endsWith(SUFFIX)) return undefined;
-  try {
-    const parsed = RecordSchema.safeParse(JSON.parse(text.slice(PREFIX.length, text.length - SUFFIX.length)));
-    return parsed.success ? { headSha: parsed.data.headSha, decision: parsed.data.slice.decision } : undefined;
-  } catch {
-    return undefined;
-  }
+  const parsed = RecordSchema.safeParse(readMarker(PREFIX, body));
+  return parsed.success ? { headSha: parsed.data.headSha, decision: parsed.data.slice.decision } : undefined;
 }
 
 /** A person's decision, in the factory's terms: "permissive" is "would merge" or two-way. */
@@ -125,7 +113,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
     records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url });
   }
 
-  for (const record of records) await host.prs.comment(prNumber, encode(record));
+  for (const record of records) await host.prs.comment(prNumber, writeMarker(PREFIX, record));
   return records.length === 0
     ? `pull request #${prNumber} has nothing new to compare`
     : `pull request #${prNumber}: ${records.map((record) => `${record.slice.decision} ${record.outcome}`).join(", ")}`;
