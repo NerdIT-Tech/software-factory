@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.1](https://github.com/NerdIT-Tech/software-factory/compare/v0.3.0...v0.3.1) (2026-12-20)
+
+
+### Features
+
+* **cli:** add a trust entry to the Repository config ([#188](https://github.com/NerdIT-Tech/software-factory/issues/188)) ([6d417a2](https://github.com/NerdIT-Tech/software-factory/commit/6d417a2e75c0e26571de58e2939049e6b84e456e))
+* **deps:** make the Spec for a state-changing command list its failure windows ([#164](https://github.com/NerdIT-Tech/software-factory/issues/164)) ([9ef7f1b](https://github.com/NerdIT-Tech/software-factory/commit/9ef7f1bb604604514ae2595c7bcb930ad96cc594))
+* **implement:** report a run that skips its required Skills (R-FACTORY-006) ([#139](https://github.com/NerdIT-Tech/software-factory/issues/139)) ([6c36505](https://github.com/NerdIT-Tech/software-factory/commit/6c365054ab1c69d9b473c7574dc716c2bc35fe6f))
+* **review:** record a shadow verdict on every pull request ([#190](https://github.com/NerdIT-Tech/software-factory/issues/190)) ([5b45aee](https://github.com/NerdIT-Tech/software-factory/commit/5b45aee28cf1e93099e41a34b6963e4948bfa58e))
+* **skills:** add the ts-* TypeScript Skills ([#154](https://github.com/NerdIT-Tech/software-factory/issues/154)) ([a37d1c0](https://github.com/NerdIT-Tech/software-factory/commit/a37d1c0225cf333d979241d29055a438ade8a2e2))
+
+
+### Bug Fixes
+
+* **implement:** leave no empty Notes heading above notes that start with a heading ([#140](https://github.com/NerdIT-Tech/software-factory/issues/140)) ([ec5c773](https://github.com/NerdIT-Tech/software-factory/commit/ec5c773496436abaaea577a6480e309a53b298d1))
+* **spec:** keep one current scope suffix in a split Spec's title ([#130](https://github.com/NerdIT-Tech/software-factory/issues/130)) ([28fb648](https://github.com/NerdIT-Tech/software-factory/commit/28fb6481947538c4238f387ef0c4a3d298ed47e4))
+* **spec:** set a pull request's commit type from the change, and check it in CI ([#153](https://github.com/NerdIT-Tech/software-factory/issues/153)) ([cc2246d](https://github.com/NerdIT-Tech/software-factory/commit/cc2246d1157e670ce03c2220138e87073552d019))
+
 ## [0.3.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.2.0...v0.3.0) (2026-12-14)
 
 
