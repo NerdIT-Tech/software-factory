@@ -57,6 +57,12 @@ const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $e
  * The required checks on a pull request's head commit. `isRequired` takes the pull request's number,
  * because branch protection can differ by base branch. One page of 100 contexts is the limit.
  */
+const MINIMIZE_COMMENT_MUTATION = `mutation($id: ID!) {
+  minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) {
+    minimizedComment { isMinimized }
+  }
+}`;
+
 const REQUIRED_CHECKS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -609,6 +615,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
       editLabels: (number, edit) => editIssueOrPr("pr", number, edit),
       comment: async (number, body) => {
         await gh(["pr", "comment", String(number), "--body-file", "-"], { input: body });
+      },
+      commentHidden: async (number, body) => {
+        const posted = await gh(["api", "--method", "POST", `repos/${repository}/issues/${number}/comments`, "--input", "-"], { input: JSON.stringify({ body }) });
+        const id = str(asRecord(JSON.parse(posted.stdout))["node_id"]);
+        // The comment is already posted. A failure to collapse it only leaves a blank entry, so it must not fail the job.
+        const result = await gh(["api", "graphql", "-f", `query=${MINIMIZE_COMMENT_MUTATION}`, "-f", `id=${id}`], { allowFailure: true });
+        if (result.exitCode !== 0) console.warn(`could not collapse comment ${id} on pull request #${number}`);
       },
       openForBranch: async (branch) => {
         const { stdout } = await gh(["pr", "list", "--head", branch, "--state", "open", "--json", "number"]);

@@ -171,6 +171,9 @@ export class FakeHost implements FactoryHost {
     return new Date(Date.UTC(2026, 0, 1, 0, 0, this.tick++)).toISOString();
   }
 
+  /** The ids of the comments that `commentHidden` collapsed. */
+  readonly collapsedComments = new Set<string>();
+
   /** Adds a comment from `author` to a pull request. Returns its id. */
   addComment(number: number, author: string, body: string): string {
     const pr = this.pr(number);
@@ -423,6 +426,9 @@ export class FakeHost implements FactoryHost {
     },
     comment: async (number, body) => {
       this.addComment(number, FACTORY_LOGIN, body);
+    },
+    commentHidden: async (number, body) => {
+      this.collapsedComments.add(this.addComment(number, FACTORY_LOGIN, body));
     },
     openForBranch: async (branch) => [...this.prStore.values()].filter((pr) => pr.branch === branch && pr.state === "OPEN").map((pr) => pr.number),
     create: async ({ head, base, title, body }) => {

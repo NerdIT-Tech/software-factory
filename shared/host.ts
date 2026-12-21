@@ -241,6 +241,11 @@ export interface FactoryHost {
     requiredChecks(number: number): Promise<CheckResult[]>;
     editLabels(number: number, edit: Edit): Promise<void>;
     comment(number: number, body: string): Promise<void>;
+    /**
+     * Posts a comment, then collapses it as outdated, so the page shows a one-line "hidden" stub and no blank entry.
+     * The comment stays posted and readable through `comments`. A failure to collapse it doesn't throw.
+     */
+    commentHidden(number: number, body: string): Promise<void>;
     /** The numbers of the open pull requests from `branch`. */
     openForBranch(branch: string): Promise<number[]>;
     /** Opens a pull request with the push credential, so its workflows run. */

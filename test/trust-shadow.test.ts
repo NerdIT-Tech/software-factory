@@ -64,6 +64,16 @@ describe("reading the shadow verdicts back from a closed, merged pull request", 
     assert.equal(read.markers.length, 2);
   });
 
+  it("collapses each marker it posts, and the marker stays readable", async () => {
+    const host = new FakeHost();
+    const pr = closedPr(host);
+    await recordShadow(host, pr, [payload(), payload({ headSha: "sha-2" })]);
+    const ids = host.pr(pr).commentRecords.map((record) => record.id);
+    assert.equal(ids.length, 2);
+    assert.deepEqual([...host.collapsedComments].sort(), [...ids].sort());
+    assert.equal((await verdictsOf(host, pr)).markers.length, 2);
+  });
+
   it("still records an entry when another identity or an edit forged its marker", async () => {
     const host = new FakeHost();
     const pr = closedPr(host);
