@@ -17,6 +17,22 @@ export type Outcome = "match" | "unsafe-miss" | "cautious-miss" | "no-verdict";
 /** The three must-catch misses that reset a Slice's run. */
 export type Flag = "human-review-merge" | "door-misclassified-two-way" | "failing-required-check-merge";
 
+/**
+ * The only sources of Evidence (R-FACTORY-008). Agreement between the reviewer and the implementer
+ * isn't a source, so it has no way to appear as Evidence.
+ */
+export const EVIDENCE_SOURCES = ["post-merge-outcome", "independent-check", "mutation-or-property-test"] as const;
+
+/** One piece of Evidence that a record holds. */
+export interface Evidence {
+  readonly source: (typeof EVIDENCE_SOURCES)[number];
+  readonly name: string;
+  /** An ISO 8601 time. */
+  readonly at: string;
+  readonly onBaseBranch: boolean;
+  readonly agentControlled: boolean;
+}
+
 /** What one comparison comment holds: values and links, never review content. */
 export interface ComparisonRecord {
   readonly slice: Slice;
@@ -28,19 +44,78 @@ export interface ComparisonRecord {
   readonly at: string;
   /** The web address of the shadow marker that the comparison used. */
   readonly shadowUrl: string;
+  /** The pull request that the record judges. */
+  readonly prNumber: number;
+  /** An ISO 8601 time, or `null` when the pull request closed without a merge. */
+  readonly mergedAt: string | null;
+  readonly evidence: readonly Evidence[];
 }
 
 const PREFIX = "<!-- factory-compare:v1 ";
+
+/** The fields that an earlier run's record lacks. */
+const ADDED_FIELDS = ["prNumber", "mergedAt", "evidence"] as const;
+type AddedField = (typeof ADDED_FIELDS)[number];
 
 const RecordSchema = z.object({
   slice: z.object({ decision: z.string(), door: z.string(), tier: z.string() }),
   headSha: z.string().min(1),
 });
 
+const FullSchema = z.object({
+  slice: z.object({ decision: z.string(), door: z.enum(["one-way", "two-way"]), tier: z.string().min(1) }),
+  headSha: z.string().min(1),
+  outcome: z.enum(["match", "unsafe-miss", "cautious-miss", "no-verdict"]),
+  flags: z.array(z.enum(["human-review-merge", "door-misclassified-two-way", "failing-required-check-merge"])),
+  at: z.string().min(1),
+  shadowUrl: z.string(),
+  prNumber: z.number().int().optional(),
+  mergedAt: z.string().min(1).nullable().optional(),
+  evidence: z
+    .array(z.object({ source: z.enum(EVIDENCE_SOURCES), name: z.string(), at: z.string().min(1), onBaseBranch: z.boolean(), agentControlled: z.boolean() }))
+    .optional(),
+});
+
+/** A record that an earlier run wrote, which lacks one or more of the added fields. */
+export type IncompleteRecord = Omit<ComparisonRecord, AddedField> & Partial<Pick<ComparisonRecord, AddedField>>;
+
+/** One decoded record. An incomplete one names its missing fields, so a later check can fail closed on it. */
+export type DecodedComparison =
+  | { readonly complete: true; readonly record: ComparisonRecord }
+  | { readonly complete: false; readonly missing: readonly AddedField[]; readonly record: IncompleteRecord };
+
 /** Returns the head SHA and decision type of a record comment, or undefined when the body isn't one. */
 function decode(body: string): { readonly headSha: string; readonly decision: string } | undefined {
   const parsed = RecordSchema.safeParse(readMarker(PREFIX, body));
   return parsed.success ? { headSha: parsed.data.headSha, decision: parsed.data.slice.decision } : undefined;
+}
+
+/** Returns the full record of a comment, or undefined when the body isn't one or its payload fails validation. */
+function decodeFull(body: string): DecodedComparison | undefined {
+  const parsed = FullSchema.safeParse(readMarker(PREFIX, body));
+  if (!parsed.success) return undefined;
+  const record = parsed.data as IncompleteRecord;
+  const missing = ADDED_FIELDS.filter((field) => record[field] === undefined);
+  return missing.length === 0 ? { complete: true, record: record as ComparisonRecord } : { complete: false, missing, record };
+}
+
+export type ComparisonRead =
+  | {
+      readonly status: "read";
+      /** The records that the factory's login wrote and nobody edited. */
+      readonly records: readonly DecodedComparison[];
+    }
+  | { readonly status: "failed"; readonly reason: string };
+
+/** Reads the comparison records of a pull request. A host read that throws gives a failed read, never an empty list. */
+export async function readComparisons(host: FactoryHost, prNumber: number): Promise<ComparisonRead> {
+  try {
+    const comments = await host.prs.comments(prNumber);
+    const records = comments.filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decodeFull(comment.body) ?? []);
+    return { status: "read", records };
+  } catch (error) {
+    return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** A person's decision, in the factory's terms: "permissive" is "would merge" or two-way. */
@@ -89,6 +164,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
   const comments = await host.prs.comments(prNumber);
   const decision = await host.prs.decision(prNumber);
   const events = await host.prs.labelEvents(prNumber);
+  const { mergedAt } = await host.prs.times(prNumber);
   const failing = (await host.prs.requiredChecks(prNumber)).some((check) => check.bucket === "fail");
 
   const merged = pr.state === "MERGED";
@@ -113,7 +189,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
       flags.push("door-misclassified-two-way");
     }
     const url = comments.find((comment) => comment.id === marker.commentId)?.url ?? "";
-    records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url });
+    records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url, prNumber, mergedAt: mergedAt ?? null, evidence: [] });
   }
 
   for (const record of records) await host.prs.comment(prNumber, writeMarker(PREFIX, record));

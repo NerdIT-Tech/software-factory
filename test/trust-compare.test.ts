@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { compareShadow } from "../closeout/compare.ts";
+import { compareShadow, readComparisons } from "../closeout/compare.ts";
 import { LABELS } from "../shared/labels.ts";
-import { recordShadow, type ShadowPayload } from "../shared/trust-shadow.ts";
+import { writeMarker } from "../shared/marker-comment.ts";
+import { FACTORY_LOGIN, recordShadow, type ShadowPayload } from "../shared/trust-shadow.ts";
 import { FakeHost, person } from "./fake-host.ts";
 import { fixtureConfig } from "./fixture-config.ts";
 
@@ -14,6 +15,9 @@ interface Record {
   outcome: string;
   flags: string[];
   shadowUrl: string;
+  prNumber?: number;
+  mergedAt?: string | null;
+  evidence?: unknown[];
 }
 
 const BRANCH = "feature/x";
@@ -305,5 +309,85 @@ describe("running the comparison again or on a pull request it can't compare", (
     const before = host.pr(pr).comments.length;
     await compare(host, pr);
     assert.equal(host.pr(pr).comments.length, before);
+  });
+});
+
+describe("recording the pull request, the merge time, and the Evidence", () => {
+  it("records the pull request number, the host's merge time, and no Evidence for a merged pull request", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    merge(host, pr);
+    await recordShadow(host, pr, [mergeApproval(host, pr, "approve")]);
+    await compare(host, pr);
+    const record = outcomeOf(host, pr);
+    const { mergedAt } = await host.prs.times(pr);
+    assert.notEqual(mergedAt, undefined);
+    assert.equal(record.prNumber, pr);
+    assert.equal(record.mergedAt, mergedAt);
+    assert.deepEqual(record.evidence, []);
+  });
+
+  it("records a null merge time for a pull request that closed without a merge", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    host.close(pr, false);
+    await recordShadow(host, pr, [mergeApproval(host, pr, "withhold")]);
+    await compare(host, pr);
+    assert.equal(outcomeOf(host, pr).mergedAt, null);
+  });
+});
+
+describe("reading the comparison records of a pull request", () => {
+  it("returns the records that the factory's login wrote and nobody edited", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    host.addLabel(pr, LABELS.doorTwoWay, person("a-person"));
+    merge(host, pr);
+    await recordShadow(host, pr, [mergeApproval(host, pr, "approve"), doorClass(host, pr, "two-way")]);
+    await compare(host, pr);
+    const read = await readComparisons(host, pr);
+    assert.equal(read.status, "read");
+    assert.equal(read.status === "read" ? read.records.length : 0, 2);
+    assert.ok(read.status === "read" && read.records.every((entry) => entry.complete && entry.record.prNumber === pr));
+  });
+
+  it("drops a record that someone edited and a record that another login wrote", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    host.addLabel(pr, LABELS.doorTwoWay, person("a-person"));
+    merge(host, pr);
+    await recordShadow(host, pr, [mergeApproval(host, pr, "approve"), doorClass(host, pr, "two-way")]);
+    await compare(host, pr);
+    const door = host.pr(pr).commentRecords.find((comment) => comment.body.includes('"decision":"door-classification"') && comment.body.startsWith(RECORD_PREFIX));
+    host.editComment(pr, door?.id ?? "", door?.body ?? "");
+    host.addComment(pr, "someone-else", writeMarker(RECORD_PREFIX, outcomeOf(host, pr, "merge-approval")));
+    const read = await readComparisons(host, pr);
+    assert.equal(read.status, "read");
+    const decisions = read.status === "read" ? read.records.map((entry) => entry.record.slice.decision) : [];
+    assert.deepEqual(decisions, ["merge-approval"]);
+  });
+
+  it("returns a failed read with the reason, never an empty list, when a host read throws", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    merge(host, pr);
+    await recordShadow(host, pr, [mergeApproval(host, pr, "approve")]);
+    await compare(host, pr);
+    host.failPrReads = true;
+    const read = await readComparisons(host, pr);
+    assert.deepEqual(read, { status: "failed", reason: "the comment read failed" });
+  });
+
+  it("decodes a record without prNumber, mergedAt, or evidence as incomplete and doesn't throw", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    const legacy = { slice: { decision: "merge-approval", door: "two-way", tier: "open" }, headSha: headOf(host, pr), outcome: "match", flags: [], at: "2026-01-01T00:00:00.000Z", shadowUrl: "" };
+    host.addComment(pr, FACTORY_LOGIN, writeMarker(RECORD_PREFIX, legacy));
+    const read = await readComparisons(host, pr);
+    assert.equal(read.status, "read");
+    const [entry] = read.status === "read" ? read.records : [];
+    assert.equal(read.status === "read" ? read.records.length : 0, 1);
+    assert.equal(entry?.complete, false);
+    assert.deepEqual(entry?.complete === false ? entry.missing : [], ["prNumber", "mergedAt", "evidence"]);
   });
 });
