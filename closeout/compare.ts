@@ -116,7 +116,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
     records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url });
   }
 
-  for (const record of records) await host.prs.comment(prNumber, writeMarker(PREFIX, record));
+  for (const record of records) await host.prs.commentHidden(prNumber, writeMarker(PREFIX, record));
   return records.length === 0
     ? `pull request #${prNumber} has nothing new to compare`
     : `pull request #${prNumber}: ${records.map((record) => `${record.slice.decision} ${record.outcome}`).join(", ")}`;

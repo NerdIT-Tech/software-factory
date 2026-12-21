@@ -129,7 +129,7 @@ export async function recordShadow(host: FactoryHost, prNumber: number, entries:
   );
   for (const entry of entries) {
     if (existing.has(identity(entry))) continue;
-    await host.prs.comment(prNumber, writeMarker(PREFIX, entry));
+    await host.prs.commentHidden(prNumber, writeMarker(PREFIX, entry));
   }
 }
 
