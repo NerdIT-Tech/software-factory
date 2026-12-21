@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addressAgent, addressPrepare, addressPublish, ADDRESS_REF, type AddressInput } from "./address-review/jobs.ts";
+import { compareShadow } from "./closeout/compare.ts";
 import { closeout } from "./closeout/jobs.ts";
 import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover, type RunResult } from "./implement/jobs.ts";
 import { reviewAgent, reviewPrepare, reviewPublish, type PrInfo } from "./pr-review/jobs.ts";
@@ -78,7 +79,7 @@ function validateInputs(def: JobDef, env: NodeJS.ProcessEnv): void {
   }
 }
 
-function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
+export function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
   const declared = (kind: string, name: string, ok: boolean): void => {
     if (!ok) throw new Error(`the job doesn't declare ${kind} ${name}`);
   };
@@ -270,13 +271,16 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
     });
   },
 
-  async closeout(io, { host }) {
-    console.log(await closeout(host, { prNumber: toNumber(io.env("PR_NUMBER")), branch: io.env("PR_BRANCH"), merged: io.env("PR_MERGED") === "true" }));
+  async closeout(io, { host, config }) {
+    const prNumber = toNumber(io.env("PR_NUMBER"));
+    console.log(await closeout(host, { prNumber, branch: io.env("PR_BRANCH"), merged: io.env("PR_MERGED") === "true" }));
+    // The comparison runs after the labels move. If it throws, a rerun skips the move and repeats only the comparison.
+    console.log(await compareShadow(host, config, prNumber));
   },
 };
 
 /** Runs one job. The single cast widens the table's per-job `Io` types to the shared one, which the manifest already guarantees. */
-const runJob = (name: JobName, io: Io<JobDef>, context: Context): Promise<void> =>
+export const runJob = (name: JobName, io: Io<JobDef>, context: Context): Promise<void> =>
   (JOBS[name] as unknown as (io: Io<JobDef>, context: Context) => Promise<void>)(io, context);
 
 /** Runs the job that `argv` names, or throws an error that lists the valid jobs. Checks the name before it reads the environment. */

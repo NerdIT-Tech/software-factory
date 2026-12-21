@@ -9,7 +9,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { jobNames } from "../shared/manifest.ts";
+import { createIo, runJob } from "../cli.ts";
+import { branchFor } from "../shared/branch.ts";
+import { LABELS } from "../shared/labels.ts";
+import { jobNames, MANIFEST } from "../shared/manifest.ts";
+import { recordShadow } from "../shared/trust-shadow.ts";
+import { FakeHost } from "./fake-host.ts";
+import { fixtureConfig } from "./fixture-config.ts";
 
 const base = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = base;
@@ -143,5 +149,69 @@ describe("the package manifest", () => {
     assert.ok(manifest.dependencies["tsx"], "tsx must be a runtime dependency");
     assert.equal(manifest.scripts["build"], undefined);
     assert.equal(manifest.scripts["prepare"], undefined);
+  });
+});
+
+describe("the closeout job", () => {
+  const RECORD_PREFIX = "<!-- factory-compare:v1 ";
+
+  /** A pull request on `branch` that a person approved and merged, with a shadow verdict that the factory would merge it. */
+  async function mergedPr(host: FakeHost, branch: string): Promise<number> {
+    host.commit(branch, "feat: x", { "pkg/a/code.txt": "x" });
+    const pr = host.addPr({ title: "feat: x", body: "", branch });
+    host.approve(pr);
+    host.close(pr, true);
+    await recordShadow(host, pr, [
+      {
+        slice: { decision: "merge-approval", door: "two-way", tier: "open" },
+        headSha: `${branch}@1`,
+        verdict: "approve",
+        at: "2026-01-01T00:00:00.000Z",
+        reviewUrl: "https://example.invalid/review/1",
+      },
+    ]);
+    return pr;
+  }
+
+  /** Runs the job entry the way the command does: declared environment variables in, the host and config as context. */
+  function closeoutJob(host: FakeHost, pr: number, branch: string): Promise<void> {
+    const env = { PR_NUMBER: String(pr), PR_BRANCH: branch, PR_MERGED: "true" };
+    return runJob("closeout", createIo(MANIFEST.closeout, env), { host, config: fixtureConfig });
+  }
+
+  const recordsOn = (host: FakeHost, pr: number): string[] => host.pr(pr).comments.filter((body) => body.startsWith(RECORD_PREFIX));
+
+  it("writes the comparison record and moves the labels of a closed agent pull request", async () => {
+    const host = new FakeHost();
+    const issue = host.addIssue({ title: "x", body: "x", labels: [LABELS.prOpen, LABELS.candidate] });
+    const branch = branchFor(issue);
+    const pr = await mergedPr(host, branch);
+    await closeoutJob(host, pr, branch);
+    assert.equal(recordsOn(host, pr).length, 1);
+    assert.deepEqual(host.issue(issue).labels, []);
+  });
+
+  it("writes the comparison record and leaves every issue's labels alone for a non-agent branch", async () => {
+    const host = new FakeHost();
+    const issue = host.addIssue({ title: "x", body: "x", labels: [LABELS.prOpen, LABELS.candidate] });
+    const pr = await mergedPr(host, `feature/issue-${issue}`);
+    await closeoutJob(host, pr, `feature/issue-${issue}`);
+    assert.equal(recordsOn(host, pr).length, 1);
+    assert.deepEqual(host.issue(issue).labels, [LABELS.prOpen, LABELS.candidate]);
+  });
+
+  it("fails the job after the labels moved when the comparison fails, and a rerun writes the record", async () => {
+    const host = new FakeHost();
+    const issue = host.addIssue({ title: "x", body: "x", labels: [LABELS.prOpen, LABELS.candidate] });
+    const branch = branchFor(issue);
+    const pr = await mergedPr(host, branch);
+    host.failPrReads = true;
+    await assert.rejects(closeoutJob(host, pr, branch));
+    assert.deepEqual(host.issue(issue).labels, []);
+    assert.equal(recordsOn(host, pr).length, 0);
+    host.failPrReads = false;
+    await closeoutJob(host, pr, branch);
+    assert.equal(recordsOn(host, pr).length, 1);
+    assert.deepEqual(host.issue(issue).labels, []);
   });
 });
