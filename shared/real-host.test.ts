@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 import type { AgentRequest } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
@@ -556,5 +556,316 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
       { args: ["api", path(4)], input: "" },
       { args: post, input: '{"sub_issue_id":904}' },
     ]);
+  });
+});
+
+describe("the real host's pull request methods, against a stub gh", () => {
+  const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
+  const JSON_LINES = [".[] | @json"];
+
+  // The query texts are copied here on purpose: a changed query in the host must fail these tests.
+  const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { __typename login } body createdAt updatedAt lastEditedAt url }
+      }
+    }
+  }
+}`;
+  const REQUIRED_CHECKS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes {
+                  __typename
+                  ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
+                  ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+  const MINIMIZE_COMMENT_MUTATION = `mutation($id: ID!) {
+  minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) {
+    minimizedComment { isMinimized }
+  }
+}`;
+
+  const prJson = {
+    number: 7,
+    title: "a title",
+    body: "a body",
+    author: { login: "a-person" },
+    headRefName: "agent/issue-3",
+    headRefOid: "abc123",
+    baseRefName: "main",
+    labels: [{ name: LABELS.prOpen }, { name: "other" }],
+    isDraft: true,
+    headRepository: { name: "repo" },
+    headRepositoryOwner: { login: "owner" },
+    state: "MERGED",
+    commits: [
+      { messageHeadline: "feat: one", messageBody: "why one" },
+      { messageHeadline: "fix: two", messageBody: "" },
+    ],
+    files: [{ path: "a.ts" }, { path: "b/c.ts" }],
+  };
+
+  it("views a pull request", async () => {
+    const args = ["pr", "view", "7", "--json", PR_FIELDS];
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify(prJson) } }], () => host().prs.view(7));
+    assert.deepEqual(result, {
+      number: 7,
+      title: "a title",
+      body: "a body",
+      author: "a-person",
+      branch: "agent/issue-3",
+      headSha: "abc123",
+      baseRef: "main",
+      labels: [LABELS.prOpen, "other"],
+      draft: true,
+      headRepository: "owner/repo",
+      state: "MERGED",
+      commits: ["feat: one\nwhy one", "fix: two\n"],
+      files: ["a.ts", "b/c.ts"],
+    });
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("reads a pull request's diff", async () => {
+    const args = ["pr", "diff", "7"];
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: "diff --git a/a.ts b/a.ts\n" } }], () => host().prs.diff(7));
+    assert.equal(result, "diff --git a/a.ts b/a.ts\n");
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("reads the body of each review through the paginated reviews path", async () => {
+    const args = ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ".[].body | @json"];
+    const stdout = `${JSON.stringify("first\nreview")}\n${JSON.stringify("")}\n`;
+    const { result, calls } = await withStubGh([{ args, reply: { stdout } }], () => host().prs.reviewBodies(7));
+    assert.deepEqual(result, ["first\nreview", ""]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  describe("checks", () => {
+    const args = ["pr", "checks", "7", "--json", "name,workflow,bucket,link"];
+    const entries = [
+      { name: "build", workflow: "ci", bucket: "pass", link: "https://example.invalid/1" },
+      { name: "test", workflow: "ci", bucket: "pending", link: "https://example.invalid/2" },
+      { name: "odd", workflow: "ci", bucket: "unknown", link: "" },
+    ];
+    const checks = [entries[0], entries[1], { ...entries[2], bucket: "pending" }];
+
+    it("reads the checks of a pull request", async () => {
+      const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify(entries) } }], () => host().prs.checks(7));
+      assert.deepEqual(result, checks);
+      assert.deepEqual(calls, [{ args, input: "" }]);
+    });
+
+    it("reads complete JSON from a call that exits with code 8 for pending checks", async () => {
+      const { result } = await withStubGh([{ args, reply: { stdout: JSON.stringify(entries), exitCode: 8 } }], () => host().prs.checks(7));
+      assert.deepEqual(result, checks);
+    });
+
+    it("reads no checks from empty standard output", async () => {
+      const { result, calls } = await withStubGh([{ args, reply: { stderr: "no checks reported", exitCode: 1 } }], () => host().prs.checks(7));
+      assert.deepEqual(result, []);
+      assert.deepEqual(calls, [{ args, input: "" }]);
+    });
+  });
+
+  describe("postReview", () => {
+    const args = ["api", "--method", "POST", "repos/owner/repo/pulls/7/reviews", "--input", "-"];
+    const review = { commitId: "abc123", body: "a summary", comments: [{ path: "a.ts", line: 4, side: "RIGHT" as const, body: "a finding" }] };
+    const payload = JSON.stringify({ commit_id: "abc123", event: "COMMENT", body: "a summary", comments: [{ path: "a.ts", line: 4, side: "RIGHT", body: "a finding" }] });
+
+    it("posts the review as JSON on standard input, and returns the URL in the reply", async () => {
+      const reply = { stdout: JSON.stringify({ html_url: "https://github.com/owner/repo/pull/7#pullrequestreview-1" }) };
+      const { result, calls } = await withStubGh([{ args, reply }], () => host().prs.postReview(7, review));
+      assert.equal(result, "https://github.com/owner/repo/pull/7#pullrequestreview-1");
+      assert.deepEqual(calls, [{ args, input: payload }]);
+    });
+
+    it("falls back to the pull request's URL when the reply has no URL", async () => {
+      const { result, calls } = await withStubGh([{ args, reply: { stdout: "{}" } }], () => host().prs.postReview(7, review));
+      assert.equal(result, "https://github.com/owner/repo/pull/7");
+      assert.deepEqual(calls, [{ args, input: payload }]);
+    });
+
+    it("returns undefined for a review that GitHub rejects", async () => {
+      const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify({ message: "Unprocessable Entity" }), exitCode: 1 } }], () => host().prs.postReview(7, review));
+      assert.equal(result, undefined);
+      assert.deepEqual(calls, [{ args, input: payload }]);
+    });
+  });
+
+  it("reads a pull request's comments through the paginated comments query", async () => {
+    const args = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7", "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"];
+    const node = { id: "IC_1", author: { __typename: "Bot", login: "factory-app" }, body: "a comment", createdAt: "2026-01-02T03:04:05Z", updatedAt: "2026-01-02T03:04:05Z", lastEditedAt: null, url: "https://github.com/owner/repo/pull/7#issuecomment-1" };
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: `${JSON.stringify(node)}\n` } }], () => host().prs.comments(7));
+    assert.deepEqual(result, [{ id: "IC_1", author: "factory-app[bot]", body: "a comment", createdAt: "2026-01-02T03:04:05Z", edited: false, url: "https://github.com/owner/repo/pull/7#issuecomment-1" }]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("reads the review, close, and merge times", async () => {
+    const args = ["pr", "view", "7", "--json", "closedAt,mergedAt,reviews"];
+    const stdout = JSON.stringify({ closedAt: "2026-01-05T00:00:00Z", mergedAt: "2026-01-05T00:00:00Z", reviews: [{ submittedAt: "2026-01-02T00:00:00Z" }] });
+    const { result, calls } = await withStubGh([{ args, reply: { stdout } }], () => host().prs.times(7));
+    assert.deepEqual(result, { reviewedAt: ["2026-01-02T00:00:00Z"], closedAt: "2026-01-05T00:00:00Z", mergedAt: "2026-01-05T00:00:00Z" });
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("reads a decision from the paginated reviews and events", async () => {
+    const reviews: PlannedCall = {
+      args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ...JSON_LINES],
+      reply: { stdout: `${JSON.stringify({ user: { login: "a-person", type: "User" }, state: "APPROVED", submitted_at: "2026-01-03T00:00:00Z" })}\n` },
+    };
+    const events: PlannedCall = {
+      args: ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES],
+      reply: { stdout: `${JSON.stringify({ event: "merged", actor: { login: "a-person", type: "User" }, created_at: "2026-01-05T00:00:00Z" })}\n` },
+    };
+    const { result, calls } = await withStubGh([reviews, events], () => host().prs.decision(7));
+    assert.deepEqual(result, {
+      approvals: [{ actor: { login: "a-person", person: true }, at: "2026-01-03T00:00:00Z" }],
+      closedBy: { actor: { login: "a-person", person: true }, at: "2026-01-05T00:00:00Z" },
+    });
+    assert.deepEqual(calls, [
+      { args: reviews.args, input: "" },
+      { args: events.args, input: "" },
+    ]);
+  });
+
+  it("reads the label events from the paginated events path", async () => {
+    const args = ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES];
+    const stdout = `${JSON.stringify({ event: "labeled", actor: { login: "factory-app[bot]", type: "Bot" }, created_at: "2026-01-02T00:00:00Z", label: { name: LABELS.prOpen } })}\n`;
+    const { result, calls } = await withStubGh([{ args, reply: { stdout } }], () => host().prs.labelEvents(7));
+    assert.deepEqual(result, [{ label: LABELS.prOpen, action: "added", actor: { login: "factory-app[bot]", person: false }, at: "2026-01-02T00:00:00Z" }]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("reads the required checks through the GraphQL query", async () => {
+    const args = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7"];
+    const nodes = [
+      { __typename: "CheckRun", name: "build", conclusion: "FAILURE", status: "COMPLETED", detailsUrl: "https://example.invalid/1", isRequired: true, checkSuite: { workflowRun: { workflow: { name: "ci" } } } },
+      { __typename: "CheckRun", name: "lint", conclusion: "SUCCESS", status: "COMPLETED", detailsUrl: "https://example.invalid/2", isRequired: false, checkSuite: null },
+    ];
+    const reply = { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } } } }] } } } } };
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify(reply) } }], () => host().prs.requiredChecks(7));
+    assert.deepEqual(result, [{ name: "build", workflow: "ci", bucket: "fail", link: "https://example.invalid/1" }]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("creates the label to add, and then edits the pull request's labels", async () => {
+    const edit = ["pr", "edit", "7", "--add-label", LABELS.prOpen, "--remove-label", LABELS.inProgress];
+    const { result, calls } = await withStubGh(
+      [{ args: ["label", "create", LABELS.prOpen, "--color", "0e8a16", "--description", "Factory: a pull request is open for this issue"] }, { args: edit }],
+      () => host().prs.editLabels(7, { add: [LABELS.prOpen], remove: [LABELS.inProgress] }),
+    );
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [
+      { args: ["label", "create", LABELS.prOpen, "--color", "0e8a16", "--description", "Factory: a pull request is open for this issue"], input: "" },
+      { args: edit, input: "" },
+    ]);
+  });
+
+  it("comments on a pull request from standard input", async () => {
+    const args = ["pr", "comment", "7", "--body-file", "-"];
+    const { result, calls } = await withStubGh([{ args }], () => host().prs.comment(7, "a comment"));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [{ args, input: "a comment" }]);
+  });
+
+  describe("commentHidden", () => {
+    const post = ["api", "--method", "POST", "repos/owner/repo/issues/7/comments", "--input", "-"];
+    const minimize = ["api", "graphql", "-f", `query=${MINIMIZE_COMMENT_MUTATION}`, "-f", "id=IC_node"];
+    const posted: PlannedCall = { args: post, reply: { stdout: JSON.stringify({ node_id: "IC_node" }) } };
+
+    it("posts the comment, and then collapses it by its node id", async () => {
+      const { result, calls } = await withStubGh([posted, { args: minimize }], () => host().prs.commentHidden(7, "a hidden comment"));
+      assert.equal(result, undefined);
+      assert.deepEqual(calls, [
+        { args: post, input: '{"body":"a hidden comment"}' },
+        { args: minimize, input: "" },
+      ]);
+    });
+
+    it("warns with the comment ID and the pull request number when the collapse fails, and doesn't throw", async () => {
+      const warn = mock.method(console, "warn", () => {});
+      try {
+        const { calls } = await withStubGh([posted, { args: minimize, reply: { stderr: "forbidden", exitCode: 1 } }], () => host().prs.commentHidden(7, "a hidden comment"));
+        assert.equal(calls.length, 2);
+        assert.equal(warn.mock.callCount(), 1);
+        const message = String(warn.mock.calls[0]?.arguments[0]);
+        assert.match(message, /IC_node/);
+        assert.match(message, /#7/);
+        assert.match(message, /forbidden/);
+      } finally {
+        warn.mock.restore();
+      }
+    });
+  });
+
+  it("lists the open pull requests for a branch", async () => {
+    const args = ["pr", "list", "--head", "agent/issue-3", "--state", "open", "--json", "number"];
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify([{ number: 7 }, { number: 9 }]) } }], () => host().prs.openForBranch("agent/issue-3"));
+    assert.deepEqual(result, [7, 9]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  describe("create", () => {
+    const args = ["pr", "create", "--base", "main", "--head", "agent/issue-3", "--title", "a title", "--body-file", "-"];
+    const input = { head: "agent/issue-3", base: "main", title: "a title", body: "a body" };
+
+    it("opens the pull request with the push token as GH_TOKEN", async () => {
+      const pushing = realHost({ repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir, pushToken: "push-token" });
+      const { result, calls, tokens } = await withStubGh([{ args }], () => pushing.prs.create(input));
+      assert.equal(result, undefined);
+      assert.deepEqual(calls, [{ args, input: "a body" }]);
+      assert.deepEqual(tokens, ["push-token"]);
+    });
+
+    for (const [name, pushToken] of [["no push token", undefined], ["an empty push token", ""]] as const) {
+      it(`throws before it calls gh for a host with ${name}`, async () => {
+        const options: RealHostOptions = { repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir, ...(pushToken === undefined ? {} : { pushToken }) };
+        const { calls } = await withStubGh([], async () => {
+          await assert.rejects(realHost(options).prs.create(input), /no push credential/);
+        });
+        assert.deepEqual(calls, []);
+      });
+    }
+  });
+});
+
+describe("the real host's git read and dispatch, against a stub gh", () => {
+  const compare = ["api", "repos/owner/repo/compare/main...agent/issue-3", "--jq", "[.commits[].commit.author.email]"];
+
+  it("reads the author emails of the commits that the branch adds", async () => {
+    const { result, calls } = await withStubGh([{ args: compare, reply: { stdout: JSON.stringify(["a@example.com", null, "b@example.com"]) } }], () => host().git.branchAuthorEmails("main", "agent/issue-3"));
+    assert.deepEqual(result, ["a@example.com", "b@example.com"]);
+    assert.deepEqual(calls, [{ args: compare, input: "" }]);
+  });
+
+  it("reads no emails when the compare call fails because the branch doesn't exist", async () => {
+    const { result, calls } = await withStubGh([{ args: compare, reply: { stdout: JSON.stringify({ message: "Not Found" }), exitCode: 1 } }], () => host().git.branchAuthorEmails("main", "agent/issue-3"));
+    assert.deepEqual(result, []);
+    assert.deepEqual(calls, [{ args: compare, input: "" }]);
+  });
+
+  it("dispatches a workflow on the dispatch ref, with one -f pair for each input in order", async () => {
+    const args = ["workflow", "run", "implement.yml", "--ref", "main", "-f", "issue=7", "-f", "attempt=2"];
+    const { result, calls } = await withStubGh([{ args }], () => host().dispatch("implement.yml", { issue: "7", attempt: "2" }));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [{ args, input: "" }]);
   });
 });
