@@ -57,11 +57,6 @@ const PREFIX = "<!-- factory-compare:v1 ";
 const ADDED_FIELDS = ["prNumber", "mergedAt", "evidence"] as const;
 type AddedField = (typeof ADDED_FIELDS)[number];
 
-const RecordSchema = z.object({
-  slice: z.object({ decision: z.string(), door: z.string(), tier: z.string() }),
-  headSha: z.string().min(1),
-});
-
 const FullSchema = z.object({
   slice: z.object({ decision: z.string(), door: z.enum(["one-way", "two-way"]), tier: z.string().min(1) }),
   headSha: z.string().min(1),
@@ -75,6 +70,9 @@ const FullSchema = z.object({
     .array(z.object({ source: z.enum(EVIDENCE_SOURCES), name: z.string(), at: z.string().min(1), onBaseBranch: z.boolean(), agentControlled: z.boolean() }))
     .optional(),
 });
+
+/** The part of a record that the dedupe check needs. */
+const RecordSchema = FullSchema.pick({ slice: true, headSha: true });
 
 /** A record that an earlier run wrote, which lacks one or more of the added fields. */
 export type IncompleteRecord = Omit<ComparisonRecord, AddedField> & Partial<Pick<ComparisonRecord, AddedField>>;
