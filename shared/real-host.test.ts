@@ -512,14 +512,14 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
     assert.deepEqual(result, [linked(3), { state: "unreadable" }]);
     assert.deepEqual(calls, [
       { args: ["api", path(7)], input: "" },
-      { args: ["api", `${path(7)}/dependencies/blocked_by`, "--paginate", "--jq", ".[] | @json"], input: "" },
+      { args: ["api", `${path(7)}/dependencies/blocked_by`, "--paginate", "--jq", ...JSON_LINES], input: "" },
     ]);
   });
 
   it("reads the issues that an issue blocks", async () => {
     const { result, calls } = await withStubGh([readList("dependencies/blocking", [apiIssue(8), apiIssue(9)])], () => host().issues.blocking(7));
     assert.deepEqual(result, [linked(8), linked(9)]);
-    assert.deepEqual(calls, [{ args: ["api", `${path(7)}/dependencies/blocking`, "--paginate", "--jq", ".[] | @json"], input: "" }]);
+    assert.deepEqual(calls, [{ args: ["api", `${path(7)}/dependencies/blocking`, "--paginate", "--jq", ...JSON_LINES], input: "" }]);
   });
 
   it("reads an issue's parent from the issue and the parent's REST path", async () => {
@@ -535,7 +535,7 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
   it("reads an issue's sub-issues", async () => {
     const { result, calls } = await withStubGh([readList("sub_issues", [apiIssue(4), apiIssue(5)])], () => host().issues.subIssues(7));
     assert.deepEqual(result, [linked(4), linked(5)]);
-    assert.deepEqual(calls, [{ args: ["api", `${path(7)}/sub_issues`, "--paginate", "--jq", ".[] | @json"], input: "" }]);
+    assert.deepEqual(calls, [{ args: ["api", `${path(7)}/sub_issues`, "--paginate", "--jq", ...JSON_LINES], input: "" }]);
   });
 
   it("reads the Blocker's database id, and then posts it as a Dependency", async () => {
