@@ -54,16 +54,21 @@ function tracked(real: FactoryHost): FactoryHost {
   };
 }
 
-/** Runs the stub `gh`, and counts a method as called only when its body made a call through the stub. */
+/**
+ * Runs the stub `gh`, and counts a method as called only when its body made a call through the stub.
+ * The stub records calls per body, not per method, so a body that calls a method with a call through the stub
+ * must run only that method.
+ */
 const withStubGh: typeof runWithStubGh = async (plan, body) => {
   invoked.clear();
   const outcome = await runWithStubGh(plan, body);
+  if (outcome.calls.length > 0 && invoked.size > 1) throw new Error(`A stub body ran more than one method: ${[...invoked].join(", ")}`);
   if (outcome.calls.length > 0) for (const name of invoked) called.add(name);
   return outcome;
 };
 
 // The query texts are copied here on purpose: a changed query in the host must fail the tests that use them.
-const COMMENTS_QUERY_TEXT = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       comments(first: 100, after: $endCursor) {
@@ -73,7 +78,7 @@ const COMMENTS_QUERY_TEXT = `query($owner: String!, $name: String!, $number: Int
     }
   }
 }`;
-const REQUIRED_CHECKS_QUERY_TEXT = `query($owner: String!, $name: String!, $number: Int!) {
+const REQUIRED_CHECKS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       commits(last: 1) {
@@ -95,8 +100,8 @@ const REQUIRED_CHECKS_QUERY_TEXT = `query($owner: String!, $name: String!, $numb
     }
   }
 }`;
-const COMMENTS_ARGS = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY_TEXT}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7", "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"];
-const REQUIRED_CHECKS_ARGS = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY_TEXT}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7"];
+const COMMENTS_ARGS = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7", "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"];
+const REQUIRED_CHECKS_ARGS = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7"];
 
 const hostOptions = { repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main" };
 const host = () => tracked(realHost({ ...hostOptions, cwd: dir }));
@@ -640,39 +645,6 @@ describe("the real host's pull request methods, against a stub gh", () => {
   const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
   const JSON_LINES = [".[] | @json"];
 
-  // The query texts are copied here on purpose: a changed query in the host must fail these tests.
-  const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      comments(first: 100, after: $endCursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes { id author { __typename login } body createdAt updatedAt lastEditedAt url }
-      }
-    }
-  }
-}`;
-  const REQUIRED_CHECKS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      commits(last: 1) {
-        nodes {
-          commit {
-            statusCheckRollup {
-              contexts(first: 100) {
-                pageInfo { hasNextPage }
-                nodes {
-                  __typename
-                  ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
-                  ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}`;
   const MINIMIZE_COMMENT_MUTATION = `mutation($id: ID!) {
   minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) {
     minimizedComment { isMinimized }
