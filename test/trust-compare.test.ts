@@ -335,6 +335,16 @@ describe("recording the pull request, the merge time, and the Evidence", () => {
     await compare(host, pr);
     assert.equal(outcomeOf(host, pr).mergedAt, null);
   });
+
+  it("omits the merge time when the host returns none for a merged pull request, so the record decodes as incomplete (R-FACTORY-008)", async () => {
+    const host = new FakeHost();
+    const pr = openPr(host);
+    merge(host, pr);
+    host.prStore.get(pr)!.mergedAt = undefined;
+    await recordShadow(host, pr, [mergeApproval(host, pr, "approve")]);
+    await compare(host, pr);
+    assert.equal("mergedAt" in outcomeOf(host, pr), false);
+  });
 });
 
 describe("reading the comparison records of a pull request", () => {

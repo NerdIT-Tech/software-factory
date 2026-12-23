@@ -166,6 +166,8 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
   const failing = (await host.prs.requiredChecks(prNumber)).some((check) => check.bucket === "fail");
 
   const merged = pr.state === "MERGED";
+  // A merged pull request with no merge time leaves the field out, so the record decodes as incomplete and a later check fails closed (R-FACTORY-008).
+  const mergedAtField = merged ? (mergedAt === undefined ? {} : { mergedAt }) : { mergedAt: null };
   const humanReview = pr.files.some((file) => matchesAny(file, config.tiers.humanReview));
   const recorded = new Set(comments.filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decode(comment.body) ?? []).map((record) => `${record.decision}/${record.headSha}`));
 
@@ -187,7 +189,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
       flags.push("door-misclassified-two-way");
     }
     const url = comments.find((comment) => comment.id === marker.commentId)?.url ?? "";
-    records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url, prNumber, mergedAt: mergedAt ?? null, evidence: [] });
+    records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url, prNumber, ...mergedAtField, evidence: [] } as ComparisonRecord);
   }
 
   for (const record of records) await host.prs.comment(prNumber, writeMarker(PREFIX, record));
