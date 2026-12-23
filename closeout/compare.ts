@@ -171,7 +171,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
   const humanReview = pr.files.some((file) => matchesAny(file, config.tiers.humanReview));
   const recorded = new Set(comments.filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decode(comment.body) ?? []).map((record) => `${record.decision}/${record.headSha}`));
 
-  const records: ComparisonRecord[] = [];
+  const records: IncompleteRecord[] = [];
   for (const type of ["merge-approval", "door-classification"]) {
     if (recorded.has(`${type}/${pr.headSha}`)) continue;
     const counted = shadow.verdicts.find((marker) => marker.payload.slice.decision === type && marker.payload.headSha === pr.headSha);
@@ -189,7 +189,7 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
       flags.push("door-misclassified-two-way");
     }
     const url = comments.find((comment) => comment.id === marker.commentId)?.url ?? "";
-    records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url, prNumber, ...mergedAtField, evidence: [] } as ComparisonRecord);
+    records.push({ slice: marker.payload.slice, headSha: pr.headSha, outcome, flags, at: new Date().toISOString(), shadowUrl: url, prNumber, ...mergedAtField, evidence: [] });
   }
 
   for (const record of records) await host.prs.comment(prNumber, writeMarker(PREFIX, record));
