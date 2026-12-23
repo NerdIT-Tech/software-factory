@@ -1,119 +1,26 @@
-// The real host's git calls, against a throwaway repository. The flow tests
-// use the fake host, so this file checks that the real one keeps the same
-// contract where git's defaults would break it.
+// The real host's reads and writes that need no repository. Its git calls are
+// tested in `real-host-git.test.ts`.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
-import { guardChanges } from "../implement/guard.ts";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
 let dir = "";
-const run = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
-const write = (path: string, text: string): void => {
-  mkdirSync(dirname(join(dir, path)), { recursive: true });
-  writeFileSync(join(dir, path), text);
-};
 
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "real-host-"));
-  run("init", "-q", "-b", "main");
-  run("config", "user.name", "test");
-  run("config", "user.email", "test@example.invalid");
-  write("pkg/a/VERSION", "1.0.0\nwith enough text that git sees a rename\n");
-  write("pkg/a/main.txt", "v1\n");
-  run("add", ".");
-  run("commit", "-q", "-m", "base");
 });
 
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const host = () => realHost({ repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir });
-
-describe("the real host's git", () => {
-  it("lists both sides of a rename as changed paths", async () => {
-    run("checkout", "-q", "-b", "rename");
-    run("mv", "pkg/a/VERSION", "pkg/a/version");
-    run("commit", "-q", "-m", "rename");
-    run("checkout", "-q", "main");
-    assert.deepEqual((await host().git.changedPaths("main", "rename")).sort(), ["pkg/a/VERSION", "pkg/a/version"]);
-  });
-
-  it("reads non-ASCII paths unquoted, so the guard and the door rules match them", async () => {
-    run("checkout", "-q", "-b", "non-ascii", "main");
-    write(".github/workflows/é.yml", "name: x\n");
-    write("docs/adrs/café.md", "text\n");
-    run("add", ".");
-    run("commit", "-q", "-m", "add non-ASCII paths");
-    run("checkout", "-q", "main");
-    const paths = await host().git.changedPaths("main", "non-ascii");
-    assert.deepEqual([...paths].sort(), [".github/workflows/é.yml", "docs/adrs/café.md"]);
-    const refused = guardChanges(paths, { neverEdit: [], humanReview: ["docs/adrs/**"] });
-    assert.equal(refused.kind, "refuse");
-    const allowed = guardChanges(["docs/adrs/café.md"], { neverEdit: [], humanReview: ["docs/adrs/**"] });
-    assert.deepEqual(allowed, { kind: "allow", humanReview: true });
-  });
-
-  it("reads paths with a space, a double quote, or a newline unchanged", async () => {
-    const names = ["pkg/with space.txt", 'pkg/with"quote.txt', "pkg/with\nnewline.txt"];
-    run("checkout", "-q", "-b", "odd-names", "main");
-    for (const name of names) write(name, "x\n");
-    run("add", ".");
-    run("commit", "-q", "-m", "add odd names");
-    run("checkout", "-q", "main");
-    assert.deepEqual((await host().git.changedPaths("main", "odd-names")).sort(), [...names].sort());
-  });
-
-  it("lists both sides of a non-ASCII rename as changed paths", async () => {
-    run("checkout", "-q", "-b", "rename-non-ascii", "main");
-    run("mv", "pkg/a/VERSION", "pkg/a/versión");
-    run("commit", "-q", "-m", "rename");
-    run("checkout", "-q", "main");
-    assert.deepEqual((await host().git.changedPaths("main", "rename-non-ascii")).sort(), ["pkg/a/VERSION", "pkg/a/versión"]);
-  });
-
-  it("lists a directory entry with a non-ASCII name or a newline unchanged", async () => {
-    run("checkout", "-q", "-b", "list-names", "main");
-    write("names/café.md", "x\n");
-    write("names/two\nlines.md", "x\n");
-    run("add", ".");
-    run("commit", "-q", "-m", "add names");
-    run("checkout", "-q", "main");
-    assert.deepEqual(await host().git.revision("list-names").list("names"), ["café.md", "two\nlines.md"]);
-  });
-
-  it("commits files onto a branch without touching the working tree", async () => {
-    run("branch", "scaffold", "main");
-    await host().git.commitFiles("scaffold", "chore(a): add files", { "pkg/b/VERSION": "0.1.0\n", "pkg/a/main.txt": "v2\n" });
-    assert.equal(run("show", "scaffold:pkg/b/VERSION"), "0.1.0");
-    assert.equal(run("show", "scaffold:pkg/a/main.txt"), "v2");
-    assert.equal(run("show", "scaffold:pkg/a/VERSION").startsWith("1.0.0"), true);
-    assert.equal(run("log", "-1", "--format=%an %s", "scaffold"), "software-factory chore(a): add files");
-    assert.equal(run("status", "--porcelain"), "");
-  });
-
-  it("squashes a branch's new commits into one, with the same tree", async () => {
-    run("checkout", "-q", "-b", "squash", "main");
-    for (const name of ["one", "two"]) {
-      write(`pkg/a/${name}.txt`, `${name}\n`);
-      run("add", ".");
-      run("commit", "-q", "-m", `docs: add ${name}`);
-    }
-    const tree = run("rev-parse", "squash^{tree}");
-    run("checkout", "-q", "main");
-    await host().git.squash("main", "squash", "docs: add both\n\nAddress-Round: 1\n");
-    assert.equal(run("rev-list", "--count", "main..squash"), "1");
-    assert.equal(run("rev-parse", "squash^{tree}"), tree);
-    assert.equal(run("log", "-1", "--format=%B", "squash"), "docs: add both\n\nAddress-Round: 1");
-  });
-});
 
 describe("the real host's relationship reads", () => {
   const api = (number: number, state: string, stateReason: string | null) => ({
