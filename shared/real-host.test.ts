@@ -2,7 +2,7 @@
 // tested in `real-host-git.test.ts`.
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -11,6 +11,8 @@ import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
+import { LABELS, scopeLabel } from "./labels.ts";
+import { withStubGh, type PlannedCall } from "./stub-gh.ts";
 
 let dir = "";
 
@@ -362,23 +364,197 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
   });
 });
 
-describe("the real host's Issue type write (R-FACTORY-004)", () => {
-  it("sends a PATCH with the type to the issue's REST path", async () => {
-    // A stand-in `gh` on the PATH records its arguments and its standard input.
-    const bin = mkdtempSync(join(tmpdir(), "fake-gh-"));
-    const record = join(bin, "record.txt");
-    writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${record}'\ncat >> '${record}'\n`);
-    chmodSync(join(bin, "gh"), 0o755);
-    const path = process.env["PATH"];
-    process.env["PATH"] = `${bin}:${path ?? ""}`;
-    try {
-      await host().issues.setIssueType(7, "Bug");
-    } finally {
-      if (path === undefined) delete process.env["PATH"];
-      else process.env["PATH"] = path;
-    }
-    const recorded = readFileSync(record, "utf8");
-    rmSync(bin, { recursive: true, force: true });
-    assert.equal(recorded, 'api\n--method\nPATCH\nrepos/owner/repo/issues/7\n--input\n-\n{"type":"Bug"}');
+describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FACTORY-005)", () => {
+  const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
+  const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
+  const JSON_LINES = [".[] | @json"];
+
+  const issueJson = (number: number, extra: Record<string, unknown> = {}) => ({
+    number,
+    title: `issue ${number}`,
+    body: `body ${number}`,
+    labels: [{ name: LABELS.implement }],
+    issueType: { name: "Bug" },
+    createdAt: "2026-01-02T03:04:05Z",
+    comments: [{ body: "first" }, { body: "second" }],
+    ...extra,
+  });
+  const issue = (number: number) => ({
+    number,
+    title: `issue ${number}`,
+    body: `body ${number}`,
+    labels: [LABELS.implement],
+    issueType: "Bug",
+    createdAt: "2026-01-02T03:04:05Z",
+    comments: ["first", "second"],
+  });
+
+  const apiIssue = (number: number, extra: Record<string, unknown> = {}) => ({
+    id: 900 + number,
+    number,
+    title: `issue ${number}`,
+    body: `body ${number}`,
+    state: "open",
+    state_reason: null,
+    repository_url: "https://api.github.com/repos/owner/repo",
+    ...extra,
+  });
+  const linked = (number: number) => ({ repository: "owner/repo", number, title: `issue ${number}`, body: `body ${number}`, state: "open", closeReason: undefined });
+
+  const path = (number: number) => `repos/owner/repo/issues/${number}`;
+  const readIssue = (number: number, extra: Record<string, unknown> = {}): PlannedCall => ({ args: ["api", path(number)], reply: { stdout: JSON.stringify(apiIssue(number, extra)) } });
+  const readList = (suffix: string, items: unknown[]): PlannedCall => ({
+    args: ["api", `${path(7)}/${suffix}`, "--paginate", "--jq", ...JSON_LINES],
+    reply: { stdout: items.map((item) => JSON.stringify(item)).join("\n") },
+  });
+  const labelCreate = (name: string, color: string, description: string): PlannedCall => ({ args: ["label", "create", name, "--color", color, "--description", description] });
+
+  it("views an issue", async () => {
+    const { result, calls } = await withStubGh([{ args: ["issue", "view", "7", "--json", ISSUE_FIELDS], reply: { stdout: JSON.stringify(issueJson(7)) } }], () => host().issues.view(7));
+    assert.deepEqual(result, issue(7));
+    assert.deepEqual(calls, [{ args: ["issue", "view", "7", "--json", ISSUE_FIELDS], input: "" }]);
+  });
+
+  it("lists the open issues that carry a label", async () => {
+    const args = ["issue", "list", "--state", "open", "--label", LABELS.implement, "--limit", "200", "--json", ISSUE_FIELDS];
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify([issueJson(7), issueJson(8)]) } }], () => host().issues.list(LABELS.implement));
+    assert.deepEqual(result, [issue(7), issue(8)]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("lists the most recently updated open issues without their bodies or comments", async () => {
+    const args = ["issue", "list", "--state", "open", "--search", "sort:updated-desc", "--limit", "5", "--json", SUMMARY_FIELDS];
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: JSON.stringify([issueJson(7), issueJson(8, { issueType: null })]) } }], () => host().issues.listRecentlyUpdated(5));
+    assert.deepEqual(result, [
+      { number: 7, title: "issue 7", labels: [LABELS.implement], issueType: "Bug" },
+      { number: 8, title: "issue 8", labels: [LABELS.implement], issueType: undefined },
+    ]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("sets an issue's body from standard input", async () => {
+    const args = ["issue", "edit", "7", "--body-file", "-"];
+    const { result, calls } = await withStubGh([{ args }], () => host().issues.setBody(7, "a new body"));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [{ args, input: "a new body" }]);
+  });
+
+  it("sets an issue's title", async () => {
+    const args = ["issue", "edit", "7", "--title", "a new title"];
+    const { result, calls } = await withStubGh([{ args }], () => host().issues.setTitle(7, "a new title"));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+
+  it("sends a PATCH with the type to the issue's REST path (R-FACTORY-004)", async () => {
+    const args = ["api", "--method", "PATCH", "repos/owner/repo/issues/7", "--input", "-"];
+    const { result, calls } = await withStubGh([{ args }], () => host().issues.setIssueType(7, "Bug"));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [{ args, input: '{"type":"Bug"}' }]);
+  });
+
+  it("creates the factory labels, and then the issue, and returns the new number", async () => {
+    const create = ["issue", "create", "--title", "a title", "--body-file", "-", "--label", LABELS.implement, "--label", scopeLabel("shared")];
+    const { result, calls } = await withStubGh(
+      [
+        labelCreate(LABELS.implement, "1d76db", "Factory: queued for the implementer"),
+        labelCreate(scopeLabel("shared"), "bfdadc", "Factory: the scope that this Spec targets"),
+        { args: create, reply: { stdout: "https://github.com/owner/repo/issues/42\n" } },
+      ],
+      () => host().issues.create({ title: "a title", body: "a body", labels: [LABELS.implement, scopeLabel("shared")] }),
+    );
+    assert.equal(result, 42);
+    assert.deepEqual(calls, [
+      { args: ["label", "create", LABELS.implement, "--color", "1d76db", "--description", "Factory: queued for the implementer"], input: "" },
+      { args: ["label", "create", scopeLabel("shared"), "--color", "bfdadc", "--description", "Factory: the scope that this Spec targets"], input: "" },
+      { args: create, input: "a body" },
+    ]);
+  });
+
+  it("creates an issue with an Issue type through --type (R-FACTORY-004)", async () => {
+    const create = ["issue", "create", "--title", "a title", "--body-file", "-", "--label", LABELS.implement, "--type", "Bug"];
+    const { result, calls } = await withStubGh(
+      [labelCreate(LABELS.implement, "1d76db", "Factory: queued for the implementer"), { args: create, reply: { stdout: "https://github.com/owner/repo/issues/43\n" } }],
+      () => host().issues.create({ title: "a title", body: "a body", labels: [LABELS.implement], issueType: "Bug" }),
+    );
+    assert.equal(result, 43);
+    assert.deepEqual(calls[1], { args: create, input: "a body" });
+  });
+
+  it("comments on an issue from standard input", async () => {
+    const args = ["issue", "comment", "7", "--body-file", "-"];
+    const { result, calls } = await withStubGh([{ args }], () => host().issues.comment(7, "a comment"));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [{ args, input: "a comment" }]);
+  });
+
+  it("creates the label to add, and then edits the issue's labels", async () => {
+    const edit = ["issue", "edit", "7", "--add-label", LABELS.prOpen, "--remove-label", LABELS.inProgress];
+    const { result, calls } = await withStubGh(
+      [labelCreate(LABELS.prOpen, "0e8a16", "Factory: a pull request is open for this issue"), { args: edit }],
+      () => host().issues.editLabels(7, { add: [LABELS.prOpen], remove: [LABELS.inProgress] }),
+    );
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [
+      { args: ["label", "create", LABELS.prOpen, "--color", "0e8a16", "--description", "Factory: a pull request is open for this issue"], input: "" },
+      { args: edit, input: "" },
+    ]);
+  });
+
+  it("finds an issue through its REST path", async () => {
+    const { result, calls } = await withStubGh([readIssue(7)], () => host().issues.find(7));
+    assert.deepEqual(result, linked(7));
+    assert.deepEqual(calls, [{ args: ["api", path(7)], input: "" }]);
+  });
+
+  it("reads an issue's Blockers from its issue and its blocked-by list", async () => {
+    const { result, calls } = await withStubGh([readIssue(7, { issue_dependencies_summary: { total_blocked_by: 2 } }), readList("dependencies/blocked_by", [apiIssue(3)])], () => host().issues.blockedBy(7));
+    assert.deepEqual(result, [linked(3), { state: "unreadable" }]);
+    assert.deepEqual(calls, [
+      { args: ["api", path(7)], input: "" },
+      { args: ["api", `${path(7)}/dependencies/blocked_by`, "--paginate", "--jq", ...JSON_LINES], input: "" },
+    ]);
+  });
+
+  it("reads the issues that an issue blocks", async () => {
+    const { result, calls } = await withStubGh([readList("dependencies/blocking", [apiIssue(8), apiIssue(9)])], () => host().issues.blocking(7));
+    assert.deepEqual(result, [linked(8), linked(9)]);
+    assert.deepEqual(calls, [{ args: ["api", `${path(7)}/dependencies/blocking`, "--paginate", "--jq", ...JSON_LINES], input: "" }]);
+  });
+
+  it("reads an issue's parent from the issue and the parent's REST path", async () => {
+    const parent: PlannedCall = { args: ["api", `${path(7)}/parent`], reply: { stdout: JSON.stringify(apiIssue(2)) } };
+    const { result, calls } = await withStubGh([readIssue(7, { parent_issue_url: "https://api.github.com/repos/owner/repo/issues/2" }), parent], () => host().issues.parent(7));
+    assert.deepEqual(result, linked(2));
+    assert.deepEqual(calls, [
+      { args: ["api", path(7)], input: "" },
+      { args: ["api", `${path(7)}/parent`], input: "" },
+    ]);
+  });
+
+  it("reads an issue's sub-issues", async () => {
+    const { result, calls } = await withStubGh([readList("sub_issues", [apiIssue(4), apiIssue(5)])], () => host().issues.subIssues(7));
+    assert.deepEqual(result, [linked(4), linked(5)]);
+    assert.deepEqual(calls, [{ args: ["api", `${path(7)}/sub_issues`, "--paginate", "--jq", ...JSON_LINES], input: "" }]);
+  });
+
+  it("reads the Blocker's database id, and then posts it as a Dependency", async () => {
+    const post = ["api", "--method", "POST", `${path(7)}/dependencies/blocked_by`, "--input", "-"];
+    const { result, calls } = await withStubGh([readIssue(3), { args: post }], () => host().issues.addBlockedBy(7, 3));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [
+      { args: ["api", path(3)], input: "" },
+      { args: post, input: '{"issue_id":903}' },
+    ]);
+  });
+
+  it("reads the sub-issue's database id, and then posts it to the parent", async () => {
+    const post = ["api", "--method", "POST", `${path(7)}/sub_issues`, "--input", "-"];
+    const { result, calls } = await withStubGh([readIssue(4), { args: post }], () => host().issues.addSubIssue(7, 4));
+    assert.equal(result, undefined);
+    assert.deepEqual(calls, [
+      { args: ["api", path(4)], input: "" },
+      { args: post, input: '{"sub_issue_id":904}' },
+    ]);
   });
 });
