@@ -184,6 +184,7 @@ describe("the real host's git", () => {
     run("checkout", "-q", "main");
     await host().git.squash("main", "squash", "docs: add both\n\nAddress-Round: 1\n");
     assert.equal(run("rev-list", "--count", "main..squash"), "1");
+    assert.equal(run("rev-parse", "squash^"), run("rev-parse", "main"));
     assert.equal(run("rev-parse", "squash^{tree}"), tree);
     assert.equal(run("log", "-1", "--format=%B", "squash"), "docs: add both\n\nAddress-Round: 1");
   });
@@ -221,23 +222,6 @@ describe("the real host's push", () => {
 });
 
 describe("the real host's squash", () => {
-  it("collapses several commits into one that ends in the round trailer, with the same tree", async () => {
-    const { run, write, commit, host } = fixture();
-    const base = run("rev-parse", "main");
-    run("checkout", "-q", "-b", "address", "main");
-    for (const name of ["one", "two", "three"]) {
-      write(`pkg/a/${name}.txt`, `${name}\n`);
-      commit(`fix: add ${name}`);
-    }
-    const tree = run("rev-parse", "address^{tree}");
-    run("checkout", "-q", "main");
-    await host().git.squash("main", "address", "fix: add three files\n\nAddress-Round: 2\n");
-    assert.equal(run("rev-list", "--count", `${base}..address`), "1");
-    assert.equal(run("rev-parse", "address^"), base);
-    assert.equal(run("rev-parse", "address^{tree}"), tree);
-    assert.match(run("log", "-1", "--format=%B", "address"), /\n\nAddress-Round: 2$/);
-  });
-
   it("writes the factory identity, and leaves the working tree and index alone", async () => {
     const { run, write, commit, host } = fixture();
     run("checkout", "-q", "-b", "address", "main");
