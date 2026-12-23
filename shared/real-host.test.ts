@@ -11,6 +11,7 @@ import { after, before, describe, it } from "node:test";
 import type { AgentRequest } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
+import { guardChanges } from "../implement/guard.ts";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 
@@ -43,6 +44,49 @@ describe("the real host's git", () => {
     run("commit", "-q", "-m", "rename");
     run("checkout", "-q", "main");
     assert.deepEqual((await host().git.changedPaths("main", "rename")).sort(), ["pkg/a/VERSION", "pkg/a/version"]);
+  });
+
+  it("reads non-ASCII paths unquoted, so the guard and the door rules match them", async () => {
+    run("checkout", "-q", "-b", "non-ascii", "main");
+    write(".github/workflows/é.yml", "name: x\n");
+    write("docs/adrs/café.md", "text\n");
+    run("add", ".");
+    run("commit", "-q", "-m", "add non-ASCII paths");
+    run("checkout", "-q", "main");
+    const paths = await host().git.changedPaths("main", "non-ascii");
+    assert.deepEqual([...paths].sort(), [".github/workflows/é.yml", "docs/adrs/café.md"]);
+    const refused = guardChanges(paths, { neverEdit: [], humanReview: ["docs/adrs/**"] });
+    assert.equal(refused.kind, "refuse");
+    const allowed = guardChanges(["docs/adrs/café.md"], { neverEdit: [], humanReview: ["docs/adrs/**"] });
+    assert.deepEqual(allowed, { kind: "allow", humanReview: true });
+  });
+
+  it("reads paths with a space, a double quote, or a newline unchanged", async () => {
+    const names = ["pkg/with space.txt", 'pkg/with"quote.txt', "pkg/with\nnewline.txt"];
+    run("checkout", "-q", "-b", "odd-names", "main");
+    for (const name of names) write(name, "x\n");
+    run("add", ".");
+    run("commit", "-q", "-m", "add odd names");
+    run("checkout", "-q", "main");
+    assert.deepEqual((await host().git.changedPaths("main", "odd-names")).sort(), [...names].sort());
+  });
+
+  it("lists both sides of a non-ASCII rename as changed paths", async () => {
+    run("checkout", "-q", "-b", "rename-non-ascii", "main");
+    run("mv", "pkg/a/VERSION", "pkg/a/versión");
+    run("commit", "-q", "-m", "rename");
+    run("checkout", "-q", "main");
+    assert.deepEqual((await host().git.changedPaths("main", "rename-non-ascii")).sort(), ["pkg/a/VERSION", "pkg/a/versión"]);
+  });
+
+  it("lists a directory entry with a non-ASCII name or a newline unchanged", async () => {
+    run("checkout", "-q", "-b", "list-names", "main");
+    write("names/café.md", "x\n");
+    write("names/two\nlines.md", "x\n");
+    run("add", ".");
+    run("commit", "-q", "-m", "add names");
+    run("checkout", "-q", "main");
+    assert.deepEqual(await host().git.revision("list-names").list("names"), ["café.md", "two\nlines.md"]);
   });
 
   it("commits files onto a branch without touching the working tree", async () => {
