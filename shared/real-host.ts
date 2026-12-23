@@ -321,6 +321,11 @@ function lines(text: string): string[] {
   return text.split("\n").filter((line) => line !== "");
 }
 
+/** Splits the output of a git command that ran with `-z`: paths end in NUL, and git quotes none of them. */
+function nulSeparated(text: string): string[] {
+  return text.split("\0").filter((path) => path !== "");
+}
+
 const BUCKETS: readonly CheckBucket[] = ["pass", "fail", "pending", "skipping", "cancel"];
 
 /** Writes a run's input files and gives it its Skills. A request without a workspace gets neither. */
@@ -492,8 +497,8 @@ export function realHost(options: RealHostOptions): FactoryHost {
     },
     list: async (dir) => {
       const prefix = dir.endsWith("/") ? dir : `${dir}/`;
-      const result = await git(["ls-tree", "--name-only", ref, prefix], { allowFailure: true });
-      return result.exitCode === 0 ? lines(result.stdout).map((path) => path.slice(prefix.length)).sort() : [];
+      const result = await git(["ls-tree", "-z", "--name-only", ref, prefix], { allowFailure: true });
+      return result.exitCode === 0 ? nulSeparated(result.stdout).map((path) => path.slice(prefix.length)).sort() : [];
     },
   });
 
@@ -643,7 +648,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
         return list(JSON.parse(result.stdout)).filter((email): email is string => typeof email === "string");
       },
       // `--no-renames` lists both sides of a rename, so moving a protected path away still names it.
-      changedPaths: async (base, head) => lines((await git(["diff", "--name-only", "--no-renames", `${base}...${head}`])).stdout),
+      changedPaths: async (base, head) => nulSeparated((await git(["diff", "-z", "--name-only", "--no-renames", `${base}...${head}`])).stdout),
       commitMessages: async (base, head) =>
         (await git(["log", "--format=%B%x00", `${base}..${head}`])).stdout
           .split("\0")
