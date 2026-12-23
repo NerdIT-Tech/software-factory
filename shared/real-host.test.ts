@@ -6,13 +6,13 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it, mock } from "node:test";
-import type { AgentRequest } from "./host.ts";
+import type { AgentRequest, FactoryHost } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
 import { LABELS, scopeLabel } from "./labels.ts";
-import { withStubGh, type PlannedCall } from "./stub-gh.ts";
+import { withStubGh as runWithStubGh, type PlannedCall } from "./stub-gh.ts";
 
 let dir = "";
 
@@ -22,7 +22,84 @@ before(() => {
 
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const host = () => realHost({ repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir });
+// The methods that the host ran in the current `withStubGh` body, and the methods that a body ran while its
+// calls went through the stub `gh`. The guard at the end of this file reads the second set.
+const invoked = new Set<string>();
+const called = new Set<string>();
+
+/** Wraps each method of `real`, so that the file knows which method each test ran. */
+function tracked(real: FactoryHost): FactoryHost {
+  const wrap = <T extends object>(member: string, methods: T): T =>
+    Object.fromEntries(
+      Object.entries(methods).map(([name, method]) => [
+        name,
+        typeof method === "function"
+          ? (...args: unknown[]) => {
+              invoked.add(`${member}.${name}`);
+              return (method as (...args: unknown[]) => unknown)(...args);
+            }
+          : method,
+      ]),
+    ) as T;
+  return {
+    ...real,
+    issues: wrap("issues", real.issues),
+    prs: wrap("prs", real.prs),
+    git: wrap("git", real.git),
+    agent: wrap("agent", real.agent),
+    dispatch: (...args) => {
+      invoked.add("dispatch");
+      return real.dispatch(...args);
+    },
+  };
+}
+
+/** Runs the stub `gh`, and counts a method as called only when its body made a call through the stub. */
+const withStubGh: typeof runWithStubGh = async (plan, body) => {
+  invoked.clear();
+  const outcome = await runWithStubGh(plan, body);
+  if (outcome.calls.length > 0) for (const name of invoked) called.add(name);
+  return outcome;
+};
+
+// The query texts are copied here on purpose: a changed query in the host must fail the tests that use them.
+const COMMENTS_QUERY_TEXT = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { __typename login } body createdAt updatedAt lastEditedAt url }
+      }
+    }
+  }
+}`;
+const REQUIRED_CHECKS_QUERY_TEXT = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes {
+                  __typename
+                  ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
+                  ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+const COMMENTS_ARGS = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY_TEXT}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7", "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"];
+const REQUIRED_CHECKS_ARGS = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY_TEXT}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7"];
+
+const hostOptions = { repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main" };
+const host = () => tracked(realHost({ ...hostOptions, cwd: dir }));
 
 describe("the real host's relationship reads", () => {
   const api = (number: number, state: string, stateReason: string | null) => ({
@@ -828,7 +905,7 @@ describe("the real host's pull request methods, against a stub gh", () => {
     const input = { head: "agent/issue-3", base: "main", title: "a title", body: "a body" };
 
     it("opens the pull request with the push token as GH_TOKEN", async () => {
-      const pushing = realHost({ repository: "owner/repo", appSlug: "factory-app", dispatchRef: "main", cwd: dir, pushToken: "push-token" });
+      const pushing = tracked(realHost({ ...hostOptions, cwd: dir, pushToken: "push-token" }));
       const { result, calls, tokens } = await withStubGh([{ args }], () => pushing.prs.create(input));
       assert.equal(result, undefined);
       assert.deepEqual(calls, [{ args, input: "a body" }]);
@@ -867,5 +944,330 @@ describe("the real host's git read and dispatch, against a stub gh", () => {
     const { result, calls } = await withStubGh([{ args }], () => host().dispatch("implement.yml", { issue: "7", attempt: "2" }));
     assert.equal(result, undefined);
     assert.deepEqual(calls, [{ args, input: "" }]);
+  });
+});
+
+describe("the real host's paginated reads, against a stub gh", () => {
+  const JSON_LINES = [".[] | @json"];
+  const path = "repos/owner/repo/issues/7";
+  const apiIssue = (number: number, extra: Record<string, unknown> = {}) => ({
+    id: 900 + number,
+    number,
+    title: `issue ${number}`,
+    body: "",
+    state: "open",
+    state_reason: null,
+    repository_url: "https://api.github.com/repos/owner/repo",
+    ...extra,
+  });
+  const linked = (number: number) => ({ repository: "owner/repo", number, title: `issue ${number}`, body: "", state: "open", closeReason: undefined });
+
+  /** The standard output of `gh api --paginate --jq`, which prints the lines of each page in order. */
+  const pages = (...each: unknown[][]) => each.map((items) => items.map((item) => JSON.stringify(item)).join("\n")).join("\n");
+
+  const user = { login: "a-person", type: "User" };
+
+  it("returns the Blockers from every page of the blocked-by list", async () => {
+    const list: PlannedCall = { args: ["api", `${path}/dependencies/blocked_by`, "--paginate", "--jq", ...JSON_LINES], reply: { stdout: pages([apiIssue(3), apiIssue(4)], [apiIssue(5)]) } };
+    const issue: PlannedCall = { args: ["api", path], reply: { stdout: JSON.stringify(apiIssue(7, { issue_dependencies_summary: { total_blocked_by: 3 } })) } };
+    const { result, calls } = await withStubGh([issue, list], () => host().issues.blockedBy(7));
+    assert.deepEqual(result, [linked(3), linked(4), linked(5)]);
+    assert.ok(calls[1]?.args.includes("--paginate"));
+    assert.deepEqual(calls[1]?.args, list.args);
+  });
+
+  it("returns the blocked issues from every page of the blocking list", async () => {
+    const list: PlannedCall = { args: ["api", `${path}/dependencies/blocking`, "--paginate", "--jq", ...JSON_LINES], reply: { stdout: pages([apiIssue(8)], [apiIssue(9), apiIssue(10)]) } };
+    const { result, calls } = await withStubGh([list], () => host().issues.blocking(7));
+    assert.deepEqual(result, [linked(8), linked(9), linked(10)]);
+    assert.deepEqual(calls, [{ args: list.args, input: "" }]);
+    assert.ok(calls[0]?.args.includes("--paginate"));
+  });
+
+  it("returns the sub-issues from every page of the sub-issue list", async () => {
+    const list: PlannedCall = { args: ["api", `${path}/sub_issues`, "--paginate", "--jq", ...JSON_LINES], reply: { stdout: pages([apiIssue(4), apiIssue(5)], [apiIssue(6)]) } };
+    const { result, calls } = await withStubGh([list], () => host().issues.subIssues(7));
+    assert.deepEqual(result, [linked(4), linked(5), linked(6)]);
+    assert.deepEqual(calls, [{ args: list.args, input: "" }]);
+    assert.ok(calls[0]?.args.includes("--paginate"));
+  });
+
+  it("returns the review bodies from every page of the reviews", async () => {
+    const args = ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ".[].body | @json"];
+    const { result, calls } = await withStubGh([{ args, reply: { stdout: pages(["one", "two"], ["three"]) } }], () => host().prs.reviewBodies(7));
+    assert.deepEqual(result, ["one", "two", "three"]);
+    assert.deepEqual(calls, [{ args, input: "" }]);
+    assert.ok(calls[0]?.args.includes("--paginate"));
+  });
+
+  it("returns the comments from every page of the comments query", async () => {
+    const node = (id: string) => ({ id, author: { __typename: "User", login: "a-person" }, body: id, createdAt: "2026-01-02T03:04:05Z", updatedAt: "2026-01-02T03:04:05Z", lastEditedAt: null, url: `https://github.com/owner/repo/pull/7#${id}` });
+    const { result, calls } = await withStubGh([{ args: COMMENTS_ARGS, reply: { stdout: pages([node("c1"), node("c2")], [node("c3")]) } }], () => host().prs.comments(7));
+    assert.deepEqual(
+      result.map((comment) => comment.id),
+      ["c1", "c2", "c3"],
+    );
+    assert.deepEqual(calls, [{ args: COMMENTS_ARGS, input: "" }]);
+    assert.ok(calls[0]?.args.includes("--paginate"));
+  });
+
+  it("reads the decision from every page of the reviews and the events", async () => {
+    const review = (at: string) => ({ user, state: "APPROVED", submitted_at: at });
+    const event = (kind: string, at: string) => ({ event: kind, actor: user, created_at: at });
+    const reviews: PlannedCall = { args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ...JSON_LINES], reply: { stdout: pages([review("2026-01-02T00:00:00Z")], [review("2026-01-03T00:00:00Z")]) } };
+    const events: PlannedCall = { args: ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES], reply: { stdout: pages([event("labeled", "2026-01-01T00:00:00Z")], [event("merged", "2026-01-05T00:00:00Z")]) } };
+    const { result, calls } = await withStubGh([reviews, events], () => host().prs.decision(7));
+    assert.deepEqual(
+      result.approvals.map((approval) => approval.at),
+      ["2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"],
+    );
+    assert.deepEqual(result.closedBy, { actor: { login: "a-person", person: true }, at: "2026-01-05T00:00:00Z" });
+    assert.deepEqual(
+      calls.map((call) => call.args),
+      [reviews.args, events.args],
+    );
+    assert.ok(calls.every((call) => call.args.includes("--paginate")));
+  });
+
+  it("returns the label events from every page of the events", async () => {
+    const event = (kind: string, label: string, at: string) => ({ event: kind, actor: user, created_at: at, label: { name: label } });
+    const args = ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES];
+    const stdout = pages([event("labeled", "one", "2026-01-02T00:00:00Z")], [event("unlabeled", "one", "2026-01-03T00:00:00Z"), event("labeled", "two", "2026-01-04T00:00:00Z")]);
+    const { result, calls } = await withStubGh([{ args, reply: { stdout } }], () => host().prs.labelEvents(7));
+    assert.deepEqual(
+      result.map((entry) => `${entry.action} ${entry.label}`),
+      ["added one", "removed one", "added two"],
+    );
+    assert.deepEqual(calls, [{ args, input: "" }]);
+    assert.ok(calls[0]?.args.includes("--paginate"));
+  });
+});
+
+describe("the real host's GitHub failures, against a stub gh (R-FACTORY-005)", () => {
+  const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
+  const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
+  const JSON_LINES = [".[] | @json"];
+  const path = "repos/owner/repo/issues/7";
+  const NOT_FOUND = "gh: Not Found (HTTP 404)";
+  const RATE_LIMIT = "gh: API rate limit exceeded for user ID 1. (HTTP 403)";
+
+  describe("a missing issue", () => {
+    const find: PlannedCall["args"] = ["api", path];
+
+    it("reads a 404 as no issue", async () => {
+      const { result } = await withStubGh([{ args: find, reply: { stdout: JSON.stringify({ message: "Not Found", status: "404" }), stderr: NOT_FOUND, exitCode: 1 } }], () => host().issues.find(7));
+      assert.equal(result, undefined);
+    });
+
+    it("reads a 410 as no issue", async () => {
+      const { result } = await withStubGh([{ args: find, reply: { stdout: JSON.stringify({ message: "This issue was deleted", status: "410" }), stderr: "gh: This issue was deleted (HTTP 410)", exitCode: 1 } }], () => host().issues.find(7));
+      assert.equal(result, undefined);
+    });
+
+    it("reads a pull request as no issue", async () => {
+      const pull = { id: 907, number: 7, title: "a pull request", state: "open", repository_url: "https://api.github.com/repos/owner/repo", pull_request: { url: "https://api.github.com/repos/owner/repo/pulls/7" } };
+      const { result } = await withStubGh([{ args: find, reply: { stdout: JSON.stringify(pull) } }], () => host().issues.find(7));
+      assert.equal(result, undefined);
+    });
+
+    it("throws from view on a 404, with the message of gh", async () => {
+      const args = ["issue", "view", "7", "--json", ISSUE_FIELDS];
+      await withStubGh([{ args, reply: { stderr: NOT_FOUND, exitCode: 1 } }], async () => {
+        await assert.rejects(host().issues.view(7), /Not Found \(HTTP 404\)/);
+      });
+    });
+
+    it("throws from parent on a 404, with the message of gh", async () => {
+      await withStubGh([{ args: find, reply: { stderr: NOT_FOUND, exitCode: 1 } }], async () => {
+        await assert.rejects(host().issues.parent(7), /Not Found \(HTTP 404\)/);
+      });
+    });
+  });
+
+  describe("a rate limit", () => {
+    const failed = { stderr: RATE_LIMIT, exitCode: 1 };
+    const reads: { name: string; args: string[]; read: (host: FactoryHost) => Promise<unknown> }[] = [
+      { name: "issues.view", args: ["issue", "view", "7", "--json", ISSUE_FIELDS], read: (h) => h.issues.view(7) },
+      { name: "issues.list", args: ["issue", "list", "--state", "open", "--label", LABELS.implement, "--limit", "200", "--json", ISSUE_FIELDS], read: (h) => h.issues.list(LABELS.implement) },
+      { name: "issues.listRecentlyUpdated", args: ["issue", "list", "--state", "open", "--search", "sort:updated-desc", "--limit", "5", "--json", SUMMARY_FIELDS], read: (h) => h.issues.listRecentlyUpdated(5) },
+      { name: "issues.blockedBy", args: ["api", path], read: (h) => h.issues.blockedBy(7) },
+      { name: "issues.blocking", args: ["api", `${path}/dependencies/blocking`, "--paginate", "--jq", ...JSON_LINES], read: (h) => h.issues.blocking(7) },
+      { name: "issues.parent", args: ["api", path], read: (h) => h.issues.parent(7) },
+      { name: "issues.subIssues", args: ["api", `${path}/sub_issues`, "--paginate", "--jq", ...JSON_LINES], read: (h) => h.issues.subIssues(7) },
+      { name: "prs.view", args: ["pr", "view", "7", "--json", "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files"], read: (h) => h.prs.view(7) },
+      { name: "prs.diff", args: ["pr", "diff", "7"], read: (h) => h.prs.diff(7) },
+      { name: "prs.reviewBodies", args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ".[].body | @json"], read: (h) => h.prs.reviewBodies(7) },
+      { name: "prs.comments", args: COMMENTS_ARGS, read: (h) => h.prs.comments(7) },
+      { name: "prs.times", args: ["pr", "view", "7", "--json", "closedAt,mergedAt,reviews"], read: (h) => h.prs.times(7) },
+      { name: "prs.decision", args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ...JSON_LINES], read: (h) => h.prs.decision(7) },
+      { name: "prs.labelEvents", args: ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES], read: (h) => h.prs.labelEvents(7) },
+      { name: "prs.requiredChecks", args: REQUIRED_CHECKS_ARGS, read: (h) => h.prs.requiredChecks(7) },
+      { name: "prs.openForBranch", args: ["pr", "list", "--head", "agent/issue-3", "--state", "open", "--json", "number"], read: (h) => h.prs.openForBranch("agent/issue-3") },
+    ];
+
+    for (const { name, args, read } of reads) {
+      it(`throws from ${name}, with the message of gh`, async () => {
+        await withStubGh([{ args, reply: failed }], async () => {
+          await assert.rejects(read(host()), /API rate limit exceeded/);
+        });
+      });
+    }
+
+    it("throws from issues.find, with the message that gh prints on standard output", async () => {
+      const stdout = JSON.stringify({ message: "API rate limit exceeded for user ID 1.", status: "403" });
+      await withStubGh([{ args: ["api", path], reply: { stdout, exitCode: 1 } }], async () => {
+        await assert.rejects(host().issues.find(7), /API rate limit exceeded/);
+      });
+    });
+  });
+});
+
+describe("the methods that swallow a failed call today, against a stub gh", () => {
+  const RATE_LIMIT = "gh: API rate limit exceeded for user ID 1. (HTTP 403)";
+  const failed = { stderr: RATE_LIMIT, exitCode: 1 };
+
+  it("returns undefined from prs.postReview", async () => {
+    const args = ["api", "--method", "POST", "repos/owner/repo/pulls/7/reviews", "--input", "-"];
+    const review = { commitId: "abc123", body: "a summary", comments: [] };
+    const { result } = await withStubGh([{ args, reply: failed }], () => host().prs.postReview(7, review));
+    assert.equal(result, undefined);
+  });
+
+  it("returns an empty list from git.branchAuthorEmails", async () => {
+    const args = ["api", "repos/owner/repo/compare/main...agent/issue-3", "--jq", "[.commits[].commit.author.email]"];
+    const { result } = await withStubGh([{ args, reply: failed }], () => host().git.branchAuthorEmails("main", "agent/issue-3"));
+    assert.deepEqual(result, []);
+  });
+
+  it("returns an empty list from prs.checks", async () => {
+    const args = ["pr", "checks", "7", "--json", "name,workflow,bucket,link"];
+    const { result } = await withStubGh([{ args, reply: failed }], () => host().prs.checks(7));
+    assert.deepEqual(result, []);
+  });
+});
+
+describe("the real host's malformed replies, against a stub gh", () => {
+  const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
+  const NOT_JSON = "<html>Bad Gateway</html>";
+  const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
+
+  // Each read has one reply that isn't JSON and one that parses to a shape that the read rejects.
+  const reads: { name: string; args: string[]; wrongShape: string; read: (host: FactoryHost) => Promise<unknown> }[] = [
+    { name: "issues.view", args: ["issue", "view", "7", "--json", ISSUE_FIELDS], wrongShape: "[]", read: (h) => h.issues.view(7) },
+    { name: "issues.list", args: ["issue", "list", "--state", "open", "--label", LABELS.implement, "--limit", "200", "--json", ISSUE_FIELDS], wrongShape: "[1]", read: (h) => h.issues.list(LABELS.implement) },
+    { name: "prs.view", args: ["pr", "view", "7", "--json", PR_FIELDS], wrongShape: "[]", read: (h) => h.prs.view(7) },
+    { name: "prs.comments", args: COMMENTS_ARGS, wrongShape: JSON.stringify({ message: "Bad credentials" }), read: (h) => h.prs.comments(7) },
+    { name: "prs.requiredChecks", args: REQUIRED_CHECKS_ARGS, wrongShape: JSON.stringify({ errors: [{ message: "Bad credentials" }] }), read: (h) => h.prs.requiredChecks(7) },
+  ];
+
+  for (const { name, args, wrongShape, read } of reads) {
+    it(`throws from ${name} for a reply that isn't JSON`, async () => {
+      await withStubGh([{ args, reply: { stdout: NOT_JSON } }], async () => {
+        await assert.rejects(read(host()), SyntaxError);
+      });
+    });
+
+    it(`throws from ${name} for a reply with a shape that it rejects`, async () => {
+      await withStubGh([{ args, reply: { stdout: wrongShape } }], async () => {
+        await assert.rejects(read(host()), Error);
+      });
+    });
+  }
+
+  it("returns the pull request's URL from prs.postReview for a reply that isn't JSON", async () => {
+    const args = ["api", "--method", "POST", "repos/owner/repo/pulls/7/reviews", "--input", "-"];
+    const review = { commitId: "abc123", body: "a summary", comments: [] };
+    const { result } = await withStubGh([{ args, reply: { stdout: NOT_JSON } }], () => host().prs.postReview(7, review));
+    assert.equal(result, "https://github.com/owner/repo/pull/7");
+  });
+});
+
+/** How the guard treats one host method: a stub-`gh` test covers it, or it's exempt for a stated reason. */
+type Coverage = "covered" | { readonly exempt: string };
+
+const GIT_TESTS = "It never calls `gh`. `shared/real-host-git.test.ts` tests it on a real repository.";
+const AGENT_TESTS = "It never calls `gh`. The test of the run summary above tests it through a stub `runAgent`.";
+
+/** Every method of the real host's `issues`, `prs`, `git`, `agent`, and `dispatch` members. */
+const COVERAGE: Readonly<Record<string, Coverage>> = {
+  "issues.view": "covered",
+  "issues.list": "covered",
+  "issues.listRecentlyUpdated": "covered",
+  "issues.setBody": "covered",
+  "issues.setTitle": "covered",
+  "issues.setIssueType": "covered",
+  "issues.create": "covered",
+  "issues.comment": "covered",
+  "issues.editLabels": "covered",
+  "issues.find": "covered",
+  "issues.blockedBy": "covered",
+  "issues.blocking": "covered",
+  "issues.parent": "covered",
+  "issues.subIssues": "covered",
+  "issues.addBlockedBy": "covered",
+  "issues.addSubIssue": "covered",
+  "prs.view": "covered",
+  "prs.diff": "covered",
+  "prs.reviewBodies": "covered",
+  "prs.checks": "covered",
+  "prs.postReview": "covered",
+  "prs.comments": "covered",
+  "prs.times": "covered",
+  "prs.decision": "covered",
+  "prs.labelEvents": "covered",
+  "prs.requiredChecks": "covered",
+  "prs.editLabels": "covered",
+  "prs.comment": "covered",
+  "prs.commentHidden": "covered",
+  "prs.openForBranch": "covered",
+  "prs.create": "covered",
+  "git.branchAuthorEmails": "covered",
+  "git.changedPaths": { exempt: GIT_TESTS },
+  "git.commitMessages": { exempt: GIT_TESTS },
+  "git.mergeBase": { exempt: GIT_TESTS },
+  "git.revision": { exempt: GIT_TESTS },
+  "git.commitFiles": { exempt: GIT_TESTS },
+  "git.squash": { exempt: GIT_TESTS },
+  "git.push": { exempt: GIT_TESTS },
+  "agent.runForText": { exempt: AGENT_TESTS },
+  "agent.runForCommits": { exempt: AGENT_TESTS },
+  "agent.runForObject": { exempt: AGENT_TESTS },
+  dispatch: "covered",
+};
+
+/** The name of each method of the five members that the guard lists. */
+function methodsOf(host: FactoryHost): string[] {
+  const members = { issues: host.issues, prs: host.prs, git: host.git, agent: host.agent };
+  return [...Object.entries(members).flatMap(([member, methods]) => Object.keys(methods).map((name) => `${member}.${name}`)), "dispatch"];
+}
+
+/** Throws a message that names each method with no listing, and each covered method that no test called through the stub `gh`. */
+function assertGuarded(host: FactoryHost, coverage: Readonly<Record<string, Coverage>>, calledNames: ReadonlySet<string>): void {
+  const unlisted = methodsOf(host).filter((name) => coverage[name] === undefined);
+  const uncalled = Object.entries(coverage).filter(([name, entry]) => entry === "covered" && !calledNames.has(name));
+  const problems = [
+    ...unlisted.map((name) => `${name} is neither covered by a stub-gh test nor exempt`),
+    ...uncalled.map(([name]) => `${name} is listed as covered, but no test called it through the stub gh`),
+  ];
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+}
+
+// This block runs last in the file, so `called` holds the calls of every test above.
+describe("the guard on the real host's methods", () => {
+  const coveredNames = Object.entries(COVERAGE).flatMap(([name, entry]) => (entry === "covered" ? [name] : []));
+
+  it("lists each method of the real host as covered by a stub-gh test or exempt, and every covered method was called through the stub gh", () => {
+    assert.doesNotThrow(() => assertGuarded(host(), COVERAGE, called));
+  });
+
+  it("fails and names a method that has no listing", () => {
+    const real = host();
+    const withExtra = { ...real, issues: { ...real.issues, reopen: async () => {} } } as unknown as FactoryHost;
+    assert.throws(() => assertGuarded(withExtra, COVERAGE, new Set(coveredNames)), /issues\.reopen is neither covered/);
+  });
+
+  it("fails and names a method that is listed as covered but was never called through the stub gh", () => {
+    const calledWithoutView = new Set(coveredNames.filter((name) => name !== "issues.view"));
+    assert.throws(() => assertGuarded(host(), COVERAGE, calledWithoutView), /issues\.view is listed as covered, but no test called it/);
   });
 });
