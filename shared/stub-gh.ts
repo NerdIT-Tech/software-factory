@@ -1,8 +1,8 @@
 // A stub `gh` for tests. For one test body, it puts a recording `gh` first on
 // `PATH`. The real host reaches `gh` through `exec`, which finds it on `PATH`,
-// so the host runs unchanged. The stub records each call's arguments and
-// standard input, replays a saved reply, and never forwards a call to the real
-// `gh`, so a test needs no network.
+// so the host runs unchanged. The stub records each call's arguments, standard
+// input, and `GH_TOKEN`, replays a saved reply, and never forwards a call to
+// the real `gh`, so a test needs no network.
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +27,12 @@ export interface RecordedCall {
   readonly input: string;
 }
 
+interface LoggedCall extends RecordedCall {
+  /** The `GH_TOKEN` that the call received, or undefined when its environment had none. */
+  readonly token?: string;
+  readonly planned: boolean;
+}
+
 /** The stub's program. It reads the plan, answers the first unused saved reply that matches, and logs the call. */
 const STUB = `#!${process.execPath}
 const fs = require("node:fs");
@@ -40,7 +46,8 @@ const path = require("node:path");
   const usedFile = path.join(dir, "used.json");
   const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, "utf8")) : [];
   const index = plan.findIndex((call, i) => !used.includes(i) && JSON.stringify(call.args) === JSON.stringify(args));
-  fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, input, planned: index !== -1 }) + "\\n");
+  const token = process.env.GH_TOKEN;
+  fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, input, token, planned: index !== -1 }) + "\\n");
   if (index === -1) {
     process.stderr.write("stub gh: no saved reply for: gh " + args.join(" ") + "\\n");
     process.exit(99);
@@ -55,11 +62,12 @@ const path = require("node:path");
 
 /**
  * Runs `body` with the stub first on `PATH`, and returns what `body` returned
- * with the calls that the stub recorded, in order. `PATH` is restored when
+ * with the calls that the stub recorded, in order, and the `GH_TOKEN` that each
+ * call received (`tokens[i]` belongs to `calls[i]`). `PATH` is restored when
  * `body` fails too. Throws when `body` makes a call that `plan` doesn't cover,
  * even if the caller swallowed the failure, so no call goes unasserted.
  */
-export async function withStubGh<T>(plan: readonly PlannedCall[], body: () => Promise<T>): Promise<{ result: T; calls: RecordedCall[] }> {
+export async function withStubGh<T>(plan: readonly PlannedCall[], body: () => Promise<T>): Promise<{ result: T; calls: RecordedCall[]; tokens: (string | undefined)[] }> {
   const dir = mkdtempSync(join(tmpdir(), "stub-gh-"));
   const path = process.env["PATH"];
   try {
@@ -70,7 +78,7 @@ export async function withStubGh<T>(plan: readonly PlannedCall[], body: () => Pr
     const recorded = readCalls(join(dir, "calls.jsonl"));
     const unplanned = recorded.find((call) => !call.planned);
     if (unplanned !== undefined) throw new Error(`unplanned gh call: gh ${unplanned.args.join(" ")}`);
-    return { result, calls: recorded.map(({ args, input }) => ({ args, input })) };
+    return { result, calls: recorded.map(({ args, input }) => ({ args, input })), tokens: recorded.map((call) => call.token) };
   } finally {
     if (path === undefined) delete process.env["PATH"];
     else process.env["PATH"] = path;
@@ -78,12 +86,12 @@ export async function withStubGh<T>(plan: readonly PlannedCall[], body: () => Pr
   }
 }
 
-function readCalls(file: string): (RecordedCall & { planned: boolean })[] {
+function readCalls(file: string): LoggedCall[] {
   try {
     return readFileSync(file, "utf8")
       .split("\n")
       .filter((line) => line !== "")
-      .map((line) => JSON.parse(line) as RecordedCall & { planned: boolean });
+      .map((line) => JSON.parse(line) as LoggedCall);
   } catch {
     return [];
   }

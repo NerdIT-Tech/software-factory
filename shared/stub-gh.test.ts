@@ -25,6 +25,24 @@ describe("the stub gh", () => {
     ]);
   });
 
+  it("records the GH_TOKEN that each call receives, apart from its arguments and standard input", async () => {
+    const ambient = process.env["GH_TOKEN"];
+    delete process.env["GH_TOKEN"];
+    try {
+      const { tokens, calls } = await withStubGh([{ args: ["pr", "create"] }, { args: ["pr", "list"] }], async () => {
+        await gh(["pr", "create"], { env: { GH_TOKEN: "push-token" } });
+        await gh(["pr", "list"]);
+      });
+      assert.deepEqual(tokens, ["push-token", undefined]);
+      assert.deepEqual(calls, [
+        { args: ["pr", "create"], input: "" },
+        { args: ["pr", "list"], input: "" },
+      ]);
+    } finally {
+      if (ambient !== undefined) process.env["GH_TOKEN"] = ambient;
+    }
+  });
+
   it("replays the saved standard error as the message of a failing call", async () => {
     await withStubGh([{ args: ["issue", "view", "7"], reply: { stderr: "boom", exitCode: 1 } }], async () => {
       await assert.rejects(gh(["issue", "view", "7"]), /exit code 1: boom/);
