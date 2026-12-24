@@ -440,7 +440,8 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     };
     for (const [method, start] of Object.entries(methods)) {
       const runDir = join(dir, `summary-${method}`);
-      await start({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } });
+      // The host searches the working directory for Skills. In the checkout, it can hit a file that another process deletes.
+      await start({ ...base, cwd: dir, workspace: { dir: runDir, inputs: {}, skills: [] } });
       const summary = readSummary(runDir);
       assert.equal(summary.finished, true, method);
       assert.deepEqual(summary.tools, { Skill: 1 }, method);
