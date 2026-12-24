@@ -24,7 +24,7 @@ import type { FactoryHost } from "./shared/host.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./shared/identity.ts";
 import type { Issue } from "./shared/issue.ts";
 import { isFlow, startsFlow } from "./shared/lifecycle.ts";
-import { effectiveEnv, jobNames, MANIFEST, SHARED_RUNNER, type EnvDecl, type Form, type JobDef } from "./shared/manifest.ts";
+import { effectiveEnv, jobNames, MANIFEST, SHARED_RUNNER, type Form, type JobDef } from "./shared/manifest.ts";
 import { loadConfig } from "./shared/load-config.ts";
 import { realHost } from "./shared/real-host.ts";
 import { specAgent, specApply, specBlocked, specFetch, type SpecResult } from "./spec/jobs.ts";
@@ -46,7 +46,7 @@ export interface Io<D extends JobDef> {
   dir(): string;
   path(file: (keyof D["reads"] | keyof D["writes"]) & string): string;
   exists(file: keyof D["reads"] & string): boolean;
-  readJson<T>(file: keyof D["reads"] & string): T;
+  readJson(file: keyof D["reads"] & string): unknown;
   readText(file: keyof D["reads"] & string): string;
   writeJson(file: keyof D["writes"] & string, value: unknown): void;
   writeText(file: keyof D["writes"] & string, value: string): void;
@@ -54,7 +54,7 @@ export interface Io<D extends JobDef> {
 
 
 const listOf = (values: readonly string[]): string =>
-  values.length < 2 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} or ${values[values.length - 1]}`;
+  values.length < 2 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} or ${values.at(-1) ?? ""}`;
 
 function checkForm(name: string, value: string, form: Form): void {
   if (form === "positive-integer") {
@@ -116,10 +116,14 @@ export function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
     dir,
     path: anyFile,
     exists: (name) => existsSync(readable(name)),
-    readJson: <T>(name: string) => JSON.parse(readFileSync(readable(name), "utf8")) as T,
+    readJson: (name): unknown => JSON.parse(readFileSync(readable(name), "utf8")),
     readText: (name) => readFileSync(readable(name), "utf8"),
-    writeJson: (name, value) => writeFileSync(writable(name), JSON.stringify(value, null, 2)),
-    writeText: (name, value) => writeFileSync(writable(name), value),
+    writeJson(name, value) {
+      writeFileSync(writable(name), JSON.stringify(value, null, 2));
+    },
+    writeText(name, value) {
+      writeFileSync(writable(name), value);
+    },
   };
 }
 
@@ -128,14 +132,14 @@ type Def<K extends JobName> = (typeof MANIFEST)[K];
 const toNumber = (value: string): number => Number(value);
 
 /** One run function per manifest entry. The type rejects a job without an entry and an entry without a job. */
-const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void> } = {
-  async gate(io) {
+const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void> | void } = {
+  gate(io) {
     const flow = io.env("FLOW");
     if (!isFlow(flow)) throw new Error(`FLOW must be spec or implement, not "${flow}"`);
     io.setOutput("go", String(startsFlow(flow, io.env("EVENT_NAME"), io.optionalEnv("EVENT_LABEL"))));
   },
 
-  async identity(io) {
+  identity(io) {
     io.setOutput("name", AGENT_NAME);
     io.setOutput("email", AGENT_EMAIL);
   },
@@ -150,15 +154,15 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "spec:agent"(io, { host, config }) {
-    const result = await specAgent(host, config, { issue: io.readJson<Issue>("issue.json"), relatedIssues: io.readText("related-issues.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
+    const result = await specAgent(host, config, { issue: io.readJson("issue.json") as Issue, relatedIssues: io.readText("related-issues.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("result.json", result);
   },
 
   async "spec:apply"(io, { host }) {
     const specBase = io.optionalEnv("SPEC_BASE");
     await specApply(host, {
-      issue: io.readJson<Issue>("issue.json"),
-      result: io.readJson<SpecResult>("result.json"),
+      issue: io.readJson("issue.json") as Issue,
+      result: io.readJson("result.json") as SpecResult,
       ...(specBase === undefined || specBase === "" ? {} : { specBase }),
     });
   },
@@ -175,14 +179,14 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "implement:agent"(io, { host, config }) {
-    const result = await implementAgent(host, config, { issue: io.readJson<Issue>("issue.json"), notesFile: io.path("notes.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
+    const result = await implementAgent(host, config, { issue: io.readJson("issue.json") as Issue, notesFile: io.path("notes.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("result.json", result);
     io.setOutput("commits", String(result.commits));
   },
 
   async "implement:publish"(io, { host, config }) {
-    const issue = io.readJson<Issue>("issue.json");
-    const result = io.readJson<RunResult>("result.json");
+    const issue = io.readJson("issue.json") as Issue;
+    const result = io.readJson("result.json") as RunResult;
     const bundled = io.exists("branch.bundle");
     if (bundled) {
       // BRANCH is optional in the manifest because a run without a bundle never reads it.
@@ -220,7 +224,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 
   async "review:agent"(io, { host, config }) {
     const review = await reviewAgent(host, config, {
-      info: io.readJson<PrInfo>("pr.json"),
+      info: io.readJson("pr.json") as PrInfo,
       diffFile: io.path("diff.patch"),
       headDir: io.env("HEAD_DIR"),
       outDir: io.dir(),
@@ -232,8 +236,8 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 
   async "review:publish"(io, { host, config }) {
     await reviewPublish(host, config, {
-      info: io.readJson<PrInfo>("pr.json"),
-      review: ReviewSchema.parse(io.readJson<unknown>("review.json")),
+      info: io.readJson("pr.json") as PrInfo,
+      review: ReviewSchema.parse(io.readJson("review.json")),
       diff: io.readText("diff.patch"),
       runId: io.runner("GITHUB_RUN_ID"),
     });
@@ -241,7 +245,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 
   async "address:prepare"(io, { host, config }) {
     await gh(["run", "download", io.env("REVIEW_RUN"), "--name", "review-result", "--dir", io.dir()]);
-    const artifact = { info: io.readJson<PrInfo>("pr.json"), review: ReviewSchema.parse(io.readJson<unknown>("review.json")) };
+    const artifact = { info: io.readJson("pr.json") as PrInfo, review: ReviewSchema.parse(io.readJson("review.json")) };
     const result = await addressPrepare(host, config, { prNumber: toNumber(io.env("PR_NUMBER")), artifact });
     if (!result.go) {
       console.log(`Not addressing: ${result.reasons.join("; ")}.`);
@@ -254,7 +258,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "address:agent"(io, { host, config }) {
-    const result = await addressAgent(host, config, { input: io.readJson<AddressInput>("address.json"), headDir: io.env("HEAD_DIR"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
+    const result = await addressAgent(host, config, { input: io.readJson("address.json") as AddressInput, headDir: io.env("HEAD_DIR"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("address-result.json", result);
   },
 
@@ -264,8 +268,8 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
       await git(["fetch", io.path("address.bundle"), `+HEAD:refs/heads/${ADDRESS_REF}`]);
     }
     await addressPublish(host, config, {
-      input: io.readJson<AddressInput>("address.json"),
-      stdout: io.readJson<{ stdout: string }>("address-result.json").stdout,
+      input: io.readJson("address.json") as AddressInput,
+      stdout: (io.readJson("address-result.json") as { stdout: string }).stdout,
       committed,
       runUrl: io.env("RUN_URL"),
     });
@@ -280,8 +284,9 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 };
 
 /** Runs one job. The single cast widens the table's per-job `Io` types to the shared one, which the manifest already guarantees. */
-export const runJob = (name: JobName, io: Io<JobDef>, context: Context): Promise<void> =>
-  (JOBS[name] as unknown as (io: Io<JobDef>, context: Context) => Promise<void>)(io, context);
+export const runJob = async (name: JobName, io: Io<JobDef>, context: Context): Promise<void> => {
+  await (JOBS[name] as unknown as (io: Io<JobDef>, context: Context) => Promise<void> | void)(io, context);
+};
 
 /** Runs the job that `argv` names, or throws an error that lists the valid jobs. Checks the name before it reads the environment. */
 export async function main(argv: readonly string[]): Promise<void> {
