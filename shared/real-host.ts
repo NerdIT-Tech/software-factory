@@ -692,7 +692,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
       runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
         const result = await runRecorded(request, async () => runAgent({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) }));
-        return { output: result.output as T };
+        return { output: result.output };
       },
     },
     dispatch: async (workflow, inputs) => {

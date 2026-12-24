@@ -115,6 +115,12 @@ const asRecord = (value: unknown): Json => (isRecord(value) ? value : {});
 const stringMap = (value: unknown): Record<string, string> =>
   Object.fromEntries(Object.entries(asRecord(value)).map(([key, item]) => [key, String(item)]));
 
+/** Returns a YAML value as text, or `fallback` when the file gives it no value. */
+const textOf = (value: unknown, fallback: string): string => {
+  const given: unknown = value ?? fallback;
+  return String(given);
+};
+
 const globToRegExp = (glob: string): RegExp => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
 
 interface Upload {
@@ -129,7 +135,7 @@ interface Workflow {
   readonly manifest: Manifest;
   stepsOf(job: string): Json[];
   /** Returns the factory job that a step runs, if it runs one. */
-  factoryOf(step: Json): string | undefined;
+  readonly factoryOf: (step: Json) => string | undefined;
   report(job: string, factory: string | undefined, message: string): void;
 }
 
@@ -175,16 +181,16 @@ function checkUploads(w: Workflow, outDir: string | undefined): Map<string, Uplo
   for (const job of Object.keys(w.jobs)) {
     const list: Upload[] = [];
     for (const step of w.stepsOf(job)) {
-      if (!String(step["uses"] ?? "").startsWith("actions/upload-artifact")) continue;
+      if (!textOf(step["uses"], "").startsWith("actions/upload-artifact")) continue;
       const withBlock = asRecord(step["with"]);
       const files = new Set<string>();
-      for (const line of String(withBlock["path"] ?? "").split("\n").map((entry) => entry.trim()).filter(Boolean)) {
+      for (const line of textOf(withBlock["path"], "").split("\n").map((entry) => entry.trim()).filter(Boolean)) {
         if (outDir === undefined || !line.startsWith(`${outDir}/`)) continue;
         const name = line.slice(outDir.length + 1);
         files.add(name);
         if (!declared.has(name)) w.report(job, firstFactoryIn(w, job), `uploads ${name}, which no factory job in this workflow declares`);
       }
-      list.push({ name: String(withBlock["name"] ?? "artifact"), files });
+      list.push({ name: textOf(withBlock["name"], "artifact"), files });
     }
     uploads.set(job, list);
   }
@@ -212,7 +218,7 @@ function downloadedBy(w: Workflow, job: string, uploads: Map<string, Upload[]>):
   const available = new Set<string>();
   const upstream = upstreamOf(w, job);
   for (const step of w.stepsOf(job)) {
-    if (!String(step["uses"] ?? "").startsWith("actions/download-artifact")) continue;
+    if (!textOf(step["uses"], "").startsWith("actions/download-artifact")) continue;
     const withBlock = asRecord(step["with"]);
     const matches = (artifact: string): boolean =>
       typeof withBlock["name"] === "string" ? withBlock["name"] === artifact : typeof withBlock["pattern"] === "string" && globToRegExp(withBlock["pattern"]).test(artifact);
@@ -321,7 +327,7 @@ function checkEnvironment(w: Workflow, job: string, jobValue: Json, names: strin
   const wanted = [...environments][0];
   const environment = jobValue["environment"];
   if ((typeof environment === "string" ? environment : undefined) !== wanted) {
-    w.report(job, names.find((name) => environmentOf(name) === wanted) ?? names[0], `environment is ${String(environment ?? "unset")}, but its credentials need ${wanted ?? "none"}`);
+    w.report(job, names.find((name) => environmentOf(name) === wanted) ?? names[0], `environment is ${textOf(environment, "unset")}, but its credentials need ${wanted ?? "none"}`);
   }
 }
 
@@ -409,7 +415,7 @@ type Tier = 1 | 2 | 3;
 /** Returns the tier of an action reference's repository part, or undefined when it is on no tier. */
 function tierOf(name: string): Tier | undefined {
   if (name.startsWith("./.github/actions/")) return 3;
-  const [owner, repository] = name.toLowerCase().split("/");
+  const [owner = "", repository = ""] = name.toLowerCase().split("/");
   if (owner === "actions" || TIER_1_ALLOWLIST.has(`${owner}/${repository}`)) return 1;
   if (`${owner}/${repository}` === ORG_ACTIONS_REPOSITORY.toLowerCase()) return 2;
   return undefined;
