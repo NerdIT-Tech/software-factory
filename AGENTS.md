@@ -28,7 +28,7 @@ npm run typecheck
 npm test
 ```
 
-`npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later.
+`npm test` needs Node 22 or later. `npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later.
 
 ## Writing standard
 

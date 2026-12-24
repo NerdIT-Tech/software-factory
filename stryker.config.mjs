@@ -10,7 +10,7 @@ const policyModules = JSON.parse(readFileSync(new URL("policy-modules.json", imp
 export default {
   mutate: policyModules,
   // The run fails when the mutation score is below `break`.
-  thresholds: { high: 85, low: 65, break: 65 },
+  thresholds: { break: 65 },
   testRunner: "tap",
   tap: {
     // These globs leave out the test that spawns the CLI, as the coverage command does.
