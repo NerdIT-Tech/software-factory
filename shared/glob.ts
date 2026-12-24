@@ -5,7 +5,7 @@
 //   ?     matches one character within a segment
 //   dir/  an entry that ends with "/" matches every path under dir
 //
-// Anything else matches the exact path.
+// Each wildcard also matches a newline. Anything else matches the exact path.
 
 function escape(text: string): string {
   return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -35,7 +35,8 @@ export function globToRegExp(entry: string): RegExp {
       source += escape(char);
     }
   }
-  return new RegExp(`^${source}$`);
+  // With the "s" flag, the "." that stands for "**" also matches a newline.
+  return new RegExp(`^${source}$`, "s");
 }
 
 /** Reports whether a repository-relative path matches a glob entry. */
