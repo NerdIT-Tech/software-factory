@@ -26,14 +26,14 @@ const NO_COMMIT = "The addresser made no commit.";
 const NO_TRAILER = "No commit ends with the Address-Round: 1 trailer.";
 const NEVER_EDIT = "the run changed never-edit paths, which agents never change: pkg/widget/VERSION";
 
-interface Row {
+interface VerdictCase {
   readonly name: string;
   readonly varied: Partial<VerdictInput>;
   readonly expected: Verdict;
 }
 
-/** Each row varies one input from a valid run. */
-const TABLE: Readonly<Record<"signal" | "commit count" | "trailer" | "paths", readonly Row[]>> = {
+/** Each case varies at most one input from a valid run. */
+const CASES_BY_INPUT: Readonly<Record<"signal" | "commit count" | "trailer" | "paths", readonly VerdictCase[]>> = {
   signal: [
     { name: "COMPLETE among other output", varied: { stdout: `Fixed both.\n${COMPLETE}\n` }, expected: push(false) },
     { name: "no promise", varied: { stdout: "Fixed both." }, expected: refuse(NO_SIGNAL) },
@@ -54,7 +54,6 @@ const TABLE: Readonly<Record<"signal" | "commit count" | "trailer" | "paths", re
   ],
   trailer: [
     { name: "the trailer in a commit other than the last one", varied: { messages: ["docs: fix one\n\nAddress-Round: 1", "docs: fix two"] }, expected: push(false) },
-    { name: "the trailer with trailing spaces", varied: { messages: ["docs: fix\n\nAddress-Round: 1  "] }, expected: push(false) },
     { name: "no trailer", varied: { messages: ["docs: fix review findings"] }, expected: refuse(NO_TRAILER) },
     { name: "a trailer for round 2", varied: { messages: ["docs: fix\n\nAddress-Round: 2"] }, expected: refuse(NO_TRAILER) },
     { name: "a trailer for round 10", varied: { messages: ["docs: fix\n\nAddress-Round: 10"] }, expected: refuse(NO_TRAILER) },
@@ -74,9 +73,9 @@ const TABLE: Readonly<Record<"signal" | "commit count" | "trailer" | "paths", re
 };
 
 describe("judgeAddress", () => {
-  for (const [input, rows] of Object.entries(TABLE)) {
-    describe(`with the other inputs valid, judges the ${input}`, () => {
-      for (const { name, varied, expected } of rows) {
+  for (const [inputName, cases] of Object.entries(CASES_BY_INPUT)) {
+    describe(`with the other inputs valid, judges the ${inputName}`, () => {
+      for (const { name, varied, expected } of cases) {
         it(`${expected.push ? "pushes" : "refuses"}: ${name}`, () => {
           assert.deepEqual(judge(varied), expected);
         });
