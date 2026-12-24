@@ -28,6 +28,8 @@ npm run typecheck
 npm test
 ```
 
+`npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later.
+
 ## Writing standard
 
 Write all agent output, including replies, commit messages, pull request bodies, issues, Specs, review findings, code comments, docs, and ADRs, in the [Google developer documentation style](https://developers.google.com/style).

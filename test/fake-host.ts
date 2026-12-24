@@ -516,8 +516,11 @@ export class FakeHost implements FactoryHost {
 }
 
 function snapshot(issue: FakeIssue): Issue {
-  const { number, title, body, labels, issueType, createdAt, comments } = issue;
-  return { number, title, body, labels: [...labels], issueType, createdAt, comments: [...comments] };
+  // Copy every field and drop two, so that a field added to `FakeIssue` later isn't lost here.
+  const copy = { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
+  Reflect.deleteProperty(copy, "state");
+  Reflect.deleteProperty(copy, "closeReason");
+  return copy;
 }
 
 function applyEdit(labels: string[], edit: Edit): void {
