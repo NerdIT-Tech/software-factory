@@ -1,7 +1,8 @@
 // A small path matcher for protected-path entries.
 //
 //   *     matches any characters within one path segment
-//   **    matches any characters across segments ("a/**" matches "a/b/c")
+//   **    matches any characters across segments, including a newline
+//         ("a/**" matches "a/b/c")
 //   ?     matches one character within a segment
 //   dir/  an entry that ends with "/" matches every path under dir
 //
@@ -35,7 +36,8 @@ export function globToRegExp(entry: string): RegExp {
       source += escape(char);
     }
   }
-  return new RegExp(`^${source}$`);
+  // With the "s" flag, the "." that stands for "**" also matches a newline.
+  return new RegExp(`^${source}$`, "s");
 }
 
 /** Reports whether a repository-relative path matches a glob entry. */

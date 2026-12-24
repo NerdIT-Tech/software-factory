@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
 import { guardChanges } from "../implement/guard.ts";
+import { fixtureConfig } from "../test/fixture-config.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
 import { realHost } from "./real-host.ts";
 
@@ -291,4 +292,47 @@ describe("the real host's changedPaths", () => {
     commit("feat: add on the base");
     assert.deepEqual(await host().git.changedPaths("main", "change"), ["pkg/a/branch.txt"]);
   });
+});
+
+describe("the guard, on the paths that the real host reads", () => {
+  const NEVER_EDIT = "pkg/a/VERSION";
+  const HUMAN_REVIEW = "config/settings.txt";
+  const OPEN = "pkg/a/moved.txt";
+
+  /** Commits one change with plain git on a branch, and returns what the guard decides about it. */
+  async function guardAfter(...change: readonly string[]) {
+    const { run, write, commit, host } = fixture();
+    write(HUMAN_REVIEW, "settings with enough text that git sees a rename\n");
+    commit("chore: add settings");
+    run("checkout", "-q", "-b", "change");
+    run(...change);
+    commit("feat: change a file");
+    run("checkout", "-q", "main");
+    return guardChanges(await host().git.changedPaths("main", "change"), fixtureConfig.tiers);
+  }
+
+  it("takes the target of each rename as an open path", () => {
+    assert.deepEqual(guardChanges([OPEN], fixtureConfig.tiers), { kind: "allow", humanReview: false });
+  });
+
+  for (const [name, change] of [
+    ["rename", ["mv", NEVER_EDIT, OPEN]],
+    ["delete", ["rm", "-q", NEVER_EDIT]],
+  ] as const) {
+    it(`refuses a ${name} of a never-edit file`, async () => {
+      assert.deepEqual(await guardAfter(...change), {
+        kind: "refuse",
+        reason: `the run changed never-edit paths, which agents never change: ${NEVER_EDIT}`,
+      });
+    });
+  }
+
+  for (const [name, change] of [
+    ["rename", ["mv", HUMAN_REVIEW, OPEN]],
+    ["delete", ["rm", "-q", HUMAN_REVIEW]],
+  ] as const) {
+    it(`needs a person's review for a ${name} of a human-review file`, async () => {
+      assert.deepEqual(await guardAfter(...change), { kind: "allow", humanReview: true });
+    });
+  }
 });
