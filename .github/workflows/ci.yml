@@ -8,12 +8,13 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request cancels the earlier run. Each push to main has a group of its own.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref }}
+  group: ci-${{ github.head_ref || github.sha }}
   cancel-in-progress: true
 
 # The ruleset on main requires all three jobs by name. A path filter or an `if:` would leave a
-# required check pending or pass it without a sign, so scripts/run-gate.ts decides instead.
+# required check pending or pass it without a warning, so scripts/run-gate.ts decides instead.
 jobs:
   check:
     name: Typecheck and test

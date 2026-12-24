@@ -87,19 +87,20 @@ describe("label spelling", () => {
 });
 
 describe("the ci workflow", () => {
-  interface Step {
+  interface WorkflowStep {
     readonly run?: string;
     readonly uses?: string;
     readonly with?: Readonly<Record<string, unknown>>;
   }
-  interface Job {
+  interface WorkflowJob {
     readonly name: string;
-    readonly steps: readonly Step[];
+    readonly steps: readonly WorkflowStep[];
   }
   interface Workflow {
     readonly on: Readonly<Record<string, Readonly<Record<string, unknown>> | null>>;
     readonly permissions: unknown;
-    readonly jobs: Readonly<Record<string, Job>>;
+    readonly concurrency: { readonly group: string };
+    readonly jobs: Readonly<Record<string, WorkflowJob>>;
   }
   const ci = parse(read("ci.yml")) as Workflow;
   const jobs = Object.values(ci.jobs);
@@ -137,7 +138,12 @@ describe("the ci workflow", () => {
     assert.deepEqual(Object.values(ci.on).flatMap((trigger) => Object.keys(trigger ?? {})).filter((key) => key.startsWith("paths")), []);
   });
 
-  // GitHub counts a job that a condition skips as passing, so a wrong condition turns a gate off without a sign.
+  it("doesn't let a later push to main cancel the run of an earlier one", () => {
+    // A push has no head_ref, so each push gets a group of its own.
+    assert.equal(ci.concurrency.group, "ci-${{ github.head_ref || github.sha }}");
+  });
+
+  // GitHub counts a job that a condition skips as passing, so a wrong condition turns a gate off without a warning.
   it("has no condition, and no failure that it ignores, on a job or a step", () => {
     const parts = jobs.flatMap((job) => [job, ...job.steps]);
     assert.deepEqual(parts.filter((part) => "if" in part || "continue-on-error" in part), []);

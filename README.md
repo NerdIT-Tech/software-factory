@@ -50,7 +50,7 @@ npm run dead-code
 npm test
 ```
 
-Every command needs Node `^22.13.0 || >=24`, which is the range in `package.json`: 22.13 or later in version 22, or 24 or later. CI tests Node 22.
+Every command needs the Node version that [Install](#install) states. CI tests Node 22.
 
 `npm run dead-code` runs [knip](https://knip.dev), which fails on an unused file, export, exported type, or dependency. An export that only its own file uses is a finding, and an export that a test imports isn't. `knip.jsonc` lists the exceptions and the reason for each one, and knip also skips what `.gitignore` lists. To fix a finding, remove the `export` keyword or delete the code. Don't add an exception for code that nothing uses.
 
