@@ -7,7 +7,8 @@
 // claude.ai syncs or the user installed, and the ones in the checkout's
 // `.claude/` directories.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -27,6 +28,8 @@ const pluginEntry = z.object({
   source: z.union([z.literal("./"), pinnedSource]),
   /** Each ICM invariant that a third-party Skill breaks, keyed by Skill name. */
   icmDeviations: z.record(z.string(), z.string().min(1)).optional(),
+  /** The reviewed content hash of each third-party Skill, keyed by Skill name, as `hashSkillFolder` computes it. */
+  contentHashes: z.record(z.string(), z.string()).optional(),
 });
 
 const marketplaceSchema = z.object({ name: z.string().min(1), plugins: z.array(pluginEntry).min(1) });
@@ -151,7 +154,7 @@ export async function grantSkills(input: GrantInput): Promise<SkillGrant> {
 }
 
 /** Finds a Skill's folder in a plugin: the path that the plugin's manifest lists for it, or `skills/<skill>`. */
-function skillDirectory(pluginRoot: string, ref: SkillRef): string {
+export function skillDirectory(pluginRoot: string, ref: SkillRef): string {
   const manifestPath = join(pluginRoot, ".claude-plugin", "plugin.json");
   const listed = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, "utf8")) as { skills?: unknown }).skills : undefined;
   const fromManifest = Array.isArray(listed) ? listed.find((path): path is string => typeof path === "string" && basename(path) === ref.skill) : undefined;
@@ -160,6 +163,31 @@ function skillDirectory(pluginRoot: string, ref: SkillRef): string {
     throw new Error(`plugin "${ref.plugin}" has no Skill named "${ref.skill}"`);
   }
   return directory;
+}
+
+/**
+ * Hashes a Skill's folder: a SHA-256 over its regular files in sorted path
+ * order, where each file contributes its `/`-separated relative path and the
+ * SHA-256 of its bytes. Throws on a symlink. Returns `sha256:<64 hex digits>`.
+ */
+export function hashSkillFolder(folder: string): string {
+  const files: string[] = [];
+  const walk = (directory: string, prefix: string): void => {
+    for (const entry of readdirSync(directory)) {
+      const path = join(directory, entry);
+      const relativePath = prefix === "" ? entry : `${prefix}/${entry}`;
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) throw new Error(`the Skill folder holds a symlink: ${relativePath}`);
+      if (stat.isDirectory()) walk(path, relativePath);
+      else files.push(relativePath);
+    }
+  };
+  walk(folder, "");
+  const hash = createHash("sha256");
+  for (const relativePath of files.sort()) {
+    hash.update(`${relativePath}\0${createHash("sha256").update(readFileSync(join(folder, relativePath))).digest("hex")}\n`);
+  }
+  return `sha256:${hash.digest("hex")}`;
 }
 
 const NOT_SEARCHED = new Set(["node_modules", ".git"]);
