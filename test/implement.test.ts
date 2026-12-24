@@ -25,6 +25,11 @@ x
 - [ ] \`make check\` passes.
 `;
 
+/** A Spec whose acceptance criteria sit under `heading`. */
+function specWithHeading(heading: string): string {
+  return SPEC.replace("## Acceptance criteria", heading);
+}
+
 const COMPLETE = "<promise>COMPLETE</promise>";
 
 /** A scripted implementer that commits `files` to the issue's branch and prints `stdout`. */
@@ -92,6 +97,11 @@ describe("judge", () => {
 
   it("doesn't read a signal inside a code span", () => {
     assert.equal(judge(`Reply with \`${COMPLETE}\` when done.`, 1).kind, "failed");
+  });
+
+  it("reads a stop signal that follows a mention of the reason tag", () => {
+    const outcome = judge(`I'll give the cause in a \`<reason>\` tag.\n<promise>SPEC_GAP</promise><reason>Real.</reason>\n${COMPLETE}`, 1);
+    assert.deepEqual(outcome, { kind: "stopped", signal: "SPEC_GAP", reason: "Real." });
   });
 
   it("lets a stop signal on its own line win over a completion signal on its own line", () => {
@@ -326,6 +336,7 @@ describe("the implement flow", () => {
     host.commit(branchFor(number), "wip", { "pkg/widget/main.txt": "mine" }, "someone@example.invalid");
     await runImplement(host, config, start);
     assert.deepEqual(host.agentCalls, []);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
     assert.match(host.issue(number).comments.at(-1) ?? "", /foreign-commits/);
   });
 
@@ -339,20 +350,10 @@ describe("the implement flow", () => {
     assert.match(host.issue(number).comments.at(-1) ?? "", /open-pr/);
   });
 
-  it("names the reason code and blocks the issue when someone else committed to the agent branch", async () => {
-    const host = new FakeHost();
-    const number = queued(host);
-    host.commit(branchFor(number), "wip", { "pkg/widget/main.txt": "mine" }, "someone@example.invalid");
-    await runImplement(host, config, start);
-    assert.deepEqual(host.agentCalls, []);
-    assert.equal(stageOf(host.issue(number).labels), "Blocked");
-    assert.match(host.issue(number).comments.at(-1) ?? "", /foreign-commits/);
-  });
-
   for (const heading of ["## Acceptance criteria", "## acceptance criteria", "##   Acceptance criteria", "## Acceptance criteria "]) {
     it(`starts the implementer for the heading ${JSON.stringify(heading)}`, async () => {
       const host = new FakeHost();
-      host.addIssue({ title: "Make the widget fast", body: `## Files\n- pkg/widget/main.txt\n\n${heading}\n- [ ] It works.\n`, labels: [LABELS.implement] });
+      host.addIssue({ title: "Make the widget fast", body: specWithHeading(heading), labels: [LABELS.implement] });
       host.script("implementer", () => "I gave up.");
       await runImplement(host, config, start);
       assert.equal(host.agentCalls.length, 1);
@@ -362,7 +363,7 @@ describe("the implement flow", () => {
   for (const heading of ["### Acceptance criteria", "Acceptance criteria", "See ## Acceptance criteria"]) {
     it(`refuses with no-spec for the heading ${JSON.stringify(heading)}`, async () => {
       const host = new FakeHost();
-      const number = host.addIssue({ title: "Make the widget fast", body: `## Files\n- pkg/widget/main.txt\n\n${heading}\n- [ ] It works.\n`, labels: [LABELS.implement] });
+      const number = host.addIssue({ title: "Make the widget fast", body: specWithHeading(heading), labels: [LABELS.implement] });
       await runImplement(host, config, start);
       assert.deepEqual(host.agentCalls, []);
       assert.equal(stageOf(host.issue(number).labels), "Blocked");

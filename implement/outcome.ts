@@ -29,9 +29,18 @@ function promise(name: string): string {
 /** Every signal that ends a run, for the runner's completion check. */
 export const ALL_SIGNALS: readonly string[] = [COMPLETE, ...(Object.keys(STOP_SIGNALS) as StopSignal[]).map(promise)];
 
+/** Matches one signal tag, whatever its name. */
+const SIGNAL_TAG = /<promise>[A-Z_]+<\/promise>/g;
+
+/**
+ * Matches one `<reason>` block. A match never spans a second opening tag, so
+ * a `<reason>` that the agent only mentions can't swallow a real signal.
+ */
+const REASON_BLOCK = /<reason>((?:(?!<reason>)[\s\S])*?)<\/reason>/g;
+
 /** Returns the text of the last `<reason>` tag, or a default when the agent gave none. */
 function reasonIn(stdout: string, fallback: string): string {
-  const matches = [...stdout.matchAll(/<reason>([\s\S]*?)<\/reason>/g)];
+  const matches = [...stdout.matchAll(REASON_BLOCK)];
   const last = matches.at(-1)?.[1]?.trim();
   return last !== undefined && last !== "" ? last : fallback;
 }
@@ -43,15 +52,9 @@ function reasonIn(stdout: string, fallback: string): string {
  * signal, not emitting one.
  */
 function emittedSignals(stdout: string): ReadonlySet<string> {
-  const emitted = new Set<string>();
-  const withoutReasons = stdout.replace(/<reason>[\s\S]*?<\/reason>/g, "");
-  for (const line of withoutReasons.split("\n")) {
-    const tags = line.match(/<promise>[A-Z_]+<\/promise>/g) ?? [];
-    if (tags.length > 0 && line.replace(/<promise>[A-Z_]+<\/promise>/g, "").trim() === "") {
-      for (const tag of tags) emitted.add(tag);
-    }
-  }
-  return emitted;
+  const lines = stdout.replace(REASON_BLOCK, "").split("\n");
+  const signalLines = lines.filter((line) => line.replace(SIGNAL_TAG, "").trim() === "");
+  return new Set(signalLines.flatMap((line) => line.match(SIGNAL_TAG) ?? []));
 }
 
 /**
