@@ -23,6 +23,7 @@ const policyModules = JSON.parse(readFileSync(join(root, "policy-modules.json"),
 interface MutationConfig {
   readonly mutate: readonly string[];
   readonly thresholds: { readonly break: number };
+  readonly tap: { readonly testFiles: readonly string[] };
   readonly tempDirName: string;
   readonly htmlReporter: { readonly fileName: string };
 }
@@ -44,6 +45,10 @@ function testFilesOf(script: string): string[] {
 }
 
 describe("the coverage command", () => {
+  it("runs the test runner under c8, with no flag that overrides the configured floors", () => {
+    assert.match(manifest.scripts["coverage"] ?? "", /^c8 tsx --test /);
+  });
+
   it("runs every test file that `npm test` runs, except the test that spawns the CLI", () => {
     const expected = testFilesOf("test").filter((path) => path !== "test/cli.test.ts");
     assert.ok(expected.includes("test/quality-gates.test.ts"));
@@ -57,9 +62,9 @@ describe("the coverage command", () => {
 });
 
 describe("the policy module list", () => {
-  it("names source files that exist, each one once", () => {
-    assert.ok(policyModules.length > 0);
-    assert.equal(new Set(policyModules).size, policyModules.length);
+  it("names 12 source files that exist, each one once", () => {
+    assert.equal(policyModules.length, 12);
+    assert.equal(new Set(policyModules).size, 12);
     for (const path of policyModules) {
       assert.match(path, /^(?!.*\.test\.ts$).+\.ts$/);
       assert.ok(existsSync(join(root, path)), `${path} doesn't exist`);
@@ -79,13 +84,17 @@ describe("the mutation command", () => {
     assert.deepEqual(paths.filter((path) => !path.endsWith(".test.ts")), []);
   });
 
+  it("runs the same test files as the coverage command", () => {
+    assert.deepEqual(filesMatching(stryker.tap.testFiles), testFilesOf("coverage"));
+  });
+
   it("fails below a 65% mutation score", () => {
     assert.equal(stryker.thresholds.break, 65);
   });
 });
 
 describe("the files that the commands write", () => {
-  // Git ignores node_modules, and so does each test that scans the repository's files.
+  // Anywhere else, a leftover report or sandbox fails the tests that scan for label spellings, rule ids, and names.
   it("stay under node_modules", () => {
     for (const path of [manifest.c8["reports-dir"], stryker.tempDirName, stryker.htmlReporter.fileName]) {
       assert.match(String(path), /^node_modules\//);

@@ -54,13 +54,13 @@ Two more commands measure the tests. Each one prints its result and fails below 
 | Command | Measures | Floor | Where the floor is set |
 | --- | --- | --- | --- |
 | `npm run coverage` | The lines and branches that the tests run | 95% of lines and 90% of branches | `c8` in `package.json` |
-| `npm run mutation` | The share of faults, which [Stryker](https://stryker-mutator.io/) adds to the policy modules, that the tests catch | A 65% mutation score | `thresholds.break` in `stryker.config.mjs` |
+| `npm run mutation` | How many of the faults that [Stryker](https://stryker-mutator.io/) adds to the policy modules make a test fail | A 65% mutation score | `thresholds.break` in `stryker.config.mjs` |
 
-`npm run coverage` leaves out `test/cli.test.ts`. That test spawns the CLI, which loads a second transform of each file, and merging the two reports a false low number. The report counts only the files that a test loads.
+`npm run coverage` leaves out `test/cli.test.ts`. That test spawns the CLI, which loads a second transform of each file. If the report merged both transforms, it would show less coverage than the tests reach. The report counts only the files that a test loads.
 
-`policy-modules.json` lists the policy modules. To add or remove one, change only that file.
+A policy module is a file whose functions make a decision that the factory depends on, such as whether to push a fix. `policy-modules.json` lists the policy modules, and Stryker reads the list from there.
 
-`npm run mutation` takes a few minutes. Both commands write an HTML report under `node_modules/.cache/`, in `coverage/` and `mutation/`.
+`npm run mutation` needs Node 22 or later, and takes a few minutes. Both commands write an HTML report under `node_modules/.cache/`, in `coverage/` and `mutation/`.
 
 ## Status
 

@@ -13,7 +13,7 @@ export default {
   thresholds: { high: 85, low: 65, break: 65 },
   testRunner: "tap",
   tap: {
-    // The test that spawns the CLI is left out, as it is for coverage.
+    // These globs leave out the test that spawns the CLI, as the coverage command does.
     testFiles: ["**/!(cli).test.ts", ".factory/**/*.test.ts"],
     nodeArgs: ["--import", "tsx", "--test-reporter=tap"],
   },
