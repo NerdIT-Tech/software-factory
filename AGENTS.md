@@ -29,7 +29,7 @@ npm run dead-code
 npm test
 ```
 
-`npm test` needs Node 22 or later. `npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later. `npm run dead-code` runs on each version that `npm run lint` needs.
+Every command needs Node `^22.13.0 || >=24`, which is the range in `package.json`: 22.13 or later in version 22, or 24 or later. After you change `.claude-plugin/marketplace.json`, also run `npm run pins`, which needs the network.
 
 ## Writing standard
 
