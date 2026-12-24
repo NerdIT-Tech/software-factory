@@ -16,7 +16,7 @@ export function maskCode(text: string): string {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? "";
     const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    const end = open === undefined || open === null ? -1 : closingFence(lines, index + 1, open[1] ?? "");
+    const end = open === null ? -1 : closingFence(lines, index + 1, open[1] ?? "");
     if (end === -1) {
       masked.push(maskSpans(line));
       continue;
