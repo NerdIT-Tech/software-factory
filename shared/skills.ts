@@ -153,6 +153,9 @@ export async function grantSkills(input: GrantInput): Promise<SkillGrant> {
   };
 }
 
+/** Thrown when a plugin has no folder with a `SKILL.md` for the requested Skill. */
+export class MissingSkillError extends Error {}
+
 /** Finds a Skill's folder in a plugin: the path that the plugin's manifest lists for it, or `skills/<skill>`. */
 export function skillDirectory(pluginRoot: string, ref: SkillRef): string {
   const manifestPath = join(pluginRoot, ".claude-plugin", "plugin.json");
@@ -160,7 +163,7 @@ export function skillDirectory(pluginRoot: string, ref: SkillRef): string {
   const fromManifest = Array.isArray(listed) ? listed.find((path): path is string => typeof path === "string" && basename(path) === ref.skill) : undefined;
   const directory = join(pluginRoot, fromManifest ?? join("skills", ref.skill));
   if (!existsSync(join(directory, "SKILL.md"))) {
-    throw new Error(`plugin "${ref.plugin}" has no Skill named "${ref.skill}"`);
+    throw new MissingSkillError(`plugin "${ref.plugin}" has no Skill named "${ref.skill}"`);
   }
   return directory;
 }

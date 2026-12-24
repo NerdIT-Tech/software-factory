@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contractSkills, PROMPT_ARGS, type PromptName } from "../shared/prompt.ts";
-import { fetchPinned, hashSkillFolder, MARKETPLACE_PATH, parseSkillRef, readMarketplace, skillDirectory, type FetchPinned, type Marketplace } from "../shared/skills.ts";
+import { fetchPinned, hashSkillFolder, MARKETPLACE_PATH, MissingSkillError, parseSkillRef, readMarketplace, skillDirectory, type FetchPinned, type Marketplace } from "../shared/skills.ts";
 
 export interface PinFailure {
   readonly plugin: string;
@@ -48,7 +48,7 @@ export async function checkPins(input: CheckPinsInput): Promise<PinFailure[]> {
           computed = hashSkillFolder(skillDirectory(root, { plugin: entry.name, skill }));
         } catch (error) {
           const cause = errorText(error);
-          const missing = cause.includes("has no Skill named");
+          const missing = error instanceof MissingSkillError;
           failures.push({ plugin: entry.name, skill, message: `${name}: ${missing ? `the Skill is missing at the pinned commit ${entry.source.sha}` : cause}` });
           continue;
         }
