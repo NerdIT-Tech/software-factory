@@ -6,8 +6,9 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { contractSkills, PROMPT_ARGS, type PromptName } from "../shared/prompt.ts";
 import { skillFormProblems } from "../shared/skill-form.ts";
-import { BASE_ROOT, readMarketplace } from "../shared/skills.ts";
+import { BASE_ROOT, parseSkillRef, readMarketplace } from "../shared/skills.ts";
 
 const SKILLS = join(BASE_ROOT, "skills");
 
@@ -115,6 +116,18 @@ describe("the marketplace file (R-FACTORY-006)", () => {
     for (const plugin of marketplace.plugins) {
       if (plugin.source === "./") continue;
       assert.ok(plugin.icmDeviations !== undefined, `${plugin.name} records no icmDeviations; write {} if its Skills break none`);
+    }
+  });
+
+  it("stores a content hash in the sha256 form for each third-party Skill that a role is granted", () => {
+    const granted = (Object.keys(PROMPT_ARGS) as PromptName[]).flatMap((name) => contractSkills(name)).map(parseSkillRef);
+    for (const plugin of marketplace.plugins) {
+      if (plugin.source === "./") continue;
+      for (const ref of granted.filter((candidate) => candidate.plugin === plugin.name)) {
+        const hash = plugin.contentHashes?.[ref.skill];
+        assert.ok(hash !== undefined, `${plugin.name} stores no contentHashes entry for ${ref.skill}`);
+        assert.match(hash, /^sha256:[0-9a-f]{64}$/, `${plugin.name}:${ref.skill} has a hash in the wrong form`);
+      }
     }
   });
 });

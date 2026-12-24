@@ -18,6 +18,10 @@
         "url": "https://github.com/mattpocock/skills.git",
         "sha": "49dd158d1076134a641b33efb035946536778336"
       },
+      "contentHashes": {
+        "tdd": "sha256:09207778457604cc26b57047a3bb31378f8318085a5fb4e8b6eb38657898e04d",
+        "codebase-design": "sha256:855f80059b2c4fbb47e97e96c2ebd5166e835efbbcae7a9b51cfacb34532c1a8"
+      },
       "icmDeviations": {
         "tdd": "Keeps its content in tests.md and mocking.md beside SKILL.md instead of in references/, and names no check that ends it.",
         "codebase-design": "Its SKILL.md holds the content (114 lines) instead of routing to references/, keeps DEEPENING.md and DESIGN-IT-TWICE.md beside it, and names no check, because it is vocabulary to consult, not a step."
