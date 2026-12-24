@@ -15,7 +15,9 @@ let cwd: string;
 beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "load-config-"));
 });
-afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(cwd, { recursive: true, force: true });
+});
 
 /** Writes `.factory/config.ts` under the temporary directory and returns its path. */
 const write = (source: string): string => {
@@ -142,8 +144,7 @@ describe("loadConfig", () => {
     });
 
     it("refuses an entry with no thresholds with the loader's error, not a TypeError", async () => {
-      const { thresholds: _omitted, ...bare } = { thresholds, ...merge };
-      await assert.rejects(loadWithTrust([bare]), (error: Error) => !(error instanceof TypeError) && error.message.includes("trust[0]") && error.message.includes("thresholds"));
+      await assert.rejects(loadWithTrust([merge]), (error: Error) => !(error instanceof TypeError) && error.message.includes("trust[0]") && error.message.includes("thresholds"));
     });
 
     it("refuses a Door or decision outside the allowed values", async () => {

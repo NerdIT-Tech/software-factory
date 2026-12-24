@@ -41,7 +41,9 @@ beforeEach(() => {
   mkdirSync(join(root, "head"));
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
 
 function grant(skills: readonly string[], fetched: string[] = []) {
   return grantSkills({ skills, runDir: join(root, "run"), checkouts: [join(root, "checkout"), join(root, "head")], marketplace: MARKETPLACE, baseRoot: join(root, "base"), fetch: fakeFetch(fetched) });

@@ -28,7 +28,7 @@ function openPr(host: FakeHost, paths: string[] = ["pkg/a/code.txt"]): number {
   return host.addPr({ title: "feat: x", body: "", branch: BRANCH });
 }
 
-const headOf = (host: FakeHost, pr: number) => host.prStore.get(pr)?.branch + "@1";
+const headOf = (host: FakeHost, pr: number) => `${host.pr(pr).branch}@1`;
 
 function payload(host: FakeHost, pr: number, overrides: Partial<ShadowPayload> = {}): ShadowPayload {
   return {
@@ -340,7 +340,7 @@ describe("recording the pull request, the merge time, and the Evidence", () => {
     const host = new FakeHost();
     const pr = openPr(host);
     merge(host, pr);
-    host.prStore.get(pr)!.mergedAt = undefined;
+    host.pr(pr).mergedAt = undefined;
     await recordShadow(host, pr, [mergeApproval(host, pr, "approve")]);
     await compare(host, pr);
     assert.equal("mergedAt" in outcomeOf(host, pr), false);
@@ -357,8 +357,8 @@ describe("reading the comparison records of a pull request", () => {
     await compare(host, pr);
     const read = await readComparisons(host, pr);
     assert.equal(read.status, "read");
-    assert.equal(read.status === "read" ? read.records.length : 0, 2);
-    assert.ok(read.status === "read" && read.records.every((entry) => entry.complete && entry.record.prNumber === pr));
+    assert.equal(read.records.length, 2);
+    assert.ok(read.records.every((entry) => entry.complete && entry.record.prNumber === pr));
   });
 
   it("drops a record that someone edited and a record that another login wrote", async () => {
@@ -373,7 +373,7 @@ describe("reading the comparison records of a pull request", () => {
     host.addComment(pr, "someone-else", writeMarker(RECORD_PREFIX, outcomeOf(host, pr, "merge-approval")));
     const read = await readComparisons(host, pr);
     assert.equal(read.status, "read");
-    const decisions = read.status === "read" ? read.records.map((entry) => entry.record.slice.decision) : [];
+    const decisions = read.records.map((entry) => entry.record.slice.decision);
     assert.deepEqual(decisions, ["merge-approval"]);
   });
 
@@ -395,9 +395,9 @@ describe("reading the comparison records of a pull request", () => {
     host.addComment(pr, FACTORY_LOGIN, writeMarker(RECORD_PREFIX, legacy));
     const read = await readComparisons(host, pr);
     assert.equal(read.status, "read");
-    const [entry] = read.status === "read" ? read.records : [];
-    assert.equal(read.status === "read" ? read.records.length : 0, 1);
+    const [entry] = read.records;
+    assert.equal(read.records.length, 1);
     assert.equal(entry?.complete, false);
-    assert.deepEqual(entry?.complete === false ? entry.missing : [], ["prNumber", "mergedAt", "evidence"]);
+    assert.deepEqual(entry.missing, ["prNumber", "mergedAt", "evidence"]);
   });
 });

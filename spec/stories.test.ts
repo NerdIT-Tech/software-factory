@@ -90,7 +90,7 @@ ${storyText()}
         ["Second", { specIndexes: [0], issues: [42] }],
       ],
     );
-    assert.equal(blocks[0]?.stories[0]?.text, storyText());
+    assert.equal(blocks[0].stories[0]?.text, storyText());
   });
 
   it("gives a Spec with no Story an empty list", () => {

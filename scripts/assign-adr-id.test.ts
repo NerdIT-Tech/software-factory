@@ -29,7 +29,9 @@ beforeEach(() => {
   write("node_modules/dep/index.js", "R-FACTORY-NNN\n");
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
 
 describe("npm run adr:assign (R-FACTORY-007)", () => {
   it("gives the next free id to the id, the file name, and every citation", () => {

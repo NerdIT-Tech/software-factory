@@ -39,7 +39,7 @@ function isolateGit(): () => void {
   process.env["XDG_CONFIG_HOME"] = join(root, "xdg");
   return () => {
     for (const [name, value] of saved) {
-      if (value === undefined) delete process.env[name];
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
       else process.env[name] = value;
     }
     rmSync(root, { recursive: true, force: true });
