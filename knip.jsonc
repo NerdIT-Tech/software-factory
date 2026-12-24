@@ -1,0 +1,12 @@
+// The dead-code check. `npm run dead-code` runs it, and test/dead-code.test.ts
+// checks what it reports. Git ignores .claude/ and .scratch/, and knip skips
+// what Git ignores, so .gitignore holds that exception and its reason.
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // setup/wizard.sh runs this file, and knip can't see a call from a shell script.
+  "entry": ["setup/labels.ts"],
+  // The factory runs this package as a command and never imports it.
+  "ignoreDependencies": ["@anthropic-ai/claude-code"],
+  // An exception that is no longer needed fails the command.
+  "treatConfigHintsAsErrors": true
+}
