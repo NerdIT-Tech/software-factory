@@ -23,6 +23,7 @@ The Factory base: the software factory's jobs, shared code, prompts, and tests, 
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
 npm test
 ```
