@@ -12,19 +12,19 @@ import { readMarker, writeMarker } from "../shared/marker-comment.ts";
 import { FACTORY_LOGIN, readShadow, type ShadowMarker } from "../shared/trust-shadow.ts";
 import type { Slice } from "../shared/trust.ts";
 
-export type Outcome = "match" | "unsafe-miss" | "cautious-miss" | "no-verdict";
+type Outcome = "match" | "unsafe-miss" | "cautious-miss" | "no-verdict";
 
 /** The three must-catch misses that reset a Slice's run. */
-export type Flag = "human-review-merge" | "door-misclassified-two-way" | "failing-required-check-merge";
+type Flag = "human-review-merge" | "door-misclassified-two-way" | "failing-required-check-merge";
 
 /**
  * The only sources of Evidence (R-FACTORY-008). Agreement between the reviewer and the implementer
  * isn't a source, so it has no way to appear as Evidence.
  */
-export const EVIDENCE_SOURCES = ["post-merge-outcome", "independent-check", "mutation-or-property-test"] as const;
+const EVIDENCE_SOURCES = ["post-merge-outcome", "independent-check", "mutation-or-property-test"] as const;
 
 /** One piece of Evidence that a record holds. */
-export interface Evidence {
+interface Evidence {
   readonly source: (typeof EVIDENCE_SOURCES)[number];
   readonly name: string;
   /** An ISO 8601 time. */
@@ -34,7 +34,7 @@ export interface Evidence {
 }
 
 /** What one comparison comment holds: values and links, never review content. */
-export interface ComparisonRecord {
+interface ComparisonRecord {
   readonly slice: Slice;
   /** The pull request's final head SHA. */
   readonly headSha: string;
@@ -75,10 +75,10 @@ const FullSchema = z.object({
 const RecordSchema = FullSchema.pick({ slice: true, headSha: true });
 
 /** A record that an earlier run wrote, which lacks one or more of the added fields. */
-export type IncompleteRecord = Omit<ComparisonRecord, AddedField> & Partial<Pick<ComparisonRecord, AddedField>>;
+type IncompleteRecord = Omit<ComparisonRecord, AddedField> & Partial<Pick<ComparisonRecord, AddedField>>;
 
 /** One decoded record. An incomplete one names its missing fields, so a later check can fail closed on it. */
-export type DecodedComparison =
+type DecodedComparison =
   | { readonly complete: true; readonly record: ComparisonRecord }
   | { readonly complete: false; readonly missing: readonly AddedField[]; readonly record: IncompleteRecord };
 

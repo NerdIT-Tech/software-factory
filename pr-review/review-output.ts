@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 
-export const SEVERITIES = ["must", "should", "nit"] as const;
+const SEVERITIES = ["must", "should", "nit"] as const;
 
 const StandardsFinding = z.object({
   file: z.string().min(1),

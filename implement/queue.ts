@@ -19,7 +19,7 @@ function priorityRank(labels: readonly string[], priorityLabels: readonly string
 }
 
 /** Returns the issues the implementer may pick: by priority label, then oldest first, then issue number. */
-export function pickable<T extends QueueIssue>(issues: readonly T[], priorityLabels: readonly string[]): T[] {
+function pickable<T extends QueueIssue>(issues: readonly T[], priorityLabels: readonly string[]): T[] {
   return issues
     .filter((issue) => isPickable(issue.labels))
     .sort(
@@ -31,7 +31,7 @@ export function pickable<T extends QueueIssue>(issues: readonly T[], priorityLab
 }
 
 /** A pickable issue that the claim job would pick or refuse, with its relationship state. */
-export interface ActionableIssue<T extends QueueIssue> {
+interface ActionableIssue<T extends QueueIssue> {
   readonly issue: T;
   readonly state: Exclude<RelationshipState, { readonly kind: "waiting" }>;
 }

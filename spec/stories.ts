@@ -10,7 +10,7 @@ import { planStoryLinks, type Link } from "./links.ts";
 import type { SpecTemplate } from "./spec-template.ts";
 
 /** The only Spec template that may have Stories. */
-export const STORY_PARENT_TEMPLATE = "full";
+const STORY_PARENT_TEMPLATE = "full";
 
 /** The fixed Story template, a file under `prompts/spec-templates/`. The Repository config can't replace it. */
 export const STORY_TEMPLATE = "story";

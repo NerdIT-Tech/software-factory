@@ -10,14 +10,14 @@ export const AGENT_ENVIRONMENT = "factory-agent";
 /** The environment that holds the push credential. */
 export const PUSH_ENVIRONMENT = "factory-publish";
 
-export const MODELS = {
+const MODELS = {
   sonnet: "claude-sonnet-5-5",
 } as const;
-export type Model = (typeof MODELS)[keyof typeof MODELS];
+type Model = (typeof MODELS)[keyof typeof MODELS];
 
-export type Effort = "low" | "medium" | "high";
+type Effort = "low" | "medium" | "high";
 
-export interface Limits {
+interface Limits {
   /** Stop one agent invocation after this many agentic turns. */
   readonly maxTurns: number;
   /** Stop one agent invocation once its estimated spend reaches this many US dollars. */
@@ -30,7 +30,7 @@ export interface Setting {
   readonly limits: Limits;
 }
 
-export interface Role {
+interface Role {
   readonly name: string;
   /** What starts this role, in plain words. */
   readonly trigger: string;
@@ -50,7 +50,7 @@ const sonnetMedium = (limits: Limits): Setting => ({ model: MODELS.sonnet, effor
 const SMALL: Limits = { maxTurns: 40, maxBudgetUsd: 3 };
 const LARGE: Limits = { maxTurns: 150, maxBudgetUsd: 15 };
 
-export const ROLES = {
+const ROLES = {
   specifier: {
     name: "specifier",
     trigger: "An issue gains the spec label",

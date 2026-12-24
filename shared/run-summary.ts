@@ -29,7 +29,7 @@ export interface RunSummary {
   readonly transcript: "read" | "missing";
 }
 
-export interface TokenCounts {
+interface TokenCounts {
   readonly input: number;
   readonly output: number;
   readonly cacheRead: number;
@@ -40,7 +40,7 @@ export interface TokenCounts {
 export type TranscriptSummary = Pick<RunSummary, "invoked" | "tools" | "turns" | "tokens">;
 
 /** The Claude Code tools whose names the summary repeats. */
-export const KNOWN_TOOLS: ReadonlySet<string> = new Set([
+const KNOWN_TOOLS: ReadonlySet<string> = new Set([
   "Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep", "KillShell", "LS",
   "ListMcpResourcesTool", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "Read", "ReadMcpResourceTool", "Skill",
   "SlashCommand", "Task", "TaskStop", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Write",

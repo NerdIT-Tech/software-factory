@@ -8,7 +8,7 @@
 import type { FactoryHost } from "./host.ts";
 
 /** What a deterministic step sees of the host: everything except the model runner. */
-export type DeterministicHost = Omit<FactoryHost, "agent">;
+type DeterministicHost = Omit<FactoryHost, "agent">;
 
 export interface DeterministicStep<In, Out> {
   readonly name: string;
