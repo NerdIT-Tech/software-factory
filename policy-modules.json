@@ -1,0 +1,14 @@
+[
+  "address-review/actionable.ts",
+  "address-review/rounds.ts",
+  "address-review/verdict.ts",
+  "pr-review/checks.ts",
+  "pr-review/door.ts",
+  "shared/codeowners.ts",
+  "shared/glob.ts",
+  "shared/lifecycle.ts",
+  "shared/permissions.ts",
+  "shared/protected.ts",
+  "shared/trust.ts",
+  "shared/usage-limit.ts"
+]
