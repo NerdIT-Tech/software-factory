@@ -18,10 +18,25 @@
     "typecheck": "tsc --noEmit",
     "adr:assign": "tsx scripts/assign-adr-id.ts",
     "test": "tsx --test --test-reporter=spec \"**/*.test.ts\" \".factory/**/*.test.ts\"",
+    "coverage": "c8 tsx --test --test-reporter=dot \"**/!(cli).test.ts\" \".factory/**/*.test.ts\"",
+    "mutation": "stryker run",
     "lint": "eslint ."
   },
+  "c8": {
+    "check-coverage": true,
+    "lines": 95,
+    "branches": 90,
+    "reporter": [
+      "text",
+      "html"
+    ],
+    "reports-dir": "node_modules/.cache/coverage"
+  },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/tap-runner": "^10.2.0",
     "@types/node": "^22.0.0",
+    "c8": "^12.0.0",
     "eslint": "^10.17.0",
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.77.0",
