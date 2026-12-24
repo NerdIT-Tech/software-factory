@@ -23,9 +23,12 @@ The Factory base: the software factory's jobs, shared code, prompts, and tests, 
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
 npm test
 ```
+
+`npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later.
 
 ## Writing standard
 

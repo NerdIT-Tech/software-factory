@@ -22,7 +22,9 @@ beforeEach(() => {
   write("references/rules.md", "# Rules\n");
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
 
 describe("skillFormProblems", () => {
   it("finds nothing wrong with a Skill in ICM form", () => {

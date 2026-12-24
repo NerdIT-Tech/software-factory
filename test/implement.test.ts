@@ -70,8 +70,8 @@ describe("the implement flow", () => {
     await runImplement(host, config, start);
     const pr = host.prForBranch(branchFor(number));
     assert.equal(pr?.title, "feat(widget): make the widget fast");
-    assert.match(pr?.body ?? "", new RegExp(`Closes #${number}\\.`));
-    assert.equal(pr?.base, "main");
+    assert.match(pr.body, new RegExp(`Closes #${number}\\.`));
+    assert.equal(pr.base, "main");
     assert.equal(stageOf(host.issue(number).labels), "PrOpen");
   });
 
@@ -98,8 +98,8 @@ describe("the implement flow", () => {
     await runImplement(host, config, start);
     const call = host.agentCalls[0];
     assert.equal(call?.setting.effort, "high");
-    assert.ok(call?.permissions.deny.includes("Edit(pkg/*/VERSION)"));
-    assert.ok(call?.permissions.deny.includes("Write(.github/workflows/**)"));
+    assert.ok(call.permissions.deny.includes("Edit(pkg/*/VERSION)"));
+    assert.ok(call.permissions.deny.includes("Write(.github/workflows/**)"));
   });
 
   it("passes the issue as an input file and grants the Role contract's Skills (R-FACTORY-006)", async () => {
@@ -109,11 +109,11 @@ describe("the implement flow", () => {
     await runImplement(host, config, start);
     const call = host.agentCalls[0];
     assert.equal(call?.workspace?.dir, "/run/implement");
-    assert.deepEqual(call?.workspace?.skills, ["mattpocock-skills:tdd", "mattpocock-skills:codebase-design", "software-factory:writing-standard"]);
-    assert.match(call?.workspace?.inputs["issue.md"] ?? "", new RegExp(`Number: ${number}\nTitle: Make the widget fast`));
-    assert.doesNotMatch(call?.prompt ?? "", /Make the widget fast/);
-    assert.match(call?.prompt ?? "", /`\/run\/implement\/input\/issue\.md`/);
-    assert.doesNotMatch(call?.prompt ?? "", /^---$/m);
+    assert.deepEqual(call.workspace.skills, ["mattpocock-skills:tdd", "mattpocock-skills:codebase-design", "software-factory:writing-standard"]);
+    assert.match(call.workspace.inputs["issue.md"] ?? "", new RegExp(`Number: ${number}\nTitle: Make the widget fast`));
+    assert.doesNotMatch(call.prompt, /Make the widget fast/);
+    assert.match(call.prompt, /`\/run\/implement\/input\/issue\.md`/);
+    assert.doesNotMatch(call.prompt, /^---$/m);
   });
 
   for (const path of [".github/workflows/ci.yml", "pkg/widget/VERSION"]) {
@@ -181,7 +181,7 @@ describe("the implement flow", () => {
     await runImplement(host, config, start);
     const pr = host.prForBranch(branchFor(number));
     assert.equal(pr?.title, "feat(tooling): make the widget fast");
-    assert.match(pr?.body ?? "", /human review/);
+    assert.match(pr.body, /human review/);
   });
 
   it("keeps the review sentence before notes that start with a heading, with no Notes heading", async () => {

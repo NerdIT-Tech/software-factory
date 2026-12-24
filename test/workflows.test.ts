@@ -164,9 +164,9 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
       const violations = checkWorkflow("inline.yml", workflow(opts));
       assert.equal(violations.length, 1, JSON.stringify(violations));
       assert.equal(violations[0]?.file, "inline.yml");
-      assert.equal(violations[0]?.job, job);
-      assert.ok(violations[0]?.message.startsWith(`factory job ${factory}: `), violations[0]?.message);
-      assert.match(violations[0]?.message ?? "", pattern);
+      assert.equal(violations[0].job, job);
+      assert.ok(violations[0].message.startsWith(`factory job ${factory}: `), violations[0].message);
+      assert.match(violations[0].message, pattern);
     });
   }
   it("accepts a workflow that ignores a declared output", () => {
@@ -196,7 +196,7 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
     const violations = checkWorkflow("inline.yml", text);
     assert.equal(violations.length, 1);
     assert.equal(violations[0]?.job, "prepare");
-    assert.match(violations[0]?.message ?? "", /^factory job review:prepare: leaves out the required input PR_NUMBER/);
+    assert.match(violations[0].message, /^factory job review:prepare: leaves out the required input PR_NUMBER/);
   });
 });
 
@@ -302,10 +302,10 @@ jobs:
   it("names the file, the job, the step, and the rule in each violation", () => {
     const [violation] = checkStepRules("inline.yml", inline("      - name: Branch\n        run: git checkout -b x\n"), MANIFEST);
     assert.equal(violation?.file, "inline.yml");
-    assert.equal(violation?.job, "build");
-    assert.equal(violation?.step, "Branch");
-    assert.equal(violation?.rule, "one-line-run");
-    assert.match(violation?.message ?? "", /inline\.yml.*build.*Branch.*one-line-run/);
+    assert.equal(violation.job, "build");
+    assert.equal(violation.step, "Branch");
+    assert.equal(violation.rule, "one-line-run");
+    assert.match(violation.message, /inline\.yml.*build.*Branch.*one-line-run/);
   });
 
   it("identifies a step by its name, so an unrelated step that moves it doesn't change it", () => {

@@ -18,7 +18,7 @@ export function isSplitFrom(origin: number, body: string): boolean {
 /** Joins issue numbers as "#1", "#1 and #2", or "#1, #2, and #3". */
 export function issueList(numbers: readonly number[]): string {
   const refs = numbers.map((number) => `#${number}`);
-  return refs.length <= 2 ? refs.join(" and ") : `${refs.slice(0, -1).join(", ")}, and ${refs.at(-1)}`;
+  return refs.length <= 2 ? refs.join(" and ") : `${refs.slice(0, -1).join(", ")}, and ${refs.at(-1) ?? ""}`;
 }
 
 /** Returns `singular` when `list` holds one item, and `plural` otherwise. */

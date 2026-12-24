@@ -31,7 +31,7 @@ describe("shadowEntries", () => {
   it("approves a review with no blocking finding", () => {
     const [merge] = entries({ standards: [standards("should"), standards("nit", "Rename it.")], spec: [{ kind: "scope-creep", body: "Extra." }] });
     assert.deepEqual(merge?.slice, { decision: "merge-approval", door: "two-way", tier: "open" });
-    assert.equal(merge?.verdict, "approve");
+    assert.equal(merge.verdict, "approve");
   });
 
   it("withholds approval for a must finding, or a missing or wrong spec finding", () => {

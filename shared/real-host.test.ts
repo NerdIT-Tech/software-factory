@@ -11,6 +11,7 @@ import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
 import { settingFor } from "./role.ts";
+import type { RunSummary } from "./run-summary.ts";
 import { LABELS, scopeLabel } from "./labels.ts";
 import { withStubGh as runWithStubGh, type PlannedCall } from "./stub-gh.ts";
 
@@ -20,7 +21,12 @@ before(() => {
   dir = mkdtempSync(join(tmpdir(), "real-host-"));
 });
 
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** Reads the run summary that the host wrote to `runDir`. */
+const readSummary = (runDir: string): RunSummary => JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8")) as RunSummary;
 
 // The methods that the host ran in the current `withStubGh` body, and the methods that a body ran while its
 // calls went through the stub `gh`. The guard at the end of this file reads the second set.
@@ -358,7 +364,7 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     const session = join(dir, "session.jsonl");
     writeFileSync(session, `${line}\n`);
     writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionFilePath: session }], completionSignal: "<promise>COMPLETE</promise>" });
-    assert.deepEqual(JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8")), {
+    assert.deepEqual(readSummary(runDir), {
       role: "implementer",
       name: "implement-7",
       granted: ["upstream:tdd"],
@@ -379,7 +385,7 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     mkdirSync(join(projects, "-home-runner-work-repo"), { recursive: true });
     writeFileSync(join(projects, "-home-runner-work-repo", `${id}.jsonl`), `${line}\n`);
     writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionId: id }] }, projects);
-    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    const summary = readSummary(runDir);
     assert.equal(summary.transcript, "read");
     assert.deepEqual(summary.invoked, ["upstream:tdd"]);
   });
@@ -390,13 +396,13 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     mkdirSync(join(projects, "p"), { recursive: true });
     writeFileSync(join(dir, "outside.jsonl"), `${line}\n`);
     writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, { iterations: [{ sessionId: "../../outside" }] }, projects);
-    assert.equal(JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8")).transcript, "missing");
+    assert.equal(readSummary(runDir).transcript, "missing");
   });
 
   it("says so when the transcript is missing, and still writes the summary", () => {
     const runDir = join(dir, "summary-missing");
     writeRunSummary({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } }, { iterations: [{ sessionFilePath: join(dir, "nowhere.jsonl") }] });
-    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    const summary = readSummary(runDir);
     assert.equal(summary.transcript, "missing");
     assert.equal(summary.signal, null);
   });
@@ -405,7 +411,7 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     const runDir = join(dir, "summary-thrown");
     const request: AgentRequest = { ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } };
     await assert.rejects(runRecorded(request, async () => { throw new Error("idle timeout"); }), /idle timeout/);
-    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    const summary = readSummary(runDir);
     assert.equal(summary.finished, false);
     assert.equal(summary.transcript, "missing");
     assert.deepEqual(summary.granted, ["upstream:tdd"]);
@@ -417,7 +423,7 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     writeFileSync(session, `${line}\n`);
     const result = await runRecorded({ ...base, workspace: { dir: runDir, inputs: {}, skills: ["upstream:tdd"] } }, async () => ({ iterations: [{ sessionFilePath: session }], commits: 2 }));
     assert.equal(result.commits, 2);
-    const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+    const summary = readSummary(runDir);
     assert.equal(summary.finished, true);
     assert.deepEqual(summary.invoked, ["upstream:tdd"]);
   });
@@ -435,14 +441,14 @@ describe("the real host's run summary (R-FACTORY-006)", () => {
     for (const [method, start] of Object.entries(methods)) {
       const runDir = join(dir, `summary-${method}`);
       await start({ ...base, workspace: { dir: runDir, inputs: {}, skills: [] } });
-      const summary = JSON.parse(readFileSync(join(runDir, RUN_SUMMARY_FILE), "utf8"));
+      const summary = readSummary(runDir);
       assert.equal(summary.finished, true, method);
       assert.deepEqual(summary.tools, { Skill: 1 }, method);
     }
   });
 
   it("writes nothing for a run without a workspace", () => {
-    assert.doesNotThrow(() => writeRunSummary(base, { iterations: [] }));
+    assert.doesNotThrow(() => { writeRunSummary(base, { iterations: [] }); });
   });
 });
 
@@ -1229,17 +1235,17 @@ describe("the guard on the real host's methods", () => {
   const coveredNames = Object.entries(COVERAGE).flatMap(([name, entry]) => (entry === "covered" ? [name] : []));
 
   it("lists each method of the real host as covered by a stub-gh test or exempt, and every covered method was called through the stub gh", () => {
-    assert.doesNotThrow(() => assertGuarded(host(), COVERAGE, called));
+    assert.doesNotThrow(() => { assertGuarded(host(), COVERAGE, called); });
   });
 
   it("fails and names a method that has no listing", () => {
     const real = host();
     const withExtra = { ...real, issues: { ...real.issues, reopen: async () => {} } } as unknown as FactoryHost;
-    assert.throws(() => assertGuarded(withExtra, COVERAGE, new Set(coveredNames)), /issues\.reopen is neither covered/);
+    assert.throws(() => { assertGuarded(withExtra, COVERAGE, new Set(coveredNames)); }, /issues\.reopen is neither covered/);
   });
 
   it("fails and names a method that is listed as covered but was never called through the stub gh", () => {
     const calledWithoutView = new Set(coveredNames.filter((name) => name !== "issues.view"));
-    assert.throws(() => assertGuarded(host(), COVERAGE, calledWithoutView), /issues\.view is listed as covered, but no test called it/);
+    assert.throws(() => { assertGuarded(host(), COVERAGE, calledWithoutView); }, /issues\.view is listed as covered, but no test called it/);
   });
 });

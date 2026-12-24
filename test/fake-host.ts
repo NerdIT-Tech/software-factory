@@ -269,7 +269,8 @@ export class FakeHost implements FactoryHost {
     const tree = { ...this.baseTree };
     for (const commit of (this.branches.get(branch) ?? []).slice(0, count)) {
       for (const [path, content] of Object.entries(commit.files)) {
-        if (content === null) delete tree[path];
+        // The lint rejects `delete` with a computed key.
+        if (content === null) Reflect.deleteProperty(tree, path);
         else tree[path] = content;
       }
     }
@@ -477,7 +478,7 @@ export class FakeHost implements FactoryHost {
 
   readonly agent: FactoryHost["agent"] = {
     runForText: async (request, tag) => {
-      const reply = await this.run(request);
+      const reply: unknown = await this.run(request);
       const text = String(reply);
       const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
       if (match === null) throw new Error(`the agent's output has no <${tag}> tag`);
@@ -485,7 +486,7 @@ export class FakeHost implements FactoryHost {
     },
     runForCommits: async (request) => {
       const before = this.commitCount();
-      const reply = await this.run(request);
+      const reply: unknown = await this.run(request);
       return { commits: this.commitCount() - before, stdout: String(reply) };
     },
     runForObject: async <T>(request: AgentRequest, _tag: string, schema: ZodType<T>) => {
@@ -515,8 +516,11 @@ export class FakeHost implements FactoryHost {
 }
 
 function snapshot(issue: FakeIssue): Issue {
-  const { state: _state, closeReason: _closeReason, ...rest } = issue;
-  return { ...rest, labels: [...issue.labels], comments: [...issue.comments] };
+  // Copy every field and drop two, so that a field added to `FakeIssue` later isn't lost here.
+  const copy = { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
+  Reflect.deleteProperty(copy, "state");
+  Reflect.deleteProperty(copy, "closeReason");
+  return copy;
 }
 
 function applyEdit(labels: string[], edit: Edit): void {

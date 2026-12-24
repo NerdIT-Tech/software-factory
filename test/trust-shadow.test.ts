@@ -19,7 +19,7 @@ function closedPr(host: FakeHost): number {
 async function verdictsOf(host: FakeHost, pr: number) {
   const read = await readShadow(host, pr);
   assert.equal(read.status, "read");
-  return read.status === "read" ? read : assert.fail("the read failed");
+  return read;
 }
 
 describe("reading the shadow verdicts back from a closed, merged pull request", () => {
@@ -129,6 +129,6 @@ describe("a failed read", () => {
     host.failPrReads = true;
     const read = await readShadow(host, pr);
     assert.equal(read.status, "failed");
-    assert.match(read.status === "failed" ? read.reason : "", /comment read failed/);
+    assert.match(read.reason, /comment read failed/);
   });
 });

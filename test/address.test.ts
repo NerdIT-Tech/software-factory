@@ -57,8 +57,8 @@ describe("the address flow", () => {
     assert.equal(host.agentCalls.find((call) => call.role === "addresser")?.setting.effort, "medium");
     const call = host.agentCalls.find((entry) => entry.role === "addresser");
     assert.deepEqual(call?.workspace?.skills, ["mattpocock-skills:tdd", "software-factory:writing-standard"]);
-    assert.ok((call?.workspace?.inputs["findings.md"] ?? "") !== "", "the findings reach the agent as input/findings.md");
-    assert.match(call?.prompt ?? "", /`\/run\/address\/input\/findings\.md`/);
+    assert.ok((call.workspace.inputs["findings.md"] ?? "") !== "", "the findings reach the agent as input/findings.md");
+    assert.match(call.prompt, /`\/run\/address\/input\/findings\.md`/);
     assert.equal(await reviewThenAddress(host, pr), false);
     assert.ok(!host.pr(pr).labels.includes(LABELS.needsHuman));
   });

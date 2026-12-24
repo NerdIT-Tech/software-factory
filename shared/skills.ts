@@ -20,7 +20,7 @@ export const MARKETPLACE_PATH = join(BASE_ROOT, ".claude-plugin", "marketplace.j
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-const pinnedSource = z.object({ source: z.literal("url"), url: z.string().url(), sha: z.string().regex(FULL_SHA, "pin a full commit SHA") });
+const pinnedSource = z.object({ source: z.literal("url"), url: z.url(), sha: z.string().regex(FULL_SHA, "pin a full commit SHA") });
 
 const pluginEntry = z.object({
   name: z.string().min(1),

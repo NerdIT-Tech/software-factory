@@ -48,7 +48,7 @@ describe("the review flow", () => {
     assert.deepEqual(host.pr(pr).labels, [LABELS.doorTwoWay]);
     const dispatches = host.takeDispatches();
     assert.equal(dispatches[0]?.workflow, "factory-address-review.yml");
-    assert.equal(dispatches[0]?.inputs["pr"], String(pr));
+    assert.equal(dispatches[0].inputs["pr"], String(pr));
   });
 
   it("lets a door rule make the change one-way even when the reviewer says two-way, and never runs the addresser", async () => {
@@ -132,8 +132,8 @@ describe("the review flow", () => {
     assert.match(call?.workspace?.inputs["checks.md"] ?? "", /widget \(unit\)/);
     assert.doesNotMatch(call?.prompt ?? "", /widget \(unit\)/);
     assert.deepEqual(call?.workspace?.skills, ["software-factory:review-change", "software-factory:writing-standard"]);
-    assert.deepEqual(Object.keys(call?.workspace?.inputs ?? {}).sort(), ["checks.md", "pull-request.md", "spec.md"]);
-    assert.match(call?.prompt ?? "", /`\/run\/review\/input\/spec\.md`/);
+    assert.deepEqual(Object.keys(call.workspace.inputs).sort(), ["checks.md", "pull-request.md", "spec.md"]);
+    assert.match(call.prompt, /`\/run\/review\/input\/spec\.md`/);
     const body = host.pr(pr).reviews[0]?.body ?? "";
     assert.match(body, /\*\*missing\*\*.*widget \(unit\)/);
     assert.doesNotMatch(body, /spelling/);

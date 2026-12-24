@@ -44,6 +44,7 @@ If you installed `mattpocock-skills` from another marketplace, uninstall that co
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
 npm test
 ```
