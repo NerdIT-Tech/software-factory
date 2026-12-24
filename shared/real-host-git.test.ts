@@ -315,24 +315,20 @@ describe("the guard, on the paths that the real host reads", () => {
     assert.deepEqual(guardChanges([OPEN], fixtureConfig.tiers), { kind: "allow", humanReview: false });
   });
 
-  for (const [name, change] of [
-    ["rename", ["mv", NEVER_EDIT, OPEN]],
-    ["delete", ["rm", "-q", NEVER_EDIT]],
-  ] as const) {
-    it(`refuses a ${name} of a never-edit file`, async () => {
-      assert.deepEqual(await guardAfter(...change), {
-        kind: "refuse",
-        reason: `the run changed never-edit paths, which agents never change: ${NEVER_EDIT}`,
-      });
-    });
-  }
+  const refused = {
+    kind: "refuse",
+    reason: `the run changed never-edit paths, which agents never change: ${NEVER_EDIT}`,
+  };
+  const needsReview = { kind: "allow", humanReview: true };
 
-  for (const [name, change] of [
-    ["rename", ["mv", HUMAN_REVIEW, OPEN]],
-    ["delete", ["rm", "-q", HUMAN_REVIEW]],
+  for (const [name, change, decision] of [
+    ["refuses a rename of a never-edit file", ["mv", NEVER_EDIT, OPEN], refused],
+    ["refuses a delete of a never-edit file", ["rm", "-q", NEVER_EDIT], refused],
+    ["needs a person's review for a rename of a human-review file", ["mv", HUMAN_REVIEW, OPEN], needsReview],
+    ["needs a person's review for a delete of a human-review file", ["rm", "-q", HUMAN_REVIEW], needsReview],
   ] as const) {
-    it(`needs a person's review for a ${name} of a human-review file`, async () => {
-      assert.deepEqual(await guardAfter(...change), { kind: "allow", humanReview: true });
+    it(name, async () => {
+      assert.deepEqual(await guardAfter(...change), decision);
     });
   }
 });

@@ -14,7 +14,7 @@ describe("tierOf", () => {
     assert.equal(tierOf(".github/workflows/a\nb.yml", { neverEdit: [], humanReview: [] }), "never-edit");
   });
 
-  it("keeps a workflow file in the never-edit tier when the config lists it only under humanReview", () => {
+  it("keeps a workflow file in the never-edit tier when the Repository config lists it only under humanReview", () => {
     const path = ".github/workflows/ci.yml";
     assert.equal(tierOf(path, { neverEdit: [], humanReview: [path, ".github/"] }), "never-edit");
   });

@@ -48,7 +48,10 @@ export class Random {
   }
 }
 
-/** Runs `check` on many generated inputs. When a check throws, the error shows the input and the seed. */
+/**
+ * Runs `check` on many generated inputs. When a check throws, the error shows
+ * the input and the seed. The seed can be any integer, as long as it's fixed.
+ */
 export function forAll<T>(seed: number, generate: (random: Random) => T, check: (input: T) => void): void {
   const random = new Random(seed);
   for (let run = 1; run <= RUNS; run += 1) {

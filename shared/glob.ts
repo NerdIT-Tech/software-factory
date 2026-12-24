@@ -1,12 +1,11 @@
 // A small path matcher for protected-path entries.
 //
 //   *     matches any characters within one path segment
-//   **    matches any characters across segments, including a newline
-//         ("a/**" matches "a/b/c")
+//   **    matches any characters across segments ("a/**" matches "a/b/c")
 //   ?     matches one character within a segment
 //   dir/  an entry that ends with "/" matches every path under dir
 //
-// Anything else matches the exact path.
+// Each wildcard also matches a newline. Anything else matches the exact path.
 
 function escape(text: string): string {
   return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
