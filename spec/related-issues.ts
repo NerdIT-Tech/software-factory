@@ -9,7 +9,7 @@ import { stageOf } from "../shared/lifecycle.ts";
 import { BLOCKER_STATE_TEXT, blockerState, isInRepository } from "../shared/relationships.ts";
 
 /** How many other open issues the section lists at most. */
-export const OPEN_ISSUE_LIMIT = 100;
+const OPEN_ISSUE_LIMIT = 100;
 
 /** Reads the issue's links and the other open issues, and formats them. Throws when any read fails, so the run fails before it changes a label. */
 export async function readRelatedIssues(host: FactoryHost, issue: Issue): Promise<string> {

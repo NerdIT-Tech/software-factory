@@ -12,7 +12,7 @@ function escape(text: string): string {
 }
 
 /** Returns a regular expression for one glob entry. */
-export function globToRegExp(entry: string): RegExp {
+function globToRegExp(entry: string): RegExp {
   const pattern = entry.endsWith("/") ? `${entry}**` : entry;
   let source = "";
   for (let index = 0; index < pattern.length; index += 1) {

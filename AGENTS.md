@@ -25,10 +25,11 @@ The Factory base: the software factory's jobs, shared code, prompts, and tests, 
 npm ci
 npm run lint
 npm run typecheck
+npm run dead-code
 npm test
 ```
 
-`npm test` needs Node 22 or later. `npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later.
+`npm test` needs Node 22 or later. `npm run lint` needs Node 20.19 or later in version 20, Node 22.13 or later in version 22, or Node 24 or later. `npm run dead-code` runs on each version that `npm run lint` needs.
 
 ## Writing standard
 

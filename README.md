@@ -46,10 +46,13 @@ If you installed `mattpocock-skills` from another marketplace, uninstall that co
 npm ci
 npm run lint
 npm run typecheck
+npm run dead-code
 npm test
 ```
 
-`npm test` and the two commands that follow need Node 22 or later.
+`npm test`, `npm run coverage`, and `npm run mutation` need Node 22 or later.
+
+`npm run dead-code` runs [knip](https://knip.dev), which fails on an unused file, export, exported type, or dependency. An export that only its own file uses is a finding, and an export that a test imports isn't. `knip.jsonc` lists the exceptions and the reason for each one, and knip also skips what `.gitignore` lists. To fix a finding, remove the `export` keyword or delete the code. Don't add an exception for code that nothing uses.
 
 These commands measure the tests. Each one prints its result and fails below its floor, and the `ci` workflow runs both on every pull request:
 

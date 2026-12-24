@@ -38,7 +38,7 @@ export interface TrustEntry extends Slice {
 }
 
 /** The lowest value that the base allows for each threshold. A config can raise one, never lower it. */
-export const THRESHOLD_FLOORS: TrustThresholds = {
+const THRESHOLD_FLOORS: TrustThresholds = {
   matchesToRung3: 20,
   matchesToRung4: 50,
   maxAgeDays: 90,
@@ -46,12 +46,12 @@ export const THRESHOLD_FLOORS: TrustThresholds = {
 };
 
 /** The highest Rung that the base allows for a Slice. Only a two-way Slice can leave Rung 1, so an unknown Door fails closed. */
-export function ceilingOf(slice: Slice): Rung {
+function ceilingOf(slice: Slice): Rung {
   return slice.door === "two-way" ? 4 : 1;
 }
 
 /** Names a Slice for an error message. */
-export function sliceName(slice: Slice): string {
+function sliceName(slice: Slice): string {
   return `${slice.decision}/${slice.door}/${slice.tier}`;
 }
 

@@ -6,10 +6,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 /** ICM's limit for an entry file that only routes. */
-export const MAX_SKILL_LINES = 60;
+const MAX_SKILL_LINES = 60;
 
 /** About 8,000 tokens at four characters a token: what one step may load. */
-export const MAX_SKILL_CHARACTERS = 32_000;
+const MAX_SKILL_CHARACTERS = 32_000;
 
 /** Returns each way the Skill in `directory` breaks the ICM form. An empty list means it complies. */
 export function skillFormProblems(directory: string): string[] {

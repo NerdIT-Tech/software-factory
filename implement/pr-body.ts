@@ -13,7 +13,7 @@ export function commitTypeFor(issueType: string | undefined, config: RepoConfig)
 }
 
 /** Removes leading `[Tag]` markers and lowercases an ordinary first word. */
-export function subjectFrom(issueTitle: string): string {
+function subjectFrom(issueTitle: string): string {
   const stripped = issueTitle.replace(/^(\s*\[[^\]]*\])+\s*/, "").trim();
   if (stripped.length > 1 && /^[A-Z][a-z]/.test(stripped)) {
     return stripped.charAt(0).toLowerCase() + stripped.slice(1);

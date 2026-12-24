@@ -35,7 +35,6 @@ const pluginEntry = z.object({
 const marketplaceSchema = z.object({ name: z.string().min(1), plugins: z.array(pluginEntry).min(1) });
 
 export type Marketplace = z.infer<typeof marketplaceSchema>;
-export type PluginEntry = z.infer<typeof pluginEntry>;
 
 export function readMarketplace(path: string = MARKETPLACE_PATH): Marketplace {
   return marketplaceSchema.parse(JSON.parse(readFileSync(path, "utf8")));
@@ -81,7 +80,7 @@ export interface SkillGrant {
  * bundled Skills, the built-in plugins, the ones that claude.ai syncs to the
  * account that the run signs in with, and the checkout's own.
  */
-export interface HiddenSkills {
+interface HiddenSkills {
   readonly disableBundledSkills: true;
   readonly syncClaudeAiSkills: false;
   readonly syncClaudeAiPlugins: false;
@@ -94,7 +93,7 @@ export interface HiddenSkills {
  * `disableBundledSkills` doesn't reach. A Claude Code upgrade must check this
  * list again.
  */
-export const BUILTIN_PLUGINS: readonly string[] = ["plugin-authoring@builtin"];
+const BUILTIN_PLUGINS: readonly string[] = ["plugin-authoring@builtin"];
 
 /**
  * The setting sources that a run reads. Leaving out "user" drops the plugins

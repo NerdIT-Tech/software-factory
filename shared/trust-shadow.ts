@@ -23,7 +23,7 @@ import type { Slice } from "./trust.ts";
 export const FACTORY_LOGIN = "github-actions[bot]";
 
 /** The tier name of a pull request that touches no tier path. */
-export const OPEN_TIER = "open";
+const OPEN_TIER = "open";
 
 const PREFIX = "<!-- factory-shadow:v1 ";
 

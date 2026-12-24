@@ -9,7 +9,7 @@
 // pattern such as "README.md" would match that name at any depth. The fallback
 // rule "*" matches everything, so it proves nothing and is ignored.
 
-export interface OwnerRule {
+interface OwnerRule {
   /** The pattern as the file spells it, for example "/.github/". */
   readonly pattern: string;
   readonly owners: readonly string[];
@@ -23,7 +23,7 @@ export interface OwnershipDrift {
 }
 
 /** Returns the CODEOWNERS pattern for a tier entry. */
-export function codeownersPattern(entry: string): string {
+function codeownersPattern(entry: string): string {
   return `/${entry.replace(/^\/+/, "")}`;
 }
 

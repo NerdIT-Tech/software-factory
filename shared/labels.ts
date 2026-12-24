@@ -40,8 +40,6 @@ export const LABELS = {
   strengthExplore: "strength: explore",
 } as const;
 
-export type FactoryLabel = (typeof LABELS)[keyof typeof LABELS];
-
 // A scope label marks the scope that a Spec targets. Its name depends on the
 // Repository config, so it isn't an entry in LABELS. It sits alongside a status
 // label and never changes stageOf. The spelling lives only in this file.
