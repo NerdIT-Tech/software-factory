@@ -311,7 +311,7 @@ describe("the guard, on the paths that the real host reads", () => {
     return guardChanges(await host().git.changedPaths("main", "change"), fixtureConfig.tiers);
   }
 
-  it("takes the target of each rename as an open path", () => {
+  it("allows a change to the open path that each rename targets, without a person's review", () => {
     assert.deepEqual(guardChanges([OPEN], fixtureConfig.tiers), { kind: "allow", humanReview: false });
   });
 
