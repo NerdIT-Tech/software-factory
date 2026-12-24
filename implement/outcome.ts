@@ -37,17 +37,36 @@ function reasonIn(stdout: string, fallback: string): string {
 }
 
 /**
+ * Returns the signal tags that count in the output. A signal counts only when
+ * its own line holds nothing but signal tags and `<reason>` tags, so a signal
+ * in a sentence, a quotation, or a code span is the agent talking about a
+ * signal, not emitting one.
+ */
+function emittedSignals(stdout: string): ReadonlySet<string> {
+  const emitted = new Set<string>();
+  const withoutReasons = stdout.replace(/<reason>[\s\S]*?<\/reason>/g, "");
+  for (const line of withoutReasons.split("\n")) {
+    const tags = line.match(/<promise>[A-Z_]+<\/promise>/g) ?? [];
+    if (tags.length > 0 && line.replace(/<promise>[A-Z_]+<\/promise>/g, "").trim() === "") {
+      for (const tag of tags) emitted.add(tag);
+    }
+  }
+  return emitted;
+}
+
+/**
  * Judges a run from its output and the number of commits it made. A stop
  * signal wins over a completion signal, because a stop is the safer reading
  * when the agent emits both.
  */
 export function judge(stdout: string, commitCount: number): Outcome {
+  const emitted = emittedSignals(stdout);
   for (const signal of Object.keys(STOP_SIGNALS) as StopSignal[]) {
-    if (stdout.includes(promise(signal))) {
+    if (emitted.has(promise(signal))) {
       return { kind: "stopped", signal, reason: reasonIn(stdout, STOP_SIGNALS[signal]) };
     }
   }
-  if (!stdout.includes(COMPLETE)) {
+  if (!emitted.has(COMPLETE)) {
     const reason = reasonIn(stdout, "the run ended without a completion signal");
     // Test the whole output, because the CLI prints a limit message outside any reason tag.
     return isUsageLimit(stdout) ? { kind: "limit", reason } : { kind: "failed", reason };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { STOP_SIGNALS } from "../implement/outcome.ts";
+import { judge, STOP_SIGNALS, type StopSignal } from "../implement/outcome.ts";
 import { branchFor } from "../shared/branch.ts";
 import { implementClaim, implementNextRun } from "../implement/jobs.ts";
 import { prBody } from "../implement/pr-body.ts";
@@ -61,6 +61,44 @@ function summary(invoked: readonly string[]): RunSummary {
 
 const start = { eventName: "issues", eventLabel: LABELS.implement } as const;
 const dispatched = { eventName: "workflow_dispatch" } as const;
+
+describe("judge", () => {
+  const stops = Object.keys(STOP_SIGNALS) as StopSignal[];
+
+  it("doesn't read a completion signal that sits inside a sentence", () => {
+    const outcome = judge("I won't write <promise>COMPLETE</promise> until the Check passes.", 1);
+    assert.equal(outcome.kind, "failed");
+  });
+
+  it("fails a run that signals completion on its own line and made no commits", () => {
+    const outcome = judge(`Done.\n${COMPLETE}\n`, 0);
+    assert.deepEqual(outcome, { kind: "failed", reason: "the run signaled completion but made no commits" });
+  });
+
+  for (const signal of stops) {
+    it(`stops on ${signal} on its own line, with and without a reason`, () => {
+      const bare = judge(`Stopping.\n<promise>${signal}</promise>\n`, 1);
+      assert.deepEqual(bare, { kind: "stopped", signal, reason: STOP_SIGNALS[signal] });
+      const reasoned = judge(`Stopping.\n<promise>${signal}</promise><reason>Because.</reason>\n`, 1);
+      assert.deepEqual(reasoned, { kind: "stopped", signal, reason: "Because." });
+    });
+
+    it(`doesn't stop on ${signal} quoted in a sentence`, () => {
+      const quote = `I considered <promise>${signal}</promise> but the criteria are met.`;
+      assert.equal(judge(quote, 1).kind, "failed");
+      assert.equal(judge(`${quote}\n${COMPLETE}`, 1).kind, "complete");
+    });
+  }
+
+  it("doesn't read a signal inside a code span", () => {
+    assert.equal(judge(`Reply with \`${COMPLETE}\` when done.`, 1).kind, "failed");
+  });
+
+  it("lets a stop signal on its own line win over a completion signal on its own line", () => {
+    const outcome = judge(`${COMPLETE}\n<promise>SPEC_GAP</promise>\n`, 1);
+    assert.deepEqual(outcome, { kind: "stopped", signal: "SPEC_GAP", reason: STOP_SIGNALS.SPEC_GAP });
+  });
+});
 
 describe("the implement flow", () => {
   it("opens a pull request titled with the commit type and the one scope", async () => {
@@ -290,6 +328,47 @@ describe("the implement flow", () => {
     assert.deepEqual(host.agentCalls, []);
     assert.match(host.issue(number).comments.at(-1) ?? "", /foreign-commits/);
   });
+
+  it("refuses an issue when a pull request is already open from the agent branch", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.addPr({ title: "wip", body: "wip", branch: branchFor(number) });
+    await runImplement(host, config, start);
+    assert.deepEqual(host.agentCalls, []);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /open-pr/);
+  });
+
+  it("names the reason code and blocks the issue when someone else committed to the agent branch", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.commit(branchFor(number), "wip", { "pkg/widget/main.txt": "mine" }, "someone@example.invalid");
+    await runImplement(host, config, start);
+    assert.deepEqual(host.agentCalls, []);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", /foreign-commits/);
+  });
+
+  for (const heading of ["## Acceptance criteria", "## acceptance criteria", "##   Acceptance criteria", "## Acceptance criteria "]) {
+    it(`starts the implementer for the heading ${JSON.stringify(heading)}`, async () => {
+      const host = new FakeHost();
+      host.addIssue({ title: "Make the widget fast", body: `## Files\n- pkg/widget/main.txt\n\n${heading}\n- [ ] It works.\n`, labels: [LABELS.implement] });
+      host.script("implementer", () => "I gave up.");
+      await runImplement(host, config, start);
+      assert.equal(host.agentCalls.length, 1);
+    });
+  }
+
+  for (const heading of ["### Acceptance criteria", "Acceptance criteria", "See ## Acceptance criteria"]) {
+    it(`refuses with no-spec for the heading ${JSON.stringify(heading)}`, async () => {
+      const host = new FakeHost();
+      const number = host.addIssue({ title: "Make the widget fast", body: `## Files\n- pkg/widget/main.txt\n\n${heading}\n- [ ] It works.\n`, labels: [LABELS.implement] });
+      await runImplement(host, config, start);
+      assert.deepEqual(host.agentCalls, []);
+      assert.equal(stageOf(host.issue(number).labels), "Blocked");
+      assert.match(host.issue(number).comments.at(-1) ?? "", /no-spec/);
+    });
+  }
 
   it("builds one issue per run, in priority order, and dispatches the next run", async () => {
     const host = new FakeHost();
