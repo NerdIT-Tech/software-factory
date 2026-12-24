@@ -39,6 +39,7 @@ function isolateGit(): () => void {
   process.env["XDG_CONFIG_HOME"] = join(root, "xdg");
   return () => {
     for (const [name, value] of saved) {
+      // The lint rejects `delete` with a computed key.
       if (value === undefined) Reflect.deleteProperty(process.env, name);
       else process.env[name] = value;
     }

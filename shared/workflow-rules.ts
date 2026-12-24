@@ -117,6 +117,7 @@ const stringMap = (value: unknown): Record<string, string> =>
 
 /** Returns a YAML value as text, or `fallback` when the file gives it no value. */
 const textOf = (value: unknown, fallback: string): string => {
+  // `??` narrows the value to `{}`, which the lint won't convert. Any YAML value can be here, so keep it `unknown`.
   const given: unknown = value ?? fallback;
   return String(given);
 };

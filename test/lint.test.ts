@@ -76,6 +76,8 @@ describe("the lint configuration", () => {
   });
 
   it("allows an async function with no await in test code", async () => {
-    for (const file of [TEST, TEST_HELPER, COLOCATED_TEST, CONFIG_TEST]) assert.deepEqual(await lint(file, ASYNC_WITHOUT_AWAIT), [], file);
+    for (const file of [TEST, TEST_HELPER, COLOCATED_TEST, CONFIG_TEST]) {
+      assert.deepEqual(await lint(file, ASYNC_WITHOUT_AWAIT), [], file);
+    }
   });
 });

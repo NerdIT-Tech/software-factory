@@ -269,6 +269,7 @@ export class FakeHost implements FactoryHost {
     const tree = { ...this.baseTree };
     for (const commit of (this.branches.get(branch) ?? []).slice(0, count)) {
       for (const [path, content] of Object.entries(commit.files)) {
+        // The lint rejects `delete` with a computed key.
         if (content === null) Reflect.deleteProperty(tree, path);
         else tree[path] = content;
       }

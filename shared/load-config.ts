@@ -9,7 +9,7 @@ import type { RepoConfig } from "./config.ts";
 import { trustProblems } from "./trust.ts";
 
 /** Whether a config must have each `RepoConfig` field at the top level. It fails to compile if it leaves out a field of `RepoConfig`. */
-const FIELDS = {
+const FIELD_PRESENCE = {
   defaultBranch: "required",
   tiers: "required",
   doorRules: "required",
@@ -25,7 +25,7 @@ const FIELDS = {
   trust: "optional",
 } as const satisfies Record<keyof RepoConfig, "required" | "optional">;
 
-const REQUIRED_FIELDS = Object.entries(FIELDS).flatMap(([field, presence]) => (presence === "required" ? [field] : []));
+const REQUIRED_FIELDS = Object.entries(FIELD_PRESENCE).flatMap(([field, presence]) => (presence === "required" ? [field] : []));
 
 /** Imports `<dir>/.factory/config.ts` and returns its `config` export. Throws an error that names the path when it can't. */
 export async function loadConfig(dir: string): Promise<RepoConfig> {
