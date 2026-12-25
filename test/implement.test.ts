@@ -732,6 +732,23 @@ describe("the claim job and an edit after a person queued the issue", () => {
     await assertBlocked(host, story);
   });
 
+  it("never builds a Parent edit that lands right after the check of the Parent's history", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "The Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "This Story", body: `${STORY_MARKER}\n${SPEC}`, labels: [LABELS.implement] });
+    host.parentStore.set(story, parent);
+    const editHistory = host.issues.editHistory.bind(host.issues);
+    host.issues.editHistory = async (number) => {
+      const history = await editHistory(number);
+      if (number === parent) await host.issues.setBody(parent, `${PARENT_SPEC}\nAn edit that nobody approved.`);
+      return history;
+    };
+    const claim = await implementClaim(host, config);
+    assert.ok(claim.picked);
+    assert.match(claim.issue.context, /<parent>/);
+    assert.doesNotMatch(claim.issue.context, /An edit that nobody approved/);
+  });
+
   it("picks an issue that nobody edited since a person queued it", async () => {
     const host = new FakeHost();
     const number = queued(host);

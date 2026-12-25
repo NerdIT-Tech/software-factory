@@ -1069,6 +1069,20 @@ describe("the real host's paginated reads, against a stub gh", () => {
     assert.deepEqual(result, { lastEditedAt: undefined, renamedAt: [], labelEvents: [] });
   });
 
+  it("fails the read of the edit history when a time is missing or isn't a time", async () => {
+    const label = { __typename: "LabeledEvent", createdAt: "2026-01-02T00:00:00Z", label: { name: LABELS.implement }, actor: { __typename: "User" } };
+    const broken = [
+      { lastEditedAt: "soon", nodes: [label] },
+      { lastEditedAt: 5, nodes: [label] },
+      { nodes: [label] },
+      { lastEditedAt: null, nodes: [{ ...label, createdAt: "soon" }] },
+      { lastEditedAt: null, nodes: [label, { __typename: "RenamedTitleEvent", createdAt: "soon" }] },
+    ];
+    for (const page of broken) {
+      await assert.rejects(withStubGh([{ args: EDIT_HISTORY_ARGS, reply: { stdout: pages([page]) } }], () => host().issues.editHistory(7)), /needs a time/, JSON.stringify(page));
+    }
+  });
+
   it("returns the label events from every page of the events", async () => {
     const event = (kind: string, label: string, at: string) => ({ event: kind, actor: user, created_at: at, label: { name: label } });
     const args = ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES];

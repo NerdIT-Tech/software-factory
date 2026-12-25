@@ -243,9 +243,16 @@ export function prDecisionFrom(reviews: readonly unknown[], events: readonly unk
   return { approvals, closedBy: last("merged") ?? last("closed") };
 }
 
+/** Returns `value` when it's a time that can be compared. Throws otherwise, because a comparison with an invalid time is always false. */
+function comparableTime(value: unknown, what: string): string {
+  const time = requiredTime(value, what);
+  if (Number.isNaN(Date.parse(time))) throw new Error(`${what} needs a time, not "${time}"`);
+  return time;
+}
+
 /**
  * Reads an issue's edit history from the pages of the edit history query, one `{ lastEditedAt, nodes }` object per page.
- * Throws when a page has no issue or a node lacks a field.
+ * Throws when a page has no issue, a node lacks a field, or a time is invalid.
  */
 function editHistoryFrom(pages: readonly unknown[]): IssueEditHistory {
   if (pages.length === 0) throw new Error("the edit history read returned no page");
@@ -258,7 +265,7 @@ function editHistoryFrom(pages: readonly unknown[]): IssueEditHistory {
   const labelEvents: IssueLabelEvent[] = [];
   for (const value of nodes) {
     const node = asRecord(value);
-    const at = requiredTime(node["createdAt"], "a timeline item");
+    const at = comparableTime(node["createdAt"], "a timeline item");
     if (node["__typename"] === "RenamedTitleEvent") renamedAt.push(at);
     if (node["__typename"] === "LabeledEvent") {
       const label = str(asRecord(node["label"])["name"]);
@@ -267,8 +274,9 @@ function editHistoryFrom(pages: readonly unknown[]): IssueEditHistory {
       labelEvents.push({ label, actorType: actor === "" ? undefined : actor, at });
     }
   }
-  const edited = records.map((page) => page["lastEditedAt"]).find((time) => typeof time === "string");
-  return { lastEditedAt: typeof edited === "string" ? edited : undefined, renamedAt, labelEvents };
+  // GitHub sends null when nobody edited the body. The last page is the newest read.
+  const edits = records.map((page) => (page["lastEditedAt"] === null ? undefined : comparableTime(page["lastEditedAt"], "the last body edit")));
+  return { lastEditedAt: edits.at(-1), renamedAt, labelEvents };
 }
 
 /** Reads each label add and remove from REST's issue events of one pull request. Throws when an event lacks a field. */

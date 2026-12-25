@@ -54,6 +54,10 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
   }
   const { issue } = first;
   const branch = branchFor(issue.number);
+  // Read every text that the build uses before the edit history, so an edit after this read either blocks the
+  // issue or doesn't reach the build. The agent job can't read it, because it holds no GitHub token. A failed
+  // read throws before any label changes.
+  const context = await implementContext(host, issue);
   const approval = await readApproval(host, issue.number, first.state);
   const refusal = refusalFor(
     {
@@ -72,8 +76,6 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
     await host.issues.comment(issue.number, `The implementer didn't start (${refusal.reason}). ${refusal.detail}`);
     return { picked: false, waiting };
   }
-  // Read the Parent here, because the agent job holds no GitHub token. A failed read throws before any label changes.
-  const context = await implementContext(host, issue);
   await applyEvent(host, issue.number, "picked");
   return { picked: true, issue: { ...issue, context }, branch, waiting };
 }
