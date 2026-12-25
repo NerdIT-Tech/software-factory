@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.4](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.3...v0.4.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **implement:** refuse a Spec that changed after a person queued it ([#290](https://github.com/NerdIT-Tech/software-factory/issues/290)) ([657776a](https://github.com/NerdIT-Tech/software-factory/commit/657776ac175cc39d9117d30cfbe4a6d6f2576b57))
+* **review:** keep a person's comment out of the reviewer's Spec ([#287](https://github.com/NerdIT-Tech/software-factory/issues/287)) ([cb9ded3](https://github.com/NerdIT-Tech/software-factory/commit/cb9ded37a868ebfbe577534dc093f5ecaba4642c))
+
 ## [0.4.3](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.2...v0.4.3) (2026-12-25)
 
 
