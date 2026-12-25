@@ -25,9 +25,14 @@ import { commitTypeFor, prBody, prTitle } from "./pr-body.ts";
 import { claimQueue, type WaitingIssue } from "./queue.ts";
 import { refusalFor } from "./refuse.ts";
 
+/** The claimed issue. `context` is the text of the implementer's `issue.md`. */
+export interface ClaimedIssue extends Issue {
+  readonly context: string;
+}
+
 export type ClaimResult =
   | { readonly picked: false; readonly waiting: readonly WaitingIssue[] }
-  | { readonly picked: true; readonly issue: Issue; readonly branch: string; readonly waiting: readonly WaitingIssue[] };
+  | { readonly picked: true; readonly issue: ClaimedIssue; readonly branch: string; readonly waiting: readonly WaitingIssue[] };
 
 export interface RunResult {
   readonly commits: number;
@@ -37,7 +42,7 @@ export interface RunResult {
 
 const MAX_STDOUT = 20_000;
 
-/** The claim job: picks the next issue, refuses one that isn't safe to start, and marks it picked. */
+/** The claim job: picks the next issue, refuses one that isn't safe to start, builds its context, and marks it picked. */
 export async function implementClaim(host: FactoryHost, config: RepoConfig): Promise<ClaimResult> {
   const queue = await claimQueue(host, await host.issues.list(LABELS.implement), config.priorityLabels);
   const { waiting } = queue;
@@ -63,18 +68,19 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
     await host.issues.comment(issue.number, `The implementer didn't start (${refusal.reason}). ${refusal.detail}`);
     return { picked: false, waiting };
   }
+  // Read the Parent here, because the agent job holds no GitHub token. A failed read throws before any label changes.
+  const context = await implementContext(host, issue);
   await applyEvent(host, issue.number, "picked");
-  return { picked: true, issue, branch, waiting };
+  return { picked: true, issue: { ...issue, context }, branch, waiting };
 }
 
-/** The agent job: runs the implementer. A runner error becomes a failed run. */
+/** The agent job: runs the implementer. It holds no GitHub token, so it reads nothing from GitHub. A runner error becomes a failed run. */
 export async function implementAgent(
   host: FactoryHost,
   config: RepoConfig,
-  input: { readonly issue: Issue; readonly notesFile: string; readonly runDir: string; readonly cwd?: string },
+  input: { readonly issue: ClaimedIssue; readonly notesFile: string; readonly runDir: string; readonly cwd?: string },
 ): Promise<RunResult> {
   const { issue } = input;
-  const issueContext = await implementContext(host, issue);
   const prompt = loadPrompt("implementer", {
     ...repoValues(config),
     ISSUE_NUMBER: String(issue.number),
@@ -91,7 +97,7 @@ export async function implementAgent(
         name: `implement-${issue.number}`,
         completionSignals: ALL_SIGNALS,
         idleTimeoutSeconds: 900,
-        workspace: { dir: input.runDir, inputs: { "issue.md": issueContext } },
+        workspace: { dir: input.runDir, inputs: { "issue.md": issue.context } },
         ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
       }),
     );

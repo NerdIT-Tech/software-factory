@@ -3,6 +3,7 @@
 // through upload and download steps.
 
 import type { RepoConfig } from "../shared/config.ts";
+import type { FactoryHost } from "../shared/host.ts";
 import { startsFlow } from "../shared/lifecycle.ts";
 import { ADDRESS_REF, addressAgent, addressPrepare, addressPublish } from "../address-review/jobs.ts";
 import { reviewAgent, reviewPrepare, reviewPublish, type ReviewArtifact } from "../pr-review/jobs.ts";
@@ -12,6 +13,18 @@ import type { FakeHost } from "./fake-host.ts";
 
 const RUN_URL = "https://example.invalid/run/1";
 
+/**
+ * Returns the host as an agent job sees it. That job holds no GitHub token, so a call that needs one
+ * fails here as it does in the workflow. Local Git commands and the agent runner still work.
+ */
+function withoutGitHub(host: FactoryHost): FactoryHost {
+  const refuse = (member: string): never => {
+    throw new Error(`an agent job holds no GitHub token, so it can't use host.${member}`);
+  };
+  const refuseAll = (member: string): never => new Proxy({}, { get: (_target, name) => refuse(`${member}.${String(name)}`) }) as never;
+  return { repository: host.repository, appSlug: host.appSlug, git: host.git, agent: host.agent, issues: refuseAll("issues"), prs: refuseAll("prs"), dispatch: () => refuse("dispatch"), sleep: (seconds) => host.sleep(seconds) };
+}
+
 /** factory-implement.yml: gate, claim, agent, then publish or recover, then next. */
 export async function runImplement(host: FakeHost, config: RepoConfig, trigger: Omit<IssueTrigger, "issue">, artifacts: { readonly runSummary?: string; readonly notes?: string } = {}): Promise<void> {
   if (!startsFlow("implement", trigger.eventName, trigger.eventLabel)) return;
@@ -19,7 +32,7 @@ export async function runImplement(host: FakeHost, config: RepoConfig, trigger: 
   if (claimed.picked) {
     let result;
     try {
-      result = await implementAgent(host, config, { issue: claimed.issue, notesFile: "notes.md", runDir: "/run/implement" });
+      result = await implementAgent(withoutGitHub(host), config, { issue: claimed.issue, notesFile: "notes.md", runDir: "/run/implement" });
     } catch {
       result = undefined;
     }
@@ -45,7 +58,7 @@ export async function runSpec(host: FakeHost, config: RepoConfig, trigger: Issue
   if (!fetched.go) return;
   let result;
   try {
-    result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
+    result = await specAgent(withoutGitHub(host), config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
   } catch {
     await specBlocked(host, { issueNumber: trigger.issue, runUrl: RUN_URL });
     return;
@@ -62,7 +75,7 @@ export async function runReview(host: FakeHost, config: RepoConfig, prNumber: nu
   const runId = String(++runs);
   const prepared = await reviewPrepare(host, config, { prNumber });
   if (!prepared.go) return runId;
-  const review = await reviewAgent(host, config, { info: prepared.info, diffFile: "diff.patch", headDir: "pr-head", outDir: "out", runDir: "/run/review" });
+  const review = await reviewAgent(withoutGitHub(host), config, { info: prepared.info, diffFile: "diff.patch", headDir: "pr-head", outDir: "out", runDir: "/run/review" });
   const store = artifacts.get(host) ?? new Map<string, ReviewArtifact>();
   store.set(runId, { info: prepared.info, review });
   artifacts.set(host, store);
@@ -76,7 +89,7 @@ export async function runAddress(host: FakeHost, config: RepoConfig, input: { re
   if (artifact === undefined) throw new Error(`review run ${input.reviewRun} uploaded no result`);
   const prepared = await addressPrepare(host, config, { prNumber: input.pr, artifact });
   if (!prepared.go) return;
-  const result = await addressAgent(host, config, { input: prepared.input, headDir: "pr-head", runDir: "/run/address" });
+  const result = await addressAgent(withoutGitHub(host), config, { input: prepared.input, headDir: "pr-head", runDir: "/run/address" });
   const committed = host.branches.has(ADDRESS_REF);
   await addressPublish(host, config, { input: prepared.input, stdout: result.stdout, committed, runUrl: RUN_URL });
 }
