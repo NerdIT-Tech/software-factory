@@ -10,6 +10,7 @@ import type { AgentRequest, FactoryHost } from "./host.ts";
 import type { RealHostOptions } from "./real-host.ts";
 import { z } from "zod";
 import { agentArgs, agentConfig, blockersFrom, foundIssueFrom, labelEventsFrom, linkedIssueFrom, postedReviewUrlFrom, prCommentFrom, prDecisionFrom, prepareWorkspace, prTimesFrom, realHost, requiredChecksFrom, RUN_SUMMARY_FILE, runRecorded, writeRunSummary } from "./real-host.ts";
+import { formatIssue } from "./issue.ts";
 import { settingFor } from "./role.ts";
 import type { RunSummary } from "./run-summary.ts";
 import { LABELS, scopeLabel } from "./labels.ts";
@@ -465,7 +466,7 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
     labels: [{ name: LABELS.implement }],
     issueType: { name: "Bug" },
     createdAt: "2026-01-02T03:04:05Z",
-    comments: [{ body: "first" }, { body: "second" }],
+    comments: [{ body: "first", author: { login: "github-actions" } }, { body: "second", author: { login: "a-person" } }],
     ...extra,
   });
   const issue = (number: number) => ({
@@ -475,7 +476,10 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
     labels: [LABELS.implement],
     issueType: "Bug",
     createdAt: "2026-01-02T03:04:05Z",
-    comments: ["first", "second"],
+    comments: [
+      { body: "first", author: "github-actions" },
+      { body: "second", author: "a-person" },
+    ],
   });
 
   const apiIssue = (number: number, extra: Record<string, unknown> = {}) => ({
@@ -502,6 +506,14 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
     const { result, calls } = await withStubGh([{ args: ["issue", "view", "7", "--json", ISSUE_FIELDS], reply: { stdout: JSON.stringify(issueJson(7)) } }], () => host().issues.view(7));
     assert.deepEqual(result, issue(7));
     assert.deepEqual(calls, [{ args: ["issue", "view", "7", "--json", ISSUE_FIELDS], input: "" }]);
+  });
+
+  it("counts a comment whose author.login is github-actions as the factory's", async () => {
+    const args = ["issue", "view", "7", "--json", ISSUE_FIELDS];
+    const { result } = await withStubGh([{ args, reply: { stdout: JSON.stringify(issueJson(7)) } }], () => host().issues.view(7));
+    const text = formatIssue(result, { commentsFrom: "factory" });
+    assert.match(text, /\nfirst\n/);
+    assert.doesNotMatch(text, /second/);
   });
 
   it("lists the open issues that carry a label", async () => {

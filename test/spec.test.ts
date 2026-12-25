@@ -226,6 +226,14 @@ describe("the spec flow", () => {
     assert.match(call.prompt, /`\/run\/spec\/input\/template\.md`/);
   });
 
+  it("keeps a person's comment in the specifier's issue.md", async () => {
+    const { host, number } = setup();
+    host.addPersonComment(number, "A stranger's comment");
+    host.script("specifier", reply(GOOD));
+    await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
+    assert.match(host.agentCalls[0]?.workspace?.inputs["issue.md"] ?? "", /A stranger's comment/);
+  });
+
   it("rejects a spec with no `## Files` section, retries once, then blocks the issue", async () => {
     const { host, number } = setup();
     const noFiles = GOOD.replace(/## Files\n[\s\S]*?\n\n/, "");
