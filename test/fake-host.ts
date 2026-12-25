@@ -7,7 +7,7 @@
 
 import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
-import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView, ReviewPost } from "../shared/host.ts";
+import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueLabelEvent, IssueState, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
@@ -37,6 +37,10 @@ interface FakeIssue {
   commentAuthors: (string | undefined)[];
   state: IssueState;
   closeReason: CloseReason | undefined;
+  /** When someone last edited the body. A title rename leaves it alone, as on GitHub. */
+  lastEditedAt: string | undefined;
+  renamedAt: string[];
+  labelEvents: IssueLabelEvent[];
 }
 
 export interface FakePr {
@@ -107,6 +111,8 @@ export class FakeHost implements FactoryHost {
   failLinkWrites = false;
   /** Makes the list of recently updated open issues fail, as a GitHub outage would. */
   failRecentIssueReads = false;
+  /** Makes the read of an issue's edit history fail, as a GitHub outage would. */
+  failEditHistoryReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
   private tick = 0;
@@ -134,6 +140,10 @@ export class FakeHost implements FactoryHost {
       commentAuthors: (input.comments ?? []).map(() => FACTORY_AUTHOR),
       state: input.state ?? "open",
       closeReason: input.state === "closed" ? (input.closeReason ?? "completed") : undefined,
+      lastEditedAt: undefined,
+      renamedAt: [],
+      // A person added each label that the issue starts with.
+      labelEvents: (input.labels ?? []).map((label) => ({ label, actorType: "User", at: this.now() })),
     });
     return number;
   }
@@ -143,6 +153,13 @@ export class FakeHost implements FactoryHost {
     const issue = this.issue(number);
     issue.comments.push(body);
     issue.commentAuthors.push(author);
+  }
+
+  /** Adds `label` to an issue as an account of GitHub type `actorType` did, and records the event. `undefined` is an account that is gone. */
+  addIssueLabel(number: number, label: string, actorType: string | undefined): void {
+    const issue = this.issue(number);
+    applyEdit(issue.labels, { add: [label], remove: [] });
+    issue.labelEvents.push({ label, actorType, at: this.now() });
   }
 
   /** Links a Blocker that the token can't see, such as one in a private repository. */
@@ -335,10 +352,19 @@ export class FakeHost implements FactoryHost {
         .map(({ number, title, labels, issueType }) => ({ number, title, labels: [...labels], issueType }));
     },
     setBody: async (number, body) => {
-      this.issue(number).body = body;
+      const issue = this.issue(number);
+      issue.body = body;
+      issue.lastEditedAt = this.now();
     },
     setTitle: async (number, title) => {
-      this.issue(number).title = title;
+      const issue = this.issue(number);
+      issue.title = title;
+      issue.renamedAt.push(this.now());
+    },
+    editHistory: async (number) => {
+      if (this.failEditHistoryReads) throw new Error("the edit history read failed");
+      const issue = this.issue(number);
+      return { lastEditedAt: issue.lastEditedAt, renamedAt: [...issue.renamedAt], labelEvents: issue.labelEvents.map((event) => ({ ...event })) };
     },
     setIssueType: async (number, issueType) => {
       this.issue(number).issueType = issueType;
@@ -355,7 +381,10 @@ export class FakeHost implements FactoryHost {
       issue.closeReason = "completed";
     },
     editLabels: async (number, edit) => {
-      applyEdit(this.issue(number).labels, edit);
+      const issue = this.issue(number);
+      // The factory's own label edits come from a bot.
+      for (const label of edit.add.filter((name) => !issue.labels.includes(name))) issue.labelEvents.push({ label, actorType: "Bot", at: this.now() });
+      applyEdit(issue.labels, edit);
     },
     find: async (number) => {
       this.throwIfReadsFail();
@@ -536,11 +565,14 @@ export class FakeHost implements FactoryHost {
 }
 
 function snapshot(issue: FakeIssue): Issue {
-  // Copy every field and drop three, so that a field added to `FakeIssue` later isn't lost here.
+  // Copy every field and drop six, so that a field added to `FakeIssue` later isn't lost here.
   const copy = { ...issue, labels: [...issue.labels], comments: issue.comments.map((body, index) => ({ body, author: issue.commentAuthors[index] })) };
   Reflect.deleteProperty(copy, "commentAuthors");
   Reflect.deleteProperty(copy, "state");
   Reflect.deleteProperty(copy, "closeReason");
+  Reflect.deleteProperty(copy, "lastEditedAt");
+  Reflect.deleteProperty(copy, "renamedAt");
+  Reflect.deleteProperty(copy, "labelEvents");
   return copy;
 }
 

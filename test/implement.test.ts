@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { judge, STOP_SIGNALS, type StopSignal } from "../implement/outcome.ts";
 import { branchFor } from "../shared/branch.ts";
+import { approvalOf } from "../implement/approval.ts";
 import { implementClaim, implementNextRun } from "../implement/jobs.ts";
 import { prBody } from "../implement/pr-body.ts";
-import { formatIssue } from "../shared/issue.ts";
+import { applyEvent, formatIssue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
@@ -691,5 +692,127 @@ describe("the implementer's issue context for a Story", () => {
     await assert.rejects(implementClaim(host, config), /the sub-issue read failed/);
     assert.deepEqual(host.issue(story).labels, [LABELS.implement]);
     assert.deepEqual(host.agentCalls, []);
+  });
+});
+
+describe("the claim job and an edit after a person queued the issue", () => {
+  const PARENT_SPEC = `<!-- spec-base: abc1234 -->\n${SPEC}`;
+  const REVIEW = /A person must review the Spec and queue it again/;
+
+  /** Asserts that the claim blocked issue `number`, started no agent, and named the person's next step in its last comment. */
+  async function assertBlocked(host: FakeHost, number: number, comment: RegExp = REVIEW): Promise<void> {
+    const claim = await implementClaim(host, config);
+    assert.equal(claim.picked, false);
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.match(host.issue(number).comments.at(-1) ?? "", comment);
+    assert.deepEqual(host.agentCalls, []);
+  }
+
+  it("blocks an issue whose body changed after a person's label, and picks nothing", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    await host.issues.setBody(number, `${SPEC}\nAn edit that nobody approved.`);
+    await assertBlocked(host, number);
+  });
+
+  it("blocks an issue that a person renamed after the label, even when its body edit time is null", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    await host.issues.setTitle(number, "A new title");
+    assert.equal((await host.issues.editHistory(number)).lastEditedAt, undefined);
+    await assertBlocked(host, number);
+  });
+
+  it("blocks a Story when its Parent's body changed after the label", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "The Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "This Story", body: `${STORY_MARKER}\n${SPEC}`, labels: [LABELS.implement] });
+    host.parentStore.set(story, parent);
+    await host.issues.setBody(parent, `${PARENT_SPEC}\nAn edit that nobody approved.`);
+    await assertBlocked(host, story);
+  });
+
+  it("never builds a Parent edit that lands right after the check of the Parent's history", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "The Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "This Story", body: `${STORY_MARKER}\n${SPEC}`, labels: [LABELS.implement] });
+    host.parentStore.set(story, parent);
+    const editHistory = host.issues.editHistory.bind(host.issues);
+    host.issues.editHistory = async (number) => {
+      const history = await editHistory(number);
+      if (number === parent) await host.issues.setBody(parent, `${PARENT_SPEC}\nAn edit that nobody approved.`);
+      return history;
+    };
+    const claim = await implementClaim(host, config);
+    assert.ok(claim.picked);
+    assert.match(claim.issue.context, /<parent>/);
+    assert.doesNotMatch(claim.issue.context, /An edit that nobody approved/);
+  });
+
+  it("picks an issue that nobody edited since a person queued it", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    const claim = await implementClaim(host, config);
+    assert.equal(claim.picked, true);
+    assert.equal(stageOf(host.issue(number).labels), "InProgress");
+  });
+
+  it("picks the automatic retry, where a bot's later label doesn't hide a person's earlier one", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    assert.equal((await implementClaim(host, config)).picked, true);
+    await applyEvent(host, number, "run-failed");
+    assert.equal(stageOf(host.issue(number).labels), "Recovering");
+    const retry = await implementClaim(host, config);
+    assert.equal(retry.picked, true);
+    assert.equal(stageOf(host.issue(number).labels), "Retrying");
+  });
+
+  it("doesn't count a bot's label that is newer than the edit as an approval", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    await host.issues.setBody(number, `${SPEC}\nAn edit that nobody approved.`);
+    await host.issues.editLabels(number, { add: [], remove: [LABELS.implement] });
+    host.addIssueLabel(number, LABELS.implement, "Bot");
+    await assertBlocked(host, number);
+  });
+
+  it("blocks the issue and names the failed read when the edit history can't be read", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.failEditHistoryReads = true;
+    await assertBlocked(host, number, /The read of the edit history failed \(the edit history read failed\)/);
+  });
+
+  it("adds no comment and changes no label when the claim runs again on a blocked issue", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    await host.issues.setBody(number, `${SPEC}\nAn edit that nobody approved.`);
+    await implementClaim(host, config);
+    const before = { labels: [...host.issue(number).labels], comments: [...host.issue(number).comments] };
+    const again = await implementClaim(host, config);
+    assert.equal(again.picked, false);
+    assert.deepEqual({ labels: host.issue(number).labels, comments: host.issue(number).comments }, before);
+  });
+});
+
+describe("approvalOf", () => {
+  const person = (at: string) => ({ label: LABELS.implement, actorType: "User", at });
+  const history = (edits: { lastEditedAt?: string; renamedAt?: string[] }, ...labelEvents: ReturnType<typeof person>[]) => ({ lastEditedAt: edits.lastEditedAt, renamedAt: edits.renamedAt ?? [], labelEvents });
+
+  it("blocks only an edit that is strictly newer than the person's label", () => {
+    const label = person("2026-01-02T00:00:00Z");
+    assert.deepEqual(approvalOf(history({ lastEditedAt: "2026-01-02T00:00:01Z" }, label)), { kind: "edited" });
+    assert.deepEqual(approvalOf(history({ lastEditedAt: "2026-01-02T00:00:00Z" }, label)), { kind: "approved" });
+    assert.deepEqual(approvalOf(history({ lastEditedAt: "2026-01-01T23:59:59Z" }, label)), { kind: "approved" });
+  });
+
+  it("measures against the newest label that a person added", () => {
+    const labels = [person("2026-01-02T00:00:00Z"), person("2026-01-04T00:00:00Z")];
+    assert.deepEqual(approvalOf(history({ lastEditedAt: "2026-01-03T00:00:00Z" }, ...labels)), { kind: "approved" });
+  });
+
+  it("reports no approval when no label counts", () => {
+    assert.deepEqual(approvalOf(history({})), { kind: "unqueued" });
   });
 });

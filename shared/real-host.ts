@@ -13,7 +13,7 @@ import { ensureLabels } from "./ensure-labels.ts";
 import type { ExecOptions } from "./exec.ts";
 import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
-import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView } from "./host.ts";
+import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, IssueEditHistory, IssueLabelEvent, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
 import { summarizeTranscript, type RunSummary } from "./run-summary.ts";
 import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
@@ -48,6 +48,26 @@ const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $e
       comments(first: 100, after: $endCursor) {
         pageInfo { hasNextPage endCursor }
         nodes { id author { __typename login } body createdAt updatedAt lastEditedAt url }
+      }
+    }
+  }
+}`;
+
+/**
+ * An issue's body edit time, and its title renames and label adds. A title rename doesn't set `lastEditedAt`,
+ * so the timeline items carry it. The `$endCursor` variable lets `gh api --paginate` follow the pages.
+ */
+const EDIT_HISTORY_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      lastEditedAt
+      timelineItems(first: 100, after: $endCursor, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on LabeledEvent { createdAt label { name } actor { __typename } }
+          ... on RenamedTitleEvent { createdAt }
+        }
       }
     }
   }
@@ -221,6 +241,42 @@ export function prDecisionFrom(reviews: readonly unknown[], events: readonly unk
       .map((event) => ({ actor: actorFrom(event["actor"]), at: requiredTime(event["created_at"], `a ${kind} event`) }))
       .at(-1);
   return { approvals, closedBy: last("merged") ?? last("closed") };
+}
+
+/** Returns `value` when it's a time that can be compared. Throws otherwise, because a comparison with an invalid time is always false. */
+function comparableTime(value: unknown, what: string): string {
+  const time = requiredTime(value, what);
+  if (Number.isNaN(Date.parse(time))) throw new Error(`${what} needs a time, not "${time}"`);
+  return time;
+}
+
+/**
+ * Reads an issue's edit history from the pages of the edit history query, one `{ lastEditedAt, nodes }` object per page.
+ * Throws when a page has no issue, a node lacks a field, or a time is invalid.
+ */
+function editHistoryFrom(pages: readonly unknown[]): IssueEditHistory {
+  if (pages.length === 0) throw new Error("the edit history read returned no page");
+  const records = pages.map((page) => asRecord(page));
+  const nodes = records.flatMap((page) => {
+    if (!Array.isArray(page["nodes"])) throw new Error("the edit history needs an issue with timeline items");
+    return page["nodes"] as unknown[];
+  });
+  const renamedAt: string[] = [];
+  const labelEvents: IssueLabelEvent[] = [];
+  for (const value of nodes) {
+    const node = asRecord(value);
+    const at = comparableTime(node["createdAt"], "a timeline item");
+    if (node["__typename"] === "RenamedTitleEvent") renamedAt.push(at);
+    if (node["__typename"] === "LabeledEvent") {
+      const label = str(asRecord(node["label"])["name"]);
+      if (label === "") throw new Error("a label event needs a label name");
+      const actor = node["actor"] === null || node["actor"] === undefined ? undefined : str(asRecord(node["actor"])["__typename"]);
+      labelEvents.push({ label, actorType: actor === "" ? undefined : actor, at });
+    }
+  }
+  // GitHub sends null when nobody edited the body. The last page is the newest read.
+  const edits = records.map((page) => (page["lastEditedAt"] === null ? undefined : comparableTime(page["lastEditedAt"], "the last body edit")));
+  return { lastEditedAt: edits.at(-1), renamedAt, labelEvents };
 }
 
 /** Reads each label add and remove from REST's issue events of one pull request. Throws when an event lacks a field. */
@@ -543,6 +599,12 @@ export function realHost(options: RealHostOptions): FactoryHost {
       find: async (number) => {
         const { exitCode, stdout } = await gh(["api", issuePath(number)], { allowFailure: true });
         return foundIssueFrom(exitCode, stdout);
+      },
+      editHistory: async (number) => {
+        const [owner = "", name = ""] = repository.split("/");
+        const args = ["api", "graphql", "--paginate", "-f", `query=${EDIT_HISTORY_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        const pages = (await gh([...args, "--jq", ".data.repository.issue | {lastEditedAt, nodes: .timelineItems.nodes} | @json"])).stdout;
+        return editHistoryFrom(lines(pages).map((line): unknown => JSON.parse(line)));
       },
       blockedBy: async (number) => {
         const issue = await getIssue(number);

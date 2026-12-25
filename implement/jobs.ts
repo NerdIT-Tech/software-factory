@@ -15,10 +15,12 @@ import type { FactoryHost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import { applyEvent, implementContext, type Issue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
+import type { RelationshipState } from "../shared/relationships.ts";
 import { contractRequiredSkills, loadPrompt, repoValues } from "../shared/prompt.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
+import { approvalOf, type Approval } from "./approval.ts";
 import { guardChanges } from "./guard.ts";
 import { ALL_SIGNALS, describeOutcome, eventFor, judge } from "./outcome.ts";
 import { commitTypeFor, prBody, prTitle } from "./pr-body.ts";
@@ -52,6 +54,11 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
   }
   const { issue } = first;
   const branch = branchFor(issue.number);
+  // Read every text that the build uses before the edit history, so an edit after this read either blocks the
+  // issue or doesn't reach the build. The agent job can't read it, because it holds no GitHub token. A failed
+  // read throws before any label changes.
+  const context = await implementContext(host, issue);
+  const approval = await readApproval(host, issue.number, first.state);
   const refusal = refusalFor(
     {
       relationship: first.state,
@@ -60,6 +67,7 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
       hasOpenPr: (await host.prs.openForBranch(branch)).length > 0,
       branchAuthorEmails: await host.git.branchAuthorEmails(config.defaultBranch, branch),
       agentEmail: AGENT_EMAIL,
+      approval,
     },
     config,
   );
@@ -68,10 +76,22 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
     await host.issues.comment(issue.number, `The implementer didn't start (${refusal.reason}). ${refusal.detail}`);
     return { picked: false, waiting };
   }
-  // Read the Parent here, because the agent job holds no GitHub token. A failed read throws before any label changes.
-  const context = await implementContext(host, issue);
   await applyEvent(host, issue.number, "picked");
   return { picked: true, issue: { ...issue, context }, branch, waiting };
+}
+
+/**
+ * Reads the edit history of the issue, and of its Parent for a Story, and returns whether a person approved it.
+ * A failed read becomes a refusal, so the issue leaves the queue and the next job doesn't dispatch the same run again.
+ */
+async function readApproval(host: FactoryHost, number: number, state: RelationshipState): Promise<Approval | { readonly kind: "unreadable"; readonly cause: string }> {
+  try {
+    const issue = await host.issues.editHistory(number);
+    const parent = state.kind === "story" ? await host.issues.editHistory(state.parent.number) : undefined;
+    return approvalOf(issue, parent);
+  } catch (error) {
+    return { kind: "unreadable", cause: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** The agent job: runs the implementer. It holds no GitHub token, so it reads nothing from GitHub. A runner error becomes a failed run. */

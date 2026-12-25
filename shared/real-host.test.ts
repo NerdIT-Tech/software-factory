@@ -107,6 +107,22 @@ const REQUIRED_CHECKS_QUERY = `query($owner: String!, $name: String!, $number: I
     }
   }
 }`;
+const EDIT_HISTORY_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      lastEditedAt
+      timelineItems(first: 100, after: $endCursor, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on LabeledEvent { createdAt label { name } actor { __typename } }
+          ... on RenamedTitleEvent { createdAt }
+        }
+      }
+    }
+  }
+}`;
+const EDIT_HISTORY_ARGS = ["api", "graphql", "--paginate", "-f", `query=${EDIT_HISTORY_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7", "--jq", ".data.repository.issue | {lastEditedAt, nodes: .timelineItems.nodes} | @json"];
 const COMMENTS_ARGS = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7", "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"];
 const REQUIRED_CHECKS_ARGS = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY}`, "-f", "owner=owner", "-f", "name=repo", "-F", "number=7"];
 
@@ -1026,6 +1042,47 @@ describe("the real host's paginated reads, against a stub gh", () => {
     assert.ok(calls.every((call) => call.args.includes("--paginate")));
   });
 
+  it("reads the edit history through the GraphQL query, from every page", async () => {
+    const label = (actor: { __typename: string } | null, at: string) => ({ __typename: "LabeledEvent", createdAt: at, label: { name: LABELS.implement }, actor });
+    const rename = { __typename: "RenamedTitleEvent", createdAt: "2026-01-04T00:00:00Z" };
+    const stdout = pages(
+      [{ lastEditedAt: "2026-01-03T00:00:00Z", nodes: [label({ __typename: "User" }, "2026-01-02T00:00:00Z"), rename] }],
+      [{ lastEditedAt: "2026-01-03T00:00:00Z", nodes: [label({ __typename: "Bot" }, "2026-01-05T00:00:00Z"), label(null, "2026-01-06T00:00:00Z")] }],
+    );
+    const { result, calls } = await withStubGh([{ args: EDIT_HISTORY_ARGS, reply: { stdout } }], () => host().issues.editHistory(7));
+    assert.deepEqual(result, {
+      lastEditedAt: "2026-01-03T00:00:00Z",
+      renamedAt: ["2026-01-04T00:00:00Z"],
+      labelEvents: [
+        { label: LABELS.implement, actorType: "User", at: "2026-01-02T00:00:00Z" },
+        { label: LABELS.implement, actorType: "Bot", at: "2026-01-05T00:00:00Z" },
+        { label: LABELS.implement, actorType: undefined, at: "2026-01-06T00:00:00Z" },
+      ],
+    });
+    assert.deepEqual(calls, [{ args: EDIT_HISTORY_ARGS, input: "" }]);
+    assert.ok(calls[0]?.args.includes("--paginate"));
+  });
+
+  it("reads the edit history of an issue that nobody edited", async () => {
+    const stdout = pages([{ lastEditedAt: null, nodes: [] }]);
+    const { result } = await withStubGh([{ args: EDIT_HISTORY_ARGS, reply: { stdout } }], () => host().issues.editHistory(7));
+    assert.deepEqual(result, { lastEditedAt: undefined, renamedAt: [], labelEvents: [] });
+  });
+
+  it("fails the read of the edit history when a time is missing or isn't a time", async () => {
+    const label = { __typename: "LabeledEvent", createdAt: "2026-01-02T00:00:00Z", label: { name: LABELS.implement }, actor: { __typename: "User" } };
+    const broken = [
+      { lastEditedAt: "soon", nodes: [label] },
+      { lastEditedAt: 5, nodes: [label] },
+      { nodes: [label] },
+      { lastEditedAt: null, nodes: [{ ...label, createdAt: "soon" }] },
+      { lastEditedAt: null, nodes: [label, { __typename: "RenamedTitleEvent", createdAt: "soon" }] },
+    ];
+    for (const page of broken) {
+      await assert.rejects(withStubGh([{ args: EDIT_HISTORY_ARGS, reply: { stdout: pages([page]) } }], () => host().issues.editHistory(7)), /needs a time/, JSON.stringify(page));
+    }
+  });
+
   it("returns the label events from every page of the events", async () => {
     const event = (kind: string, label: string, at: string) => ({ event: kind, actor: user, created_at: at, label: { name: label } });
     const args = ["api", "repos/owner/repo/issues/7/events", "--paginate", "--jq", ...JSON_LINES];
@@ -1198,6 +1255,7 @@ const COVERAGE: Readonly<Record<string, Coverage>> = {
   "issues.close": "covered",
   "issues.editLabels": "covered",
   "issues.find": "covered",
+  "issues.editHistory": "covered",
   "issues.blockedBy": "covered",
   "issues.blocking": "covered",
   "issues.parent": "covered",
