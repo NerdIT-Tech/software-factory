@@ -211,7 +211,7 @@ describe("the spec flow", () => {
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     const call = host.agentCalls[0];
     assert.equal(call?.setting.effort, "high");
-    assert.ok(call?.permissions.deny.includes("Edit"));
+    assert.ok(call.permissions.deny.includes("Edit"));
   });
 
   it("passes the issue, the related issues, and the template as input files, and grants the Role contract's Skills (R-FACTORY-006)", async () => {
@@ -220,10 +220,10 @@ describe("the spec flow", () => {
     await runSpec(host, config, { eventName: "issues", eventLabel: LABELS.spec, issue: number });
     const call = host.agentCalls[0];
     assert.deepEqual(call?.workspace?.skills, ["software-factory:write-spec", "software-factory:writing-standard"]);
-    assert.deepEqual(Object.keys(call?.workspace?.inputs ?? {}).sort(), ["issue.md", "related-issues.md", "template.md"]);
-    assert.match(call?.workspace?.inputs["issue.md"] ?? "", /it is slow/);
-    assert.doesNotMatch(call?.prompt ?? "", /it is slow/);
-    assert.match(call?.prompt ?? "", /`\/run\/spec\/input\/template\.md`/);
+    assert.deepEqual(Object.keys(call.workspace.inputs).sort(), ["issue.md", "related-issues.md", "template.md"]);
+    assert.match(call.workspace.inputs["issue.md"] ?? "", /it is slow/);
+    assert.doesNotMatch(call.prompt, /it is slow/);
+    assert.match(call.prompt, /`\/run\/spec\/input\/template\.md`/);
   });
 
   it("rejects a spec with no `## Files` section, retries once, then blocks the issue", async () => {
@@ -408,8 +408,8 @@ describe("the spec flow", () => {
       const result = await agentResult(reply(QUOTING));
       assert.deepEqual(result.problems, []);
       assert.equal(result.specs?.length, 1);
-      assert.match(result.specs?.[0]?.text ?? "", /closed by `<\/spec>`\./);
-      assert.match(result.specs?.[0]?.text ?? "", /```xml\n<spec blocked-by="1">/);
+      assert.match(result.specs[0]?.text ?? "", /closed by `<\/spec>`\./);
+      assert.match(result.specs[0]?.text ?? "", /```xml\n<spec blocked-by="1">/);
     });
 
     it("still reports a <spec> tag outside code", async () => {
@@ -421,7 +421,7 @@ describe("the spec flow", () => {
       const result = await agentResult(() => `<specs>\n<spec>\n${QUOTING}\n</spec>\n<spec>\n${GADGET}\n</spec>\n</specs>`);
       assert.deepEqual(result.problems, []);
       assert.equal(result.specs?.length, 2);
-      assert.match(result.specs?.[1]?.text ?? "", /^## Problem statement\nThe gadget is slow\./);
+      assert.match(result.specs[1]?.text ?? "", /^## Problem statement\nThe gadget is slow\./);
     });
   });
 
@@ -815,10 +815,10 @@ describe("Stories in the spec flow (R-FACTORY-005)", () => {
       assert.equal(first?.title, "Make the widget fast: Cache it");
       assert.equal(second?.title, "Make the widget fast: Index it");
       for (const child of [first, second]) {
-        assert.deepEqual(child?.labels, [LABELS.candidate, scopeLabel(WIDGET)]);
-        assert.equal(child?.issueType, "Feature");
+        assert.deepEqual(child.labels, [LABELS.candidate, scopeLabel(WIDGET)]);
+        assert.equal(child.issueType, "Feature");
       }
-      assert.equal(first?.body, `<!-- spec-base: ${BASE} -->\n${STORY_MARKER}\n${storySections("Cache the result.")}`);
+      assert.equal(first.body, `<!-- spec-base: ${BASE} -->\n${STORY_MARKER}\n${storySections("Cache the result.")}`);
       assert.doesNotMatch(host.issue(number).body, /User story/);
     });
 
@@ -1060,10 +1060,10 @@ describe("the scope suffix in an issue's title", () => {
     const once = titles();
     assert.deepEqual(once, ["Make it fast (implement)", "Make it fast (gadget)"]);
     const edits: string[] = [];
-    const setTitle = host.issues.setTitle;
+    const original = { ...host.issues };
     host.issues.setTitle = async (n, title) => {
       edits.push(title);
-      await setTitle(n, title);
+      await original.setTitle(n, title);
     };
     await apply(host, number, result);
     assert.deepEqual(titles(), once);

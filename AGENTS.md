@@ -23,9 +23,13 @@ The Factory base: the software factory's jobs, shared code, prompts, and tests, 
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
+npm run dead-code
 npm test
 ```
+
+Every command needs Node `^22.13.0 || >=24`, which is the range in `package.json`: 22.13 or later in version 22, or 24 or later. After you change `.claude-plugin/marketplace.json`, also run `npm run pins`, which needs the network.
 
 ## Writing standard
 

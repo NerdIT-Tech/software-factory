@@ -43,7 +43,7 @@ describe("stepGroup", () => {
         return input;
       }),
       agenticStep("model", (input: null, step) => {
-        seen["model"] = step.agent !== undefined;
+        seen["model"] = (step as { agent?: unknown }).agent !== undefined;
         return input;
       }),
     );

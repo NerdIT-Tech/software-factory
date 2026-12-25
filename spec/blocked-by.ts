@@ -109,7 +109,7 @@ function readStoryAttributes(attributes: string, who: string): { title: string; 
 
 /** Returns one cycle among the declared sibling links, as 0-based indexes, or undefined when there is none. */
 function findCycle(edges: readonly (readonly number[])[]): number[] | undefined {
-  const state = edges.map(() => "new" as "new" | "open" | "done");
+  const state = edges.map((): "new" | "open" | "done" => "new");
   const path: number[] = [];
   const visit = (node: number): number[] | undefined => {
     state[node] = "open";
@@ -190,18 +190,19 @@ function cutStories(text: string, masked: string, position: number): { text: str
   let from = 0;
   for (const match of masked.matchAll(STORY)) {
     const who = `spec ${position} story ${stories.length + 1}`;
-    const bodyStart = match.index + match[0].length - match[2]!.length - "</story>".length;
+    const [whole, , body = ""] = match;
+    const bodyStart = match.index + whole.length - body.length - "</story>".length;
     const header = readStoryAttributes(text.slice(match.index + "<story".length, bodyStart - ">".length), who);
     if (typeof header === "string") {
       problems.push(header);
     }
     stories.push({
       title: typeof header === "string" ? "" : header.title,
-      text: text.slice(bodyStart, bodyStart + match[2]!.length).trim(),
+      text: text.slice(bodyStart, bodyStart + body.length).trim(),
       blockedBy: typeof header === "string" ? NONE : header.blockedBy,
     });
     kept += text.slice(from, match.index);
-    from = match.index + match[0].length;
+    from = match.index + whole.length;
   }
   return { text: (kept + text.slice(from)).trim(), stories, problems };
 }
@@ -218,13 +219,14 @@ export function parseSpecBlocks(output: string): { blocks: SpecBlock[]; problems
   // found in the masked output and the blocks are cut from the original.
   const masked = maskCode(output);
   const blocks = [...masked.matchAll(/<spec(\s[^>]*)?>([\s\S]*?)<\/spec>/g)].map((match, index): SpecBlock => {
-    const tagEnd = match.index + match[0].length - match[2]!.length - "</spec>".length;
+    const [whole, , body = ""] = match;
+    const tagEnd = match.index + whole.length - body.length - "</spec>".length;
     const attributes = output.slice(match.index + "<spec".length, tagEnd - ">".length);
     const header = readAttributes(attributes, index + 1);
     if (typeof header === "string") {
       problems.push(header);
     }
-    const cut = cutStories(output.slice(tagEnd, tagEnd + match[2]!.length), masked.slice(tagEnd, tagEnd + match[2]!.length), index + 1);
+    const cut = cutStories(output.slice(tagEnd, tagEnd + body.length), masked.slice(tagEnd, tagEnd + body.length), index + 1);
     problems.push(...cut.problems);
     return typeof header === "string" ? { text: cut.text, blockedBy: NONE, stories: cut.stories } : { text: cut.text, ...header, stories: cut.stories };
   });

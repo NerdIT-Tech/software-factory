@@ -7,11 +7,12 @@
 
 import type { ZodType } from "zod";
 import type { RevisionReader } from "../shared/config.ts";
-import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LinkedIssue, PrView, ReviewPost } from "../shared/host.ts";
+import type { AgentRequest, Blocker, CheckResult, CloseReason, FactoryHost, IssueState, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView, ReviewPost } from "../shared/host.ts";
 import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
 import type { RoleName } from "../shared/role.ts";
+import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
 
 export type Files = Readonly<Record<string, string | null>>;
 
@@ -44,10 +45,29 @@ export interface FakePr {
   draft: boolean;
   headRepository: string;
   state: "OPEN" | "CLOSED" | "MERGED";
+  /** The body of each comment. `commentRecords` holds the rest. */
   comments: string[];
+  commentRecords: PrComment[];
   reviews: ReviewPost[];
+  /** The submission time of each review in `reviews`. */
+  reviewTimes: string[];
+  closedAt: string | undefined;
+  mergedAt: string | undefined;
   checks: CheckResult[];
+  /** The checks that branch protection requires on the head commit. */
+  requiredChecks: CheckResult[];
+  approvals: { actor: PrActor; at: string }[];
+  closedBy: { actor: PrActor; at: string } | undefined;
+  labelEvents: LabelEvent[];
 }
+
+/** A person's account, as the host reports it. */
+export function person(login: string): PrActor {
+  return { login, person: true };
+}
+
+/** The factory's own account, which is a bot. */
+const FACTORY_ACTOR: PrActor = { login: FACTORY_LOGIN, person: false };
 
 /** What a scripted agent run returns: text for a text or commit run, or an object for an object run. */
 export type AgentReply = string | object;
@@ -76,12 +96,15 @@ export class FakeHost implements FactoryHost {
   readonly parentStore = new Map<number, number>();
   /** Makes every relationship read fail, as a GitHub outage would. */
   failRelationshipReads = false;
+  /** Makes the reads of a pull request's comments, times, decision, label events, and required checks fail, as a GitHub outage would. */
+  failPrReads = false;
   /** Makes every link write fail, as a GitHub outage would. */
   failLinkWrites = false;
   /** Makes the list of recently updated open issues fail, as a GitHub outage would. */
   failRecentIssueReads = false;
   private readonly scripts = new Map<RoleName, AgentHandler[]>();
   private nextNumber = 1;
+  private tick = 0;
 
   // ----- Test setup -------------------------------------------------------
 
@@ -129,10 +152,66 @@ export class FakeHost implements FactoryHost {
       headRepository: input.headRepository ?? REPOSITORY,
       state: "OPEN",
       comments: [],
+      commentRecords: [],
       reviews: [],
+      reviewTimes: [],
+      closedAt: undefined,
+      mergedAt: undefined,
       checks: [],
+      requiredChecks: [],
+      approvals: [],
+      closedBy: undefined,
+      labelEvents: [],
     });
     return number;
+  }
+
+  /** The next time on the fake clock, one second after the last. */
+  now(): string {
+    return new Date(Date.UTC(2026, 0, 1, 0, 0, this.tick++)).toISOString();
+  }
+
+  /** The ids of the comments that `commentHidden` collapsed. */
+  readonly collapsedComments = new Set<string>();
+
+  /** Adds a comment from `author` to a pull request. Returns its id. */
+  addComment(number: number, author: string, body: string): string {
+    const pr = this.pr(number);
+    const id = `comment-${number}-${pr.commentRecords.length + 1}`;
+    pr.comments.push(body);
+    pr.commentRecords.push({ id, author, body, createdAt: this.now(), edited: false, url: `https://example.invalid/${REPOSITORY}/pull/${number}#issuecomment-${id}` });
+    return id;
+  }
+
+  /** Replaces a comment's body and marks it edited, as GitHub does when a person edits it. */
+  editComment(number: number, id: string, body: string): void {
+    const pr = this.pr(number);
+    const index = pr.commentRecords.findIndex((comment) => comment.id === id);
+    const comment = pr.commentRecords[index];
+    if (comment === undefined) throw new Error(`no comment ${id} on pull request #${number}`);
+    pr.commentRecords[index] = { ...comment, body, edited: true };
+    pr.comments[index] = body;
+  }
+
+  /** Closes a pull request, and merges it when `merged` is true. `by` is a person unless a test says otherwise. */
+  close(number: number, merged: boolean, by: PrActor = person("a-person")): void {
+    const pr = this.pr(number);
+    pr.state = merged ? "MERGED" : "CLOSED";
+    pr.closedAt = this.now();
+    pr.mergedAt = merged ? pr.closedAt : undefined;
+    pr.closedBy = { actor: by, at: pr.closedAt };
+  }
+
+  /** Adds an approving review from `by`, who is a person unless a test says otherwise. */
+  approve(number: number, by: PrActor = person("a-reviewer")): void {
+    this.pr(number).approvals.push({ actor: by, at: this.now() });
+  }
+
+  /** Adds `label` to a pull request as `by` did, and records the event. */
+  addLabel(number: number, label: string, by: PrActor): void {
+    const pr = this.pr(number);
+    applyEdit(pr.labels, { add: [label], remove: [] });
+    pr.labelEvents.push({ label, action: "added", actor: by, at: this.now() });
   }
 
   /** Adds a commit to a branch, creating the branch when it doesn't exist. */
@@ -190,7 +269,8 @@ export class FakeHost implements FactoryHost {
     const tree = { ...this.baseTree };
     for (const commit of (this.branches.get(branch) ?? []).slice(0, count)) {
       for (const [path, content] of Object.entries(commit.files)) {
-        if (content === null) delete tree[path];
+        // The lint rejects `delete` with a computed key.
+        if (content === null) Reflect.deleteProperty(tree, path);
         else tree[path] = content;
       }
     }
@@ -316,15 +396,45 @@ export class FakeHost implements FactoryHost {
     reviewBodies: async (number) => this.pr(number).reviews.map((review) => review.body),
     checks: async (number) => [...this.pr(number).checks],
     postReview: async (number, review) => {
-      if (this.rejectInlineComments && review.comments.length > 0) return false;
-      this.pr(number).reviews.push(review);
-      return true;
+      if (this.rejectInlineComments && review.comments.length > 0) return undefined;
+      const pr = this.pr(number);
+      pr.reviews.push(review);
+      pr.reviewTimes.push(this.now());
+      return `https://example.invalid/${this.repository}/pull/${number}#pullrequestreview-${pr.reviews.length}`;
+    },
+    comments: async (number) => {
+      if (this.failPrReads) throw new Error("the comment read failed");
+      return this.pr(number).commentRecords.map((comment) => ({ ...comment }));
+    },
+    times: async (number): Promise<PrTimes> => {
+      if (this.failPrReads) throw new Error("the time read failed");
+      const pr = this.pr(number);
+      return { reviewedAt: [...pr.reviewTimes], closedAt: pr.closedAt, mergedAt: pr.mergedAt };
+    },
+    decision: async (number): Promise<PrDecision> => {
+      if (this.failPrReads) throw new Error("the decision read failed");
+      const pr = this.pr(number);
+      return { approvals: pr.approvals.map((approval) => ({ ...approval })), closedBy: pr.closedBy === undefined ? undefined : { ...pr.closedBy } };
+    },
+    labelEvents: async (number) => {
+      if (this.failPrReads) throw new Error("the label event read failed");
+      return this.pr(number).labelEvents.map((event) => ({ ...event }));
+    },
+    requiredChecks: async (number) => {
+      if (this.failPrReads) throw new Error("the required check read failed");
+      return [...this.pr(number).requiredChecks];
     },
     editLabels: async (number, edit) => {
-      applyEdit(this.pr(number).labels, edit);
+      const pr = this.pr(number);
+      for (const label of edit.remove.filter((name) => pr.labels.includes(name))) pr.labelEvents.push({ label, action: "removed", actor: FACTORY_ACTOR, at: this.now() });
+      for (const label of edit.add.filter((name) => !pr.labels.includes(name))) pr.labelEvents.push({ label, action: "added", actor: FACTORY_ACTOR, at: this.now() });
+      applyEdit(pr.labels, edit);
     },
     comment: async (number, body) => {
-      this.pr(number).comments.push(body);
+      this.addComment(number, FACTORY_LOGIN, body);
+    },
+    commentHidden: async (number, body) => {
+      this.collapsedComments.add(this.addComment(number, FACTORY_LOGIN, body));
     },
     openForBranch: async (branch) => [...this.prStore.values()].filter((pr) => pr.branch === branch && pr.state === "OPEN").map((pr) => pr.number),
     create: async ({ head, base, title, body }) => {
@@ -373,7 +483,7 @@ export class FakeHost implements FactoryHost {
 
   readonly agent: FactoryHost["agent"] = {
     runForText: async (request, tag) => {
-      const reply = await this.run(request);
+      const reply: unknown = await this.run(request);
       const text = String(reply);
       const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
       if (match === null) throw new Error(`the agent's output has no <${tag}> tag`);
@@ -381,7 +491,7 @@ export class FakeHost implements FactoryHost {
     },
     runForCommits: async (request) => {
       const before = this.commitCount();
-      const reply = await this.run(request);
+      const reply: unknown = await this.run(request);
       return { commits: this.commitCount() - before, stdout: String(reply) };
     },
     runForObject: async <T>(request: AgentRequest, _tag: string, schema: ZodType<T>) => {
@@ -411,8 +521,11 @@ export class FakeHost implements FactoryHost {
 }
 
 function snapshot(issue: FakeIssue): Issue {
-  const { state: _state, closeReason: _closeReason, ...rest } = issue;
-  return { ...rest, labels: [...issue.labels], comments: [...issue.comments] };
+  // Copy every field and drop two, so that a field added to `FakeIssue` later isn't lost here.
+  const copy = { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
+  Reflect.deleteProperty(copy, "state");
+  Reflect.deleteProperty(copy, "closeReason");
+  return copy;
 }
 
 function applyEdit(labels: string[], edit: Edit): void {

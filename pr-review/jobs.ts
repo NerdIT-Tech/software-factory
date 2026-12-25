@@ -3,8 +3,9 @@
 //   prepare  default token, no model: decide whether to review, run the door
 //            rules, wait for the CI checks, and collect what the reviewer reads
 //   agent    agent credential, read-only: review the change
-//   publish  default token, no model: classify the door, post the review, set
-//            the labels, and dispatch the addresser or hand off to a person
+//   publish  default token, no model: classify the door, post the review, record
+//            the shadow verdicts, set the labels, and dispatch the addresser or
+//            hand off to a person
 
 import { join } from "node:path";
 import { actionableFindings } from "../address-review/actionable.ts";
@@ -16,6 +17,7 @@ import { LABELS } from "../shared/labels.ts";
 import { addressDecision, needsHumanEdit, reviewEdit } from "../shared/lifecycle.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
+import { recordShadow, shadowEntries } from "../shared/trust-shadow.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { formatChecks, waitForChecks, withCheckFindings, type ChecksSummary } from "./checks.ts";
 import { classifyDoor, ruleReasons } from "./door.ts";
@@ -147,14 +149,22 @@ export async function reviewPublish(
     wasOneWay: info.labels.includes(LABELS.doorOneWay),
   });
   const rendered = renderReview(review, door, visibleLines(input.diff));
-  if (!(await host.prs.postReview(info.number, { commitId: info.headSha, body: rendered.body, comments: rendered.comments }))) {
+  let reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body: rendered.body, comments: rendered.comments });
+  if (reviewUrl === undefined) {
     // GitHub rejects the whole review when one inline comment misses the diff. Keep every finding in the body instead.
     const lines = rendered.comments.map((comment) => `- \`${comment.path}:${comment.line}\` ${comment.body}`);
     const body = lines.length === 0 ? rendered.body : `${rendered.body}\n\nInline comments:\n\n${lines.join("\n")}`;
-    if (!(await host.prs.postReview(info.number, { commitId: info.headSha, body, comments: [] }))) {
+    reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body, comments: [] });
+    if (reviewUrl === undefined) {
       throw new Error("GitHub rejected the review twice");
     }
   }
+  // The factory's own verdict stays out of the review and the labels (R-FACTORY-008). Hidden markers hold it.
+  await recordShadow(
+    host,
+    info.number,
+    shadowEntries({ review, door: door.door, paths: info.paths, tiers: config.tiers, headSha: info.headSha, reviewUrl, at: new Date().toISOString() }),
+  );
   const humanReview = door.door === "one-way";
   const edit = reviewEdit(info.labels, door.door, humanReview);
   if (edit.add.length > 0 || edit.remove.length > 0) {

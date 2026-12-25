@@ -45,7 +45,7 @@ describe("relationshipState", () => {
     await host.issues.addBlockedBy(issue, done);
     const state = await relationshipState(host, issue);
     assert.equal(state.kind, "waiting");
-    assert.deepEqual(state.kind === "waiting" && state.blockers.map((blocker) => blocker.number), [open]);
+    assert.deepEqual(state.blockers.map((blocker) => blocker.number), [open]);
   });
 
   it("returns none when every Blocker closed as completed", async () => {
@@ -66,7 +66,7 @@ describe("relationshipState", () => {
     const state = await relationshipState(host, issue);
     assert.equal(state.kind, "broken");
     assert.deepEqual(
-      state.kind === "broken" && state.blockers.map((blocker) => (blocker.state === "unreadable" ? "unreadable" : `${blocker.number} ${blocker.closeReason}`)),
+      state.blockers.map((blocker) => (blocker.state === "unreadable" ? "unreadable" : `${blocker.number} ${blocker.closeReason ?? "none"}`)),
       [`${dropped} not_planned`, `${duplicate} duplicate`],
     );
   });
@@ -77,7 +77,7 @@ describe("relationshipState", () => {
     host.addUnreadableBlocker(issue);
     const state = await relationshipState(host, issue);
     assert.equal(state.kind, "broken");
-    assert.deepEqual(state.kind === "broken" && state.blockers.map((blocker) => blocker.state), ["unreadable"]);
+    assert.deepEqual(state.blockers.map((blocker) => blocker.state), ["unreadable"]);
   });
 
   it("returns Parent with its Stories, ignoring sub-issues without the Story marker", async () => {
@@ -89,7 +89,7 @@ describe("relationshipState", () => {
     await host.issues.addSubIssue(parent, other);
     const state = await relationshipState(host, parent);
     assert.equal(state.kind, "parent");
-    assert.deepEqual(state.kind === "parent" && state.stories.map((entry) => entry.number), [story]);
+    assert.deepEqual(state.stories.map((entry) => entry.number), [story]);
   });
 
   it("ignores sub-issue links on an issue whose body isn't a Spec", async () => {
@@ -115,7 +115,7 @@ describe("relationshipState", () => {
     await host.issues.addSubIssue(parent, story);
     const state = await relationshipState(host, story);
     assert.equal(state.kind, "story");
-    assert.equal(state.kind === "story" && state.parent.number, parent);
+    assert.equal(state.parent.number, parent);
   });
 
   it("counts a Parent's Blockers as its Story's Blockers", async () => {
@@ -127,7 +127,7 @@ describe("relationshipState", () => {
     await host.issues.addBlockedBy(parent, blocker);
     const state = await relationshipState(host, story);
     assert.equal(state.kind, "waiting");
-    assert.deepEqual(state.kind === "waiting" && [state.blockers.map((entry) => entry.number), state.parent?.number], [[blocker], parent]);
+    assert.deepEqual([state.blockers.map((entry) => entry.number), state.parent?.number], [[blocker], parent]);
   });
 
   it("returns Parent for a Parent that has Blockers, since no one implements it directly", async () => {
@@ -145,12 +145,12 @@ describe("relationshipState", () => {
     const story = host.addIssue({ title: "story", body: STORY });
     await host.issues.addSubIssue(parent, story);
     const shout = <T extends { repository: string }>(issue: T): T => ({ ...issue, repository: issue.repository.toUpperCase() });
-    const { parent: readParent, subIssues: readSubIssues } = host.issues;
+    const original = { ...host.issues };
     host.issues.parent = async (number) => {
-      const link = await readParent(number);
+      const link = await original.parent(number);
       return link === undefined ? undefined : shout(link);
     };
-    host.issues.subIssues = async (number) => (await readSubIssues(number)).map(shout);
+    host.issues.subIssues = async (number) => (await original.subIssues(number)).map(shout);
     assert.equal((await relationshipState(host, story)).kind, "story");
     assert.equal((await relationshipState(host, parent)).kind, "parent");
   });

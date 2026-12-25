@@ -32,8 +32,3 @@ export function visibleLines(patch: string): Map<string, Set<number>> {
   }
   return files;
 }
-
-/** Returns the paths that the diff changes. */
-export function changedFiles(patch: string): string[] {
-  return [...visibleLines(patch).keys()];
-}

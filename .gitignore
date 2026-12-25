@@ -1,2 +1,6 @@
 node_modules/
 .env
+# Local worktrees and scratch files. They hold other checkouts, not this one's
+# code. knip reads this file, so these lines also keep them out of `npm run dead-code`.
+.claude/
+.scratch/

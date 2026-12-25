@@ -6,7 +6,7 @@ import type { LinkedIssue } from "../shared/host.ts";
 import type { BrokenBlocker, RelationshipState } from "../shared/relationships.ts";
 import { commitTypeFor } from "./pr-body.ts";
 
-export type RefusalReason = "parent" | "broken-dependency" | "unreadable-blocker" | "no-spec" | "not-implementable" | "open-pr" | "foreign-commits";
+type RefusalReason = "parent" | "broken-dependency" | "unreadable-blocker" | "no-spec" | "not-implementable" | "open-pr" | "foreign-commits";
 
 export interface Refusal {
   readonly reason: RefusalReason;

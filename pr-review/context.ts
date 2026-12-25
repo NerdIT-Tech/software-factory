@@ -27,7 +27,7 @@ export interface ReviewCandidate {
  * Reports whether `author` is the factory's own App. `gh` names an App
  * `app/<slug>`, and the REST API names it `<slug>[bot]`.
  */
-export function isFactoryApp(author: string, appSlug: string): boolean {
+function isFactoryApp(author: string, appSlug: string): boolean {
   return appSlug !== "" && (author === `app/${appSlug}` || author === `${appSlug}[bot]`);
 }
 

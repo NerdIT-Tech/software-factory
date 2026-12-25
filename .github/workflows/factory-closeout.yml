@@ -1,8 +1,11 @@
-# Closes out an agent pull request when it ends. A merge finishes its issue,
-# and a close without merging blocks the issue for a person.
+# Closes out every pull request from this repository when it ends. For an agent
+# pull request, a merge finishes its issue, and a close without merging blocks
+# the issue for a person. For any pull request, the job compares the factory's
+# shadow verdicts with the person's decision (R-FACTORY-008).
 #
 # Jobs and their credentials:
-#   closeout  moves the issue's labels with the default token. It runs no model.
+#   closeout  moves the issue's labels and records the comparison on the pull
+#             request with the default token. It runs no model.
 #
 # The job checks out the base branch and runs its scripts, so the pull request
 # can't change the scripts that handle it. Label names live in
@@ -24,12 +27,12 @@ jobs:
     name: Close out the pull request
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # An agent branch in this repository is the only pull request this applies to.
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'agent/issue-') }}
+    # A pull request from a fork is excluded. The job itself skips the label move for one that isn't an agent's.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     permissions:
       contents: read  # checkout
       issues: write  # move the issue's labels
-      pull-requests: read  # look for another open pull request
+      pull-requests: write  # record the comparison in a comment
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

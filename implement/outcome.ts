@@ -29,11 +29,32 @@ function promise(name: string): string {
 /** Every signal that ends a run, for the runner's completion check. */
 export const ALL_SIGNALS: readonly string[] = [COMPLETE, ...(Object.keys(STOP_SIGNALS) as StopSignal[]).map(promise)];
 
+/** Matches one signal tag, whatever its name. */
+const SIGNAL_TAG = /<promise>[A-Z_]+<\/promise>/g;
+
+/**
+ * Matches one `<reason>` block. A match never spans a second opening tag, so
+ * a `<reason>` that the agent only mentions can't swallow a real signal.
+ */
+const REASON_BLOCK = /<reason>((?:(?!<reason>)[\s\S])*?)<\/reason>/g;
+
 /** Returns the text of the last `<reason>` tag, or a default when the agent gave none. */
 function reasonIn(stdout: string, fallback: string): string {
-  const matches = [...stdout.matchAll(/<reason>([\s\S]*?)<\/reason>/g)];
+  const matches = [...stdout.matchAll(REASON_BLOCK)];
   const last = matches.at(-1)?.[1]?.trim();
   return last !== undefined && last !== "" ? last : fallback;
+}
+
+/**
+ * Returns the signal tags that count in the output. A signal counts only when
+ * its own line holds nothing but signal tags and `<reason>` tags, so a signal
+ * in a sentence, a quotation, or a code span is the agent talking about a
+ * signal, not emitting one.
+ */
+function emittedSignals(stdout: string): ReadonlySet<string> {
+  const lines = stdout.replace(REASON_BLOCK, "").split("\n");
+  const signalLines = lines.filter((line) => line.replace(SIGNAL_TAG, "").trim() === "");
+  return new Set(signalLines.flatMap((line) => line.match(SIGNAL_TAG) ?? []));
 }
 
 /**
@@ -42,12 +63,13 @@ function reasonIn(stdout: string, fallback: string): string {
  * when the agent emits both.
  */
 export function judge(stdout: string, commitCount: number): Outcome {
+  const emitted = emittedSignals(stdout);
   for (const signal of Object.keys(STOP_SIGNALS) as StopSignal[]) {
-    if (stdout.includes(promise(signal))) {
+    if (emitted.has(promise(signal))) {
       return { kind: "stopped", signal, reason: reasonIn(stdout, STOP_SIGNALS[signal]) };
     }
   }
-  if (!stdout.includes(COMPLETE)) {
+  if (!emitted.has(COMPLETE)) {
     const reason = reasonIn(stdout, "the run ended without a completion signal");
     // Test the whole output, because the CLI prints a limit message outside any reason tag.
     return isUsageLimit(stdout) ? { kind: "limit", reason } : { kind: "failed", reason };

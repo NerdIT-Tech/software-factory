@@ -13,7 +13,7 @@ import { ensureLabels } from "./ensure-labels.ts";
 import type { ExecOptions } from "./exec.ts";
 import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
-import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LinkedIssue, PrView } from "./host.ts";
+import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
 import { summarizeTranscript, type RunSummary } from "./run-summary.ts";
 import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
@@ -40,6 +40,52 @@ const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
 // The other-open-issues list reads no body and no comments, so 100 issues stay small.
 const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
+
+/** The comments of one pull request. The `$endCursor` variable lets `gh api --paginate` follow the pages. */
+const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { __typename login } body createdAt updatedAt lastEditedAt url }
+      }
+    }
+  }
+}`;
+
+/** Collapses a comment as outdated, so the page shows a one-line stub instead of its body. */
+const MINIMIZE_COMMENT_MUTATION = `mutation($id: ID!) {
+  minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) {
+    minimizedComment { isMinimized }
+  }
+}`;
+
+/**
+ * The required checks on a pull request's head commit. `isRequired` takes the pull request's number,
+ * because branch protection can differ by base branch. One page of 100 contexts is the limit.
+ */
+const REQUIRED_CHECKS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes {
+                  __typename
+                  ... on CheckRun { name conclusion status detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { workflow { name } } } }
+                  ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
 
 type Json = Record<string, unknown>;
 
@@ -122,6 +168,137 @@ export function blockersFrom(items: readonly unknown[], issue: unknown): Blocker
   return [...listed, ...hidden];
 }
 
+/**
+ * Reads one comment node from GitHub's GraphQL API. A bot's login gets the
+ * `[bot]` suffix that REST uses, so it matches the login that posts. A comment
+ * counts as edited when GraphQL gives an edit time or the update time is later
+ * than the creation time, the stricter of the two readings.
+ */
+export function prCommentFrom(value: unknown): PrComment {
+  const node = asRecord(value);
+  const { id, body, createdAt, updatedAt, url } = node;
+  if (typeof id !== "string" || typeof body !== "string" || typeof createdAt !== "string" || typeof updatedAt !== "string" || typeof url !== "string") {
+    throw new Error("a pull request comment needs an id, a body, a createdAt, an updatedAt, and a url");
+  }
+  const author = node["author"] == null ? undefined : asRecord(node["author"]);
+  const login = str(author?.["login"]);
+  return {
+    id,
+    author: author?.["__typename"] === "Bot" ? `${login}[bot]` : login,
+    body,
+    createdAt,
+    edited: node["lastEditedAt"] != null || updatedAt !== createdAt,
+    url,
+  };
+}
+
+/** Reads the actor of one REST review or event. A deleted account has no actor, and it isn't a person. */
+function actorFrom(value: unknown): PrActor {
+  if (value === null || value === undefined) return { login: "", person: false };
+  const account = asRecord(value);
+  return { login: str(account["login"]), person: account["type"] === "User" };
+}
+
+function requiredTime(value: unknown, what: string): string {
+  if (typeof value !== "string") throw new Error(`${what} needs a time`);
+  return value;
+}
+
+/**
+ * Reads a person's decision from REST's reviews and issue events of one pull request.
+ * The closer is the last merge event, or else the last close event. Throws when an item lacks a field.
+ */
+export function prDecisionFrom(reviews: readonly unknown[], events: readonly unknown[]): PrDecision {
+  const approvals = reviews.flatMap((value) => {
+    const review = asRecord(value);
+    if (typeof review["state"] !== "string") throw new Error("a review needs a state");
+    return review["state"] === "APPROVED" ? [{ actor: actorFrom(review["user"]), at: requiredTime(review["submitted_at"], "an approving review") }] : [];
+  });
+  const named = events.map((value) => asRecord(value));
+  const last = (kind: string) =>
+    named
+      .filter((event) => event["event"] === kind)
+      .map((event) => ({ actor: actorFrom(event["actor"]), at: requiredTime(event["created_at"], `a ${kind} event`) }))
+      .at(-1);
+  return { approvals, closedBy: last("merged") ?? last("closed") };
+}
+
+/** Reads each label add and remove from REST's issue events of one pull request. Throws when an event lacks a field. */
+export function labelEventsFrom(events: readonly unknown[]): LabelEvent[] {
+  return events.flatMap((value): LabelEvent[] => {
+    const event = asRecord(value);
+    if (event["event"] !== "labeled" && event["event"] !== "unlabeled") return [];
+    const label = str(asRecord(event["label"])["name"]);
+    if (label === "") throw new Error("a label event needs a label name");
+    return [{ label, action: event["event"] === "labeled" ? "added" : "removed", actor: actorFrom(event["actor"]), at: requiredTime(event["created_at"], "a label event") }];
+  });
+}
+
+const FAILED_CONCLUSIONS: readonly string[] = ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"];
+
+function bucketOf(node: Json): CheckBucket {
+  if (node["__typename"] === "StatusContext") {
+    return node["state"] === "SUCCESS" ? "pass" : node["state"] === "FAILURE" || node["state"] === "ERROR" ? "fail" : "pending";
+  }
+  const conclusion = str(node["conclusion"]);
+  if (conclusion === "SUCCESS") return "pass";
+  if (FAILED_CONCLUSIONS.includes(conclusion)) return "fail";
+  if (conclusion === "CANCELLED") return "cancel";
+  if (conclusion === "NEUTRAL" || conclusion === "SKIPPED") return "skipping";
+  return "pending";
+}
+
+/**
+ * Reads the required checks from the GraphQL reply of REQUIRED_CHECKS_QUERY. A commit with no
+ * rollup has no checks. Throws on an error reply or when the contexts run past one page, so a failing check never hides.
+ */
+export function requiredChecksFrom(reply: unknown): CheckResult[] {
+  const commits = asRecord(asRecord(asRecord(asRecord(asRecord(reply)["data"])["repository"])["pullRequest"])["commits"]);
+  const rollup = asRecord(asRecord(list(commits["nodes"])[0])["commit"])["statusCheckRollup"];
+  if (rollup === null) return [];
+  const contexts = asRecord(asRecord(rollup)["contexts"]);
+  if (asRecord(contexts["pageInfo"])["hasNextPage"] === true) throw new Error("the head commit has more than 100 checks, so the required checks can't be read");
+  return list(contexts["nodes"])
+    .map((value) => asRecord(value))
+    .filter((node) => node["isRequired"] === true)
+    .map((node) => {
+      const workflow = str(asRecord(asRecord(asRecord(node["checkSuite"] ?? {})["workflowRun"] ?? {})["workflow"] ?? {})["name"]);
+      return { name: str(node["name"] ?? node["context"]), workflow, bucket: bucketOf(node), link: str(node["detailsUrl"] ?? node["targetUrl"]) };
+    });
+}
+
+/** Reads the review, close, and merge times from `gh pr view --json closedAt,mergedAt,reviews`. Throws when a field is missing. */
+export function prTimesFrom(value: unknown): PrTimes {
+  const view = asRecord(value);
+  const { closedAt, mergedAt, reviews } = view;
+  if (!Array.isArray(reviews) || (closedAt !== null && typeof closedAt !== "string") || (mergedAt !== null && typeof mergedAt !== "string")) {
+    throw new Error("a pull request's times need closedAt, mergedAt, and a list of reviews");
+  }
+  return {
+    reviewedAt: reviews.flatMap((review) => {
+      const submittedAt = asRecord(review)["submittedAt"];
+      return typeof submittedAt === "string" ? [submittedAt] : [];
+    }),
+    closedAt: setTime(closedAt),
+    mergedAt: setTime(mergedAt),
+  };
+}
+
+/** Treats null and GitHub's zero time as unset. */
+function setTime(time: string | null): string | undefined {
+  return time === null || time.startsWith("0001-01-01") ? undefined : time;
+}
+
+/** Reads the URL of a posted review from GitHub's reply. Falls back to the pull request's URL when the reply has none, because GitHub has already accepted the review. */
+export function postedReviewUrlFrom(stdout: string, fallback: string): string {
+  try {
+    const url = asRecord(JSON.parse(stdout))["html_url"];
+    return typeof url === "string" && url !== "" ? url : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /** Returns git settings that send a token as a header, so it never appears in a command line. */
 function authEnv(token: string): Record<string, string> {
   const credentials = Buffer.from(`x-access-token:${token}`).toString("base64");
@@ -142,6 +319,11 @@ const AGENT_IDENTITY: Record<string, string> = {
 
 function lines(text: string): string[] {
   return text.split("\n").filter((line) => line !== "");
+}
+
+/** Splits the output of a git command that ran with `-z`: paths end in NUL, and git quotes none of them. */
+function nulSeparated(text: string): string[] {
+  return text.split("\0").filter((path) => path !== "");
 }
 
 const BUCKETS: readonly CheckBucket[] = ["pass", "fail", "pending", "skipping", "cancel"];
@@ -315,8 +497,8 @@ export function realHost(options: RealHostOptions): FactoryHost {
     },
     list: async (dir) => {
       const prefix = dir.endsWith("/") ? dir : `${dir}/`;
-      const result = await git(["ls-tree", "--name-only", ref, prefix], { allowFailure: true });
-      return result.exitCode === 0 ? lines(result.stdout).map((path) => path.slice(prefix.length)).sort() : [];
+      const result = await git(["ls-tree", "-z", "--name-only", ref, prefix], { allowFailure: true });
+      return result.exitCode === 0 ? nulSeparated(result.stdout).map((path) => path.slice(prefix.length)).sort() : [];
     },
   });
 
@@ -417,11 +599,42 @@ export function realHost(options: RealHostOptions): FactoryHost {
       postReview: async (number, review) => {
         const payload = { commit_id: review.commitId, event: "COMMENT", body: review.body, comments: review.comments };
         const result = await gh(["api", "--method", "POST", `repos/${repository}/pulls/${number}/reviews`, "--input", "-"], { input: JSON.stringify(payload), allowFailure: true });
-        return result.exitCode === 0;
+        return result.exitCode === 0 ? postedReviewUrlFrom(result.stdout, `https://github.com/${repository}/pull/${number}`) : undefined;
+      },
+      comments: async (number) => {
+        const [owner = "", name = ""] = repository.split("/");
+        const args = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        const nodes = (await gh([...args, "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"])).stdout;
+        return lines(nodes).map((line) => prCommentFrom(JSON.parse(line)));
+      },
+      times: async (number) => prTimesFrom(JSON.parse((await gh(["pr", "view", String(number), "--json", "closedAt,mergedAt,reviews"])).stdout)),
+      decision: async (number) => {
+        const page = async (path: string) => lines((await gh(["api", `repos/${repository}/${path}`, "--paginate", "--jq", ".[] | @json"])).stdout).map((line): unknown => JSON.parse(line));
+        return prDecisionFrom(await page(`pulls/${number}/reviews`), await page(`issues/${number}/events`));
+      },
+      labelEvents: async (number) => {
+        const events = lines((await gh(["api", `repos/${repository}/issues/${number}/events`, "--paginate", "--jq", ".[] | @json"])).stdout).map((line): unknown => JSON.parse(line));
+        return labelEventsFrom(events);
+      },
+      requiredChecks: async (number) => {
+        const [owner = "", name = ""] = repository.split("/");
+        const args = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        return requiredChecksFrom(JSON.parse((await gh(args)).stdout));
       },
       editLabels: (number, edit) => editIssueOrPr("pr", number, edit),
       comment: async (number, body) => {
         await gh(["pr", "comment", String(number), "--body-file", "-"], { input: body });
+      },
+      commentHidden: async (number, body) => {
+        const posted = await gh(["api", "--method", "POST", `repos/${repository}/issues/${number}/comments`, "--input", "-"], { input: JSON.stringify({ body }) });
+        const id = str(asRecord(JSON.parse(posted.stdout))["node_id"]);
+        // The comment is already posted. A failure to collapse it only leaves a blank entry, so it must not fail the job.
+        try {
+          await gh(["api", "graphql", "-f", `query=${MINIMIZE_COMMENT_MUTATION}`, "-f", `id=${id}`]);
+        } catch (error) {
+          // The error message holds the program's stderr, which tells a permission failure from a bad id.
+          console.warn(`could not collapse comment ${id} on pull request #${number}: ${error instanceof Error ? error.message : String(error)}`);
+        }
       },
       openForBranch: async (branch) => {
         const { stdout } = await gh(["pr", "list", "--head", branch, "--state", "open", "--json", "number"]);
@@ -438,7 +651,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
         return list(JSON.parse(result.stdout)).filter((email): email is string => typeof email === "string");
       },
       // `--no-renames` lists both sides of a rename, so moving a protected path away still names it.
-      changedPaths: async (base, head) => lines((await git(["diff", "--name-only", "--no-renames", `${base}...${head}`])).stdout),
+      changedPaths: async (base, head) => nulSeparated((await git(["diff", "-z", "--name-only", "--no-renames", `${base}...${head}`])).stdout),
       commitMessages: async (base, head) =>
         (await git(["log", "--format=%B%x00", `${base}..${head}`])).stdout
           .split("\0")
@@ -482,7 +695,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
       runForObject: async <T>(request: AgentRequest, tag: string, schema: ZodType<T>) => {
         const result = await runRecorded(request, async () => runAgent({ ...(await common(request)), output: Output.object({ tag, schema, maxRetries: 1 }) }));
-        return { output: result.output as T };
+        return { output: result.output };
       },
     },
     dispatch: async (workflow, inputs) => {

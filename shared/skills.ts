@@ -7,7 +7,8 @@
 // claude.ai syncs or the user installed, and the ones in the checkout's
 // `.claude/` directories.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -20,19 +21,20 @@ export const MARKETPLACE_PATH = join(BASE_ROOT, ".claude-plugin", "marketplace.j
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-const pinnedSource = z.object({ source: z.literal("url"), url: z.string().url(), sha: z.string().regex(FULL_SHA, "pin a full commit SHA") });
+const pinnedSource = z.object({ source: z.literal("url"), url: z.url(), sha: z.string().regex(FULL_SHA, "pin a full commit SHA") });
 
 const pluginEntry = z.object({
   name: z.string().min(1),
   source: z.union([z.literal("./"), pinnedSource]),
   /** Each ICM invariant that a third-party Skill breaks, keyed by Skill name. */
   icmDeviations: z.record(z.string(), z.string().min(1)).optional(),
+  /** The reviewed content hash of each third-party Skill, keyed by Skill name, as `hashSkillFolder` computes it. */
+  contentHashes: z.record(z.string(), z.string()).optional(),
 });
 
 const marketplaceSchema = z.object({ name: z.string().min(1), plugins: z.array(pluginEntry).min(1) });
 
 export type Marketplace = z.infer<typeof marketplaceSchema>;
-export type PluginEntry = z.infer<typeof pluginEntry>;
 
 export function readMarketplace(path: string = MARKETPLACE_PATH): Marketplace {
   return marketplaceSchema.parse(JSON.parse(readFileSync(path, "utf8")));
@@ -78,7 +80,7 @@ export interface SkillGrant {
  * bundled Skills, the built-in plugins, the ones that claude.ai syncs to the
  * account that the run signs in with, and the checkout's own.
  */
-export interface HiddenSkills {
+interface HiddenSkills {
   readonly disableBundledSkills: true;
   readonly syncClaudeAiSkills: false;
   readonly syncClaudeAiPlugins: false;
@@ -91,7 +93,7 @@ export interface HiddenSkills {
  * `disableBundledSkills` doesn't reach. A Claude Code upgrade must check this
  * list again.
  */
-export const BUILTIN_PLUGINS: readonly string[] = ["plugin-authoring@builtin"];
+const BUILTIN_PLUGINS: readonly string[] = ["plugin-authoring@builtin"];
 
 /**
  * The setting sources that a run reads. Leaving out "user" drops the plugins
@@ -150,16 +152,44 @@ export async function grantSkills(input: GrantInput): Promise<SkillGrant> {
   };
 }
 
+/** Thrown when a plugin has no folder with a `SKILL.md` for the requested Skill. */
+export class MissingSkillError extends Error {}
+
 /** Finds a Skill's folder in a plugin: the path that the plugin's manifest lists for it, or `skills/<skill>`. */
-function skillDirectory(pluginRoot: string, ref: SkillRef): string {
+export function skillDirectory(pluginRoot: string, ref: SkillRef): string {
   const manifestPath = join(pluginRoot, ".claude-plugin", "plugin.json");
   const listed = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, "utf8")) as { skills?: unknown }).skills : undefined;
   const fromManifest = Array.isArray(listed) ? listed.find((path): path is string => typeof path === "string" && basename(path) === ref.skill) : undefined;
   const directory = join(pluginRoot, fromManifest ?? join("skills", ref.skill));
   if (!existsSync(join(directory, "SKILL.md"))) {
-    throw new Error(`plugin "${ref.plugin}" has no Skill named "${ref.skill}"`);
+    throw new MissingSkillError(`plugin "${ref.plugin}" has no Skill named "${ref.skill}"`);
   }
   return directory;
+}
+
+/**
+ * Hashes a Skill's folder: a SHA-256 over its regular files in sorted path
+ * order, where each file contributes its `/`-separated relative path and the
+ * SHA-256 of its bytes. Throws on a symlink. Returns `sha256:<64 hex digits>`.
+ */
+export function hashSkillFolder(folder: string): string {
+  const files: string[] = [];
+  const walk = (directory: string, prefix: string): void => {
+    for (const entry of readdirSync(directory)) {
+      const path = join(directory, entry);
+      const relativePath = prefix === "" ? entry : `${prefix}/${entry}`;
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) throw new Error(`the Skill folder holds a symlink: ${relativePath}`);
+      if (stat.isDirectory()) walk(path, relativePath);
+      else files.push(relativePath);
+    }
+  };
+  walk(folder, "");
+  const hash = createHash("sha256");
+  for (const relativePath of files.sort()) {
+    hash.update(`${relativePath}\0${createHash("sha256").update(readFileSync(join(folder, relativePath))).digest("hex")}\n`);
+  }
+  return `sha256:${hash.digest("hex")}`;
 }
 
 const NOT_SEARCHED = new Set(["node_modules", ".git"]);

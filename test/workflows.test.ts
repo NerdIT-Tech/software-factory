@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { credentialOf, jobNames, jobsRunBy, MANIFEST } from "../shared/manifest.ts";
 import {
   agentJobsIn,
@@ -82,6 +83,101 @@ describe("label spelling", () => {
     );
     const offenders = files.flatMap((path) => labelLiteralsIn(readFileSync(path, "utf8")).map((label) => `${relative(root, path)}: ${label}`));
     assert.deepEqual(offenders, []);
+  });
+});
+
+describe("the ci workflow", () => {
+  interface WorkflowStep {
+    readonly run?: string;
+    readonly uses?: string;
+    readonly with?: Readonly<Record<string, unknown>>;
+  }
+  interface WorkflowJob {
+    readonly name: string;
+    readonly steps: readonly WorkflowStep[];
+  }
+  interface Workflow {
+    readonly on: Readonly<Record<string, Readonly<Record<string, unknown>> | null>>;
+    readonly permissions: unknown;
+    readonly concurrency: { readonly group: string };
+    readonly jobs: Readonly<Record<string, WorkflowJob>>;
+  }
+  const ci = parse(read("ci.yml")) as Workflow;
+  const jobs = Object.values(ci.jobs);
+
+  // The ruleset on the default branch requires these job names, so a rename leaves every pull request waiting.
+  // An administrator changes the ruleset together with this list.
+  const REQUIRED: Readonly<Record<string, readonly string[]>> = {
+    "Typecheck and test": ["npm run lint", "npm run typecheck", "npm run dead-code", "npm run test", "npm run coverage"],
+    "Mutation score": ["npm run gate:mutation"],
+    "Skill pins": ["npm run gate:pins"],
+  };
+
+  it("names its jobs as the ruleset requires", () => {
+    assert.deepEqual(jobs.map(({ name }) => name).sort(), Object.keys(REQUIRED).sort());
+  });
+
+  for (const [name, gates] of Object.entries(REQUIRED)) {
+    it(`runs each gate of "${name}" in that job`, () => {
+      const runs = jobs.find((job) => job.name === name)?.steps.map(({ run }) => run) ?? [];
+      assert.deepEqual(gates.filter((gate) => !runs.includes(gate)), []);
+    });
+  }
+
+  it("maps each conditional gate to the command that decides, and each gate to its own check", () => {
+    const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Readonly<Record<string, string>> };
+    assert.equal(scripts["gate:mutation"], "tsx scripts/run-gate.ts mutation");
+    assert.equal(scripts["gate:pins"], "tsx scripts/run-gate.ts pins");
+    assert.equal(scripts["pins"], "tsx scripts/check-pins.ts");
+  });
+
+  // A required check that never starts leaves a pull request waiting forever.
+  it("runs on every pull request and on every push to main, with no path filter", () => {
+    assert.ok("pull_request" in ci.on);
+    assert.deepEqual(ci.on["push"], { branches: ["main"] });
+    assert.deepEqual(Object.values(ci.on).flatMap((trigger) => Object.keys(trigger ?? {})).filter((key) => key.startsWith("paths")), []);
+  });
+
+  it("doesn't let a later push to main cancel the run of an earlier one", () => {
+    // A push has no head_ref, so each push gets a group of its own.
+    assert.equal(ci.concurrency.group, "ci-${{ github.head_ref || github.sha }}");
+  });
+
+  // GitHub counts a job that a condition skips as passing, so a wrong condition turns a gate off without a warning.
+  it("has no condition, and no failure that it ignores, on a job or a step", () => {
+    const parts = jobs.flatMap((job) => [job, ...job.steps]);
+    assert.deepEqual(parts.filter((part) => "if" in part || "continue-on-error" in part), []);
+  });
+
+  it("checks out the parents of the merge commit in each job that runs a conditional gate", () => {
+    for (const name of ["Mutation score", "Skill pins"]) {
+      const checkout = jobs.find((job) => job.name === name)?.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
+      assert.equal(checkout?.with?.["fetch-depth"], 2, name);
+    }
+  });
+
+  it("holds no secret, and can only read the repository", () => {
+    assert.deepEqual(ci.permissions, { contents: "read" });
+    assert.deepEqual(jobs.filter((job) => "permissions" in job), []);
+    assert.doesNotMatch(read("ci.yml"), /secrets\b/);
+  });
+});
+
+describe("the closeout workflow", () => {
+  interface CloseoutWorkflow {
+    readonly jobs: { readonly closeout: { readonly if: string; readonly permissions: Readonly<Record<string, string>> } };
+  }
+  const job = (parse(read(WORKFLOW_FILES.closeout)) as CloseoutWorkflow).jobs.closeout;
+
+  // The shadow comparison covers every pull request from this repository (R-FACTORY-008). A fork stays excluded.
+  it("runs for every closed pull request whose head is in this repository, and for no fork", () => {
+    assert.equal(job.if, "${{ github.event.pull_request.head.repo.full_name == github.repository }}");
+  });
+
+  // The fake host checks no permission. GitHub answers a comment on a pull request with HTTP 403 without this one.
+  it("may comment on the pull request, because the comparison records its result there", () => {
+    assert.equal(MANIFEST.closeout.permissions["pull-requests"], "write");
+    assert.deepEqual(job.permissions, MANIFEST.closeout.permissions);
   });
 });
 
@@ -164,9 +260,9 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
       const violations = checkWorkflow("inline.yml", workflow(opts));
       assert.equal(violations.length, 1, JSON.stringify(violations));
       assert.equal(violations[0]?.file, "inline.yml");
-      assert.equal(violations[0]?.job, job);
-      assert.ok(violations[0]?.message.startsWith(`factory job ${factory}: `), violations[0]?.message);
-      assert.match(violations[0]?.message ?? "", pattern);
+      assert.equal(violations[0].job, job);
+      assert.ok(violations[0].message.startsWith(`factory job ${factory}: `), violations[0].message);
+      assert.match(violations[0].message, pattern);
     });
   }
   it("accepts a workflow that ignores a declared output", () => {
@@ -196,7 +292,7 @@ ${opts.download === false ? "      - run: echo" : "      - uses: actions/downloa
     const violations = checkWorkflow("inline.yml", text);
     assert.equal(violations.length, 1);
     assert.equal(violations[0]?.job, "prepare");
-    assert.match(violations[0]?.message ?? "", /^factory job review:prepare: leaves out the required input PR_NUMBER/);
+    assert.match(violations[0].message, /^factory job review:prepare: leaves out the required input PR_NUMBER/);
   });
 });
 
@@ -302,10 +398,10 @@ jobs:
   it("names the file, the job, the step, and the rule in each violation", () => {
     const [violation] = checkStepRules("inline.yml", inline("      - name: Branch\n        run: git checkout -b x\n"), MANIFEST);
     assert.equal(violation?.file, "inline.yml");
-    assert.equal(violation?.job, "build");
-    assert.equal(violation?.step, "Branch");
-    assert.equal(violation?.rule, "one-line-run");
-    assert.match(violation?.message ?? "", /inline\.yml.*build.*Branch.*one-line-run/);
+    assert.equal(violation.job, "build");
+    assert.equal(violation.step, "Branch");
+    assert.equal(violation.rule, "one-line-run");
+    assert.match(violation.message, /inline\.yml.*build.*Branch.*one-line-run/);
   });
 
   it("identifies a step by its name, so an unrelated step that moves it doesn't change it", () => {
@@ -318,7 +414,6 @@ jobs:
 // Today's workflows break R-FACTORY-003. Each entry below is one known
 // violation. A later change that fixes a step deletes its entry. The list only shrinks.
 const BASELINE: BaselineEntry[] = [
-  { file: "ci.yml", rule: "one-line-run", job: "check", step: "Test" },
   { file: "factory-address-review.yml", rule: "one-line-run", job: "agent", step: "Install dependencies" },
   { file: "factory-address-review.yml", rule: "one-line-run", job: "agent", step: "Set the commit identity" },
   { file: "factory-address-review.yml", rule: "one-line-run", job: "agent", step: "Bundle the commits" },

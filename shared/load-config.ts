@@ -6,26 +6,26 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RepoConfig } from "./config.ts";
+import { trustProblems } from "./trust.ts";
 
-/** The `RepoConfig` fields that every config must have at the top level. */
-const REQUIRED_FIELDS = [
-  "defaultBranch",
-  "tiers",
-  "doorRules",
-  "scaffold",
-  "verifyCommands",
-  "prScope",
-  "commitTypes",
-  "defaultCommitType",
-  "priorityLabels",
-  "reviewChecks",
-  "spec",
-  "promptContext",
-] as const satisfies readonly (keyof RepoConfig)[];
+/** Whether a config must have each `RepoConfig` field at the top level. It fails to compile if it leaves out a field of `RepoConfig`. */
+const FIELD_PRESENCE = {
+  defaultBranch: "required",
+  tiers: "required",
+  doorRules: "required",
+  scaffold: "required",
+  verifyCommands: "required",
+  prScope: "required",
+  commitTypes: "required",
+  defaultCommitType: "required",
+  priorityLabels: "required",
+  reviewChecks: "required",
+  spec: "required",
+  promptContext: "required",
+  trust: "optional",
+} as const satisfies Record<keyof RepoConfig, "required" | "optional">;
 
-/** Fails to compile if `RepoConfig` has a field that `REQUIRED_FIELDS` doesn't list. */
-type AssertTrue<T extends true> = T;
-type _AllFieldsListed = AssertTrue<[Exclude<keyof RepoConfig, (typeof REQUIRED_FIELDS)[number]>] extends [never] ? true : false>;
+const REQUIRED_FIELDS = Object.entries(FIELD_PRESENCE).flatMap(([field, presence]) => (presence === "required" ? [field] : []));
 
 /** Imports `<dir>/.factory/config.ts` and returns its `config` export. Throws an error that names the path when it can't. */
 export async function loadConfig(dir: string): Promise<RepoConfig> {
@@ -44,5 +44,9 @@ export async function loadConfig(dir: string): Promise<RepoConfig> {
   if (typeof config !== "object" || config === null) throw fail("the module has no `config` export");
   const missing = REQUIRED_FIELDS.filter((field) => !(field in config));
   if (missing.length > 0) throw fail(`the config lacks ${missing.map((field) => `\`${field}\``).join(", ")}`);
+  // The file is untrusted: a field can be there and hold no value.
+  const { trust, tiers } = config as Partial<RepoConfig>;
+  const problems = trustProblems(trust ?? [], Object.keys(tiers ?? {}));
+  if (problems.length > 0) throw fail(`the \`trust\` entries break the base's limits: ${problems.join("; ")}`);
   return config as RepoConfig;
 }

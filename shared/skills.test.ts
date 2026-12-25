@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { checkoutSkillNames, grantSkills, parseSkillRef, type FetchPinned, type Marketplace } from "./skills.ts";
+import { checkoutSkillNames, grantSkills, hashSkillFolder, parseSkillRef, type FetchPinned, type Marketplace } from "./skills.ts";
 
 const SHA = "49dd158d1076134a641b33efb035946536778336";
 
@@ -41,7 +41,9 @@ beforeEach(() => {
   mkdirSync(join(root, "head"));
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
 
 function grant(skills: readonly string[], fetched: string[] = []) {
   return grantSkills({ skills, runDir: join(root, "run"), checkouts: [join(root, "checkout"), join(root, "head")], marketplace: MARKETPLACE, baseRoot: join(root, "base"), fetch: fakeFetch(fetched) });
@@ -114,5 +116,39 @@ describe("parseSkillRef", () => {
 
   it("refuses a bare Skill name", () => {
     assert.throws(() => parseSkillRef("tdd"), /named <plugin>:<skill>/);
+  });
+});
+
+describe("hashSkillFolder", () => {
+  const folder = () => join(root, "skill");
+
+  it("gives the same hash to the same content, whatever the order that the files were created in", () => {
+    file(join(folder(), "SKILL.md"), "# skill\n");
+    file(join(folder(), "nested", "tests.md"), "tests\n");
+    const first = hashSkillFolder(folder());
+    rmSync(folder(), { recursive: true });
+    file(join(folder(), "nested", "tests.md"), "tests\n");
+    file(join(folder(), "SKILL.md"), "# skill\n");
+    assert.equal(hashSkillFolder(folder()), first);
+    assert.match(first, /^sha256:[0-9a-f]{64}$/);
+  });
+
+  it("changes when a byte, a file name, or the set of files changes", () => {
+    file(join(folder(), "SKILL.md"), "# skill\n");
+    const original = hashSkillFolder(folder());
+
+    file(join(folder(), "SKILL.md"), "# skilL\n");
+    const changedByte = hashSkillFolder(folder());
+    file(join(folder(), "SKILL.md"), "# skill\n");
+    assert.equal(hashSkillFolder(folder()), original);
+
+    renameSync(join(folder(), "SKILL.md"), join(folder(), "OTHER.md"));
+    const renamed = hashSkillFolder(folder());
+    renameSync(join(folder(), "OTHER.md"), join(folder(), "SKILL.md"));
+
+    file(join(folder(), "extra.md"), "");
+    const added = hashSkillFolder(folder());
+
+    assert.equal(new Set([original, changedByte, renamed, added]).size, 4);
   });
 });

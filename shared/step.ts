@@ -8,7 +8,7 @@
 import type { FactoryHost } from "./host.ts";
 
 /** What a deterministic step sees of the host: everything except the model runner. */
-export type DeterministicHost = Omit<FactoryHost, "agent">;
+type DeterministicHost = Omit<FactoryHost, "agent">;
 
 export interface DeterministicStep<In, Out> {
   readonly name: string;
@@ -55,7 +55,7 @@ function withoutAgent(host: FactoryHost): DeterministicHost {
     get(target, property) {
       if (property === "agent") return undefined;
       const value: unknown = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      return typeof value === "function" ? (value.bind(target) as unknown) : value;
     },
   });
 }

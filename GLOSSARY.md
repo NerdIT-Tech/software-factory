@@ -5,7 +5,7 @@ The software factory runs Claude agents through GitHub Actions to write specs, i
 ## Language
 
 **Software factory**:
-The GitHub Actions workflows that run Claude agents on a repository to write specs, implement them, and review and fix pull requests. A person decides what to build and merges every pull request.
+The GitHub Actions workflows that run Claude agents on a repository to write specs, implement them, and review and fix pull requests. A person decides what to build, and a person merges a pull request unless its Slice is at a Rung where the factory decides.
 _Avoid_: bot, automation, pipeline
 
 **Factory base**:
@@ -33,7 +33,7 @@ A named, reusable body of know-how that an agent loads on demand, such as test-d
 _Avoid_: prompt (reserve for a role's prompt), plugin, tool
 
 **Candidate**:
-A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec.
+A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec. The `agent: candidate` label doesn't mark a Candidate. It marks an issue whose Spec waits for a person to queue it.
 _Avoid_: feature request, suggestion, ticket
 
 **Spec**:
@@ -79,6 +79,34 @@ _Avoid_: waiting (reserve for an issue with a Blocker that isn't cleared), pause
 **Door**:
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
 _Avoid_: risk level, severity
+
+**Trust ladder**:
+The ordered Rungs that a Slice climbs as people step back from execution. The Factory base defines the Rungs, and a Repository config can hold a Slice lower than the base allows, never higher.
+_Avoid_: autonomy level, maturity model
+
+**Slice**:
+The unit that earns trust: one decision type, one Door, and one path tier. The decision types are merge approval, whether a review finding is fixed automatically, and Door classification. The Factory role that makes the decision isn't part of a Slice.
+_Avoid_: scope (reserve it for Spec scope), segment
+
+**Rung**:
+One level of the Trust ladder for a Slice, defined by who makes the decision and who can overrule it. There are four: a person decides; shadow, where the factory records the verdict it would give while a person decides; the factory decides and a person audits; and the factory decides with no audit.
+_Avoid_: level, tier (reserve it for the Repository config's path tiers), stage
+
+**Shadow verdict**:
+The decision that the factory records for a Slice at the shadow Rung while a person decides. It holds the Slice, the head SHA it judged, the verdict value, a timestamp, and a link to the review. It holds values and links, never review content. The factory hides it from the person until they act, and a deterministic job compares it with the person's decision after the pull request closes. A pull request that touches several path tiers is recorded against the strictest tier.
+_Avoid_: prediction, dry run
+
+**Evidence**:
+A recorded result from an independent source that supports promoting a Slice. A source is independent when no agent in the factory wrote its inputs or can change them in the same change. Agreement between the reviewer and the implementer is never Evidence. Each entry names the Slice, the source, the result, and a link to the source.
+_Avoid_: proof, signal, metric
+
+**Demotion marker**:
+A comment that a deterministic job writes on the originating pull request when a trigger fires against a Slice at the factory-decides Rungs. It names the Slice, the trigger, and a link to the signal. While it is live, the Slice counts as shadow, and the lower of the marker and the Repository config entry applies. Only a person's promotion pull request raises the Slice above it.
+_Avoid_: strike, penalty
+
+**Clean revert**:
+A revert pull request whose net diff is the exact inverse of the original pull request's diff and contains no other change. Any conflict resolution, extra commit, or additional reverted pull request makes it not clean. A two-way change is cheap to reverse only if its revert is clean.
+_Avoid_: easy revert, fast revert
 
 **Flow**:
 One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Jobs, and its Slots mark where a Repository config may add Jobs.
@@ -149,7 +177,7 @@ A finding from a Retrospective about something that the factory did well and sho
 _Avoid_: strength (reserve for the `strength:` labels, which rate a Candidate), success
 
 **Improvement**:
-A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own.
+A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own. Its label is `agent: retro`.
 _Avoid_: change, action item, lesson
 
 **Run record**:

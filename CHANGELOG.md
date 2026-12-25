@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.4.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.3.0...v0.4.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* the package requires Node ^22.13.0 || >=24. Node 20 is no longer supported.
+
+### Features
+
+* **cli:** add a trust entry to the Repository config ([#188](https://github.com/NerdIT-Tech/software-factory/issues/188)) ([6d417a2](https://github.com/NerdIT-Tech/software-factory/commit/6d417a2e75c0e26571de58e2939049e6b84e456e))
+* **cli:** compare the shadow verdict in the closeout job ([#195](https://github.com/NerdIT-Tech/software-factory/issues/195)) ([f6e0d92](https://github.com/NerdIT-Tech/software-factory/commit/f6e0d925951751529c728b1aa74421a118323aa9))
+* **closeout:** compare the shadow verdict with the person's decision in closeout ([#193](https://github.com/NerdIT-Tech/software-factory/issues/193)) ([7013774](https://github.com/NerdIT-Tech/software-factory/commit/7013774a0397c9c57b0d5bac62bb3069bae0b2f4))
+* **closeout:** record the pull request, merge time, and Evidence, and read the records ([#198](https://github.com/NerdIT-Tech/software-factory/issues/198)) ([0f2024b](https://github.com/NerdIT-Tech/software-factory/commit/0f2024bb3d5053065873b69653936f119317f4de))
+* **deps:** make the Spec for a state-changing command list its failure windows ([#164](https://github.com/NerdIT-Tech/software-factory/issues/164)) ([9ef7f1b](https://github.com/NerdIT-Tech/software-factory/commit/9ef7f1bb604604514ae2595c7bcb930ad96cc594))
+* **implement:** report a run that skips its required Skills (R-FACTORY-006) ([#139](https://github.com/NerdIT-Tech/software-factory/issues/139)) ([6c36505](https://github.com/NerdIT-Tech/software-factory/commit/6c365054ab1c69d9b473c7574dc716c2bc35fe6f))
+* **review:** record a shadow verdict on every pull request ([#190](https://github.com/NerdIT-Tech/software-factory/issues/190)) ([5b45aee](https://github.com/NerdIT-Tech/software-factory/commit/5b45aee28cf1e93099e41a34b6963e4948bfa58e))
+* **shared:** check each pinned Skill against a stored content hash ([#244](https://github.com/NerdIT-Tech/software-factory/issues/244)) ([08390e2](https://github.com/NerdIT-Tech/software-factory/commit/08390e2be1e4eb84eb0dae41a6417439722bf2e6))
+* **shared:** test every GitHub call of the real host against a stub `gh`: Test pagination and GitH… ([#235](https://github.com/NerdIT-Tech/software-factory/issues/235)) ([979e85c](https://github.com/NerdIT-Tech/software-factory/commit/979e85cb57246fde45f8bff7db5837a1cf96f4e7))
+* **skills:** add the ts-* TypeScript Skills ([#154](https://github.com/NerdIT-Tech/software-factory/issues/154)) ([a37d1c0](https://github.com/NerdIT-Tech/software-factory/commit/a37d1c0225cf333d979241d29055a438ade8a2e2))
+* **skills:** have the reviewer judge a pull request's title and body ([#168](https://github.com/NerdIT-Tech/software-factory/issues/168)) ([c2bb467](https://github.com/NerdIT-Tech/software-factory/commit/c2bb4678af9bf40b0b408d4ac9a62ad8bfc753de))
+
+
+### Bug Fixes
+
+* **implement:** leave no empty Notes heading above notes that start with a heading ([#140](https://github.com/NerdIT-Tech/software-factory/issues/140)) ([ec5c773](https://github.com/NerdIT-Tech/software-factory/commit/ec5c773496436abaaea577a6480e309a53b298d1))
+* **implement:** read a signal only where the agent emits it ([#241](https://github.com/NerdIT-Tech/software-factory/issues/241)) ([0ae845d](https://github.com/NerdIT-Tech/software-factory/commit/0ae845d5bebb2c764896aefa867d1513d9844139))
+* **setup:** protect every path below a protected directory ([#248](https://github.com/NerdIT-Tech/software-factory/issues/248)) ([dda0311](https://github.com/NerdIT-Tech/software-factory/commit/dda03111c4078d1b062e7702f5e4af5ca98dc260))
+* **shared:** collapse the shadow marker comments after posting them ([#196](https://github.com/NerdIT-Tech/software-factory/issues/196)) ([233c3b0](https://github.com/NerdIT-Tech/software-factory/commit/233c3b0e2225ea1531cc05224d0e8126f3caaf33))
+* **shared:** read paths from git with NUL separators ([#228](https://github.com/NerdIT-Tech/software-factory/issues/228)) ([1aee965](https://github.com/NerdIT-Tech/software-factory/commit/1aee965cd29d3e7cb63bbb312639456edb331139))
+* **spec:** keep one current scope suffix in a split Spec's title ([#130](https://github.com/NerdIT-Tech/software-factory/issues/130)) ([28fb648](https://github.com/NerdIT-Tech/software-factory/commit/28fb6481947538c4238f387ef0c4a3d298ed47e4))
+* **spec:** set a pull request's commit type from the change, and check it in CI ([#153](https://github.com/NerdIT-Tech/software-factory/issues/153)) ([cc2246d](https://github.com/NerdIT-Tech/software-factory/commit/cc2246d1157e670ce03c2220138e87073552d019))
+
+
+### Build System
+
+* run every quality gate in CI and require Node 22.13 ([#267](https://github.com/NerdIT-Tech/software-factory/issues/267)) ([e809ce8](https://github.com/NerdIT-Tech/software-factory/commit/e809ce8d107221f4138e3ef8fd140e41c9639940))
+
 ## [0.3.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.2.0...v0.3.0) (2026-12-14)
 
 

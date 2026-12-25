@@ -81,7 +81,7 @@ function rows(
  * an attempt: `limit-hit` keeps the stage, or returns a running issue to the
  * queue, and adds the `waiting` mark. The queue skips waiting issues.
  */
-export const TABLE: readonly Row[] = [
+const TABLE: readonly Row[] = [
   // A human asks for a spec, or queues an issue for the implementer.
   ...rows(["Untracked", "Specced", "Blocked"], "human-requests-spec", "NeedsSpec", [L.spec], [L.blocked, L.recovered, L.drifted]),
   ...rows(["Untracked", "Specced", "Blocked"], "human-queues", "Queued", [L.implement], [L.blocked, L.recovered, L.spec, L.drifted]),
@@ -175,7 +175,7 @@ export function editArgs(edit: Edit): string[] {
 // Flows
 // ---------------------------------------------------------------------------
 
-export const FLOWS = ["spec", "implement"] as const;
+const FLOWS = ["spec", "implement"] as const;
 export type Flow = (typeof FLOWS)[number];
 
 export function isFlow(value: string): value is Flow {
@@ -183,7 +183,7 @@ export function isFlow(value: string): value is Flow {
 }
 
 /** The label whose addition starts each flow. */
-export const FLOW_TRIGGER: Record<Flow, string> = {
+const FLOW_TRIGGER: Record<Flow, string> = {
   spec: L.spec,
   implement: L.implement,
 };

@@ -88,6 +88,56 @@ export interface ReviewPost {
   readonly comments: readonly InlineComment[];
 }
 
+/** One comment on a pull request. */
+export interface PrComment {
+  /** The comment's node id, which stays the same when someone edits it. */
+  readonly id: string;
+  /** The author's login, as REST spells it: a bot ends in `[bot]`. Empty when the account is gone. */
+  readonly author: string;
+  readonly body: string;
+  /** An ISO 8601 time. */
+  readonly createdAt: string;
+  /** Whether anyone edited the comment after it was created. */
+  readonly edited: boolean;
+  /** The comment's web address, which a later record can link to. */
+  readonly url: string;
+}
+
+/** The account behind an action on a pull request. */
+export interface PrActor {
+  /** The login, as REST spells it: a bot ends in `[bot]`. Empty when the account is gone. */
+  readonly login: string;
+  /** True for a person's account. A bot, an app, and a deleted account aren't a person. */
+  readonly person: boolean;
+}
+
+/** What a person did to settle a closed pull request: the approving reviews and the close or merge. */
+export interface PrDecision {
+  /** The reviews that approve, oldest first, whoever wrote them. */
+  readonly approvals: readonly { readonly actor: PrActor; readonly at: string }[];
+  /** Who merged the pull request, or who closed it without merging. Undefined while it's open. */
+  readonly closedBy: { readonly actor: PrActor; readonly at: string } | undefined;
+}
+
+/** One time that someone added or removed a label on a pull request. */
+export interface LabelEvent {
+  readonly label: string;
+  readonly action: "added" | "removed";
+  readonly actor: PrActor;
+  /** An ISO 8601 time. */
+  readonly at: string;
+}
+
+/** When the review, close, and merge actions happened on a pull request. Each time is ISO 8601. */
+export interface PrTimes {
+  /** The submission time of each review, oldest first. */
+  readonly reviewedAt: readonly string[];
+  /** Undefined while the pull request is open. */
+  readonly closedAt: string | undefined;
+  /** Undefined unless the pull request merged. */
+  readonly mergedAt: string | undefined;
+}
+
 /** Whether an issue is open or closed. */
 export type IssueState = "open" | "closed";
 
@@ -179,10 +229,25 @@ export interface FactoryHost {
     reviewBodies(number: number): Promise<string[]>;
     /** The pull request's check runs right now. */
     checks(number: number): Promise<CheckResult[]>;
-    /** Posts a review. Returns false when GitHub rejects it. */
-    postReview(number: number, review: ReviewPost): Promise<boolean>;
+    /** Posts a review. Returns the posted review's URL, or undefined when GitHub rejects it. */
+    postReview(number: number, review: ReviewPost): Promise<string | undefined>;
+    /** The pull request's comments, oldest first. Throws when the read fails. */
+    comments(number: number): Promise<PrComment[]>;
+    /** The times of the pull request's review, close, and merge actions. Throws when the read fails. */
+    times(number: number): Promise<PrTimes>;
+    /** The approving reviews and the close or merge, with their actors and times. Throws when the read fails. */
+    decision(number: number): Promise<PrDecision>;
+    /** Each label add and remove on the pull request, oldest first. Throws when the read fails. */
+    labelEvents(number: number): Promise<LabelEvent[]>;
+    /** The checks that branch protection requires, as they stand on the head commit. Throws when the read fails. */
+    requiredChecks(number: number): Promise<CheckResult[]>;
     editLabels(number: number, edit: Edit): Promise<void>;
     comment(number: number, body: string): Promise<void>;
+    /**
+     * Posts a comment, then collapses it as outdated, so the page shows a one-line "hidden" stub and no blank entry.
+     * The comment stays posted and readable through `comments`. A failure to collapse it doesn't throw.
+     */
+    commentHidden(number: number, body: string): Promise<void>;
     /** The numbers of the open pull requests from `branch`. */
     openForBranch(branch: string): Promise<number[]>;
     /** Opens a pull request with the push credential, so its workflows run. */

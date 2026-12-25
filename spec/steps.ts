@@ -13,7 +13,7 @@ import { filesOf, specProblems } from "./spec-output.ts";
 import { loadTemplate, templateNameFor, type SpecTemplate } from "./spec-template.ts";
 import { STORY_TEMPLATE } from "./stories.ts";
 
-export type { BlockedBy, Story } from "./blocked-by.ts";
+export type { Story } from "./blocked-by.ts";
 
 /** One spec, the one scope it targets, and the Dependencies it declares with `blocked-by`. */
 export interface ScopedSpec {
@@ -47,13 +47,13 @@ export interface SpecRequest {
 }
 
 /** What each step after template selection needs: the repository's config and the chosen template. */
-export interface SpecContext {
+interface SpecContext {
   readonly config: RepoConfig;
   readonly template: SpecTemplate;
 }
 
 /** The base of each type after template selection: it carries the context from step to step. */
-export interface WithSpecContext {
+interface WithSpecContext {
   readonly context: SpecContext;
 }
 
@@ -87,7 +87,7 @@ export interface ParsedSpecs extends WithSpecContext {
 }
 
 /** One spec that the specifier wrote, with the problems found in it. `assignScopes` adds each spec's label. */
-export interface SpecDraft extends SpecBlock {
+interface SpecDraft extends SpecBlock {
   readonly problems: readonly string[];
 }
 

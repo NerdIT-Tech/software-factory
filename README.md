@@ -26,7 +26,7 @@ import type { RepoConfig } from "@nerdit-tech/software-factory/contract";
 
 Run a job with `npx software-factory <job>` from the adopting repository's root.
 
-The jobs need GitHub CLI (`gh`) v2.94.0 or later, the first release that reads and sets an issue's Issue type.
+The package needs Node `^22.13.0 || >=24`. The jobs need GitHub CLI (`gh`) v2.94.0 or later, the first release that reads and sets an issue's Issue type.
 
 ## Load the roles' Skills locally
 
@@ -44,9 +44,42 @@ If you installed `mattpocock-skills` from another marketplace, uninstall that co
 
 ```sh
 npm ci
+npm run lint
 npm run typecheck
+npm run dead-code
 npm test
 ```
+
+Every command needs the Node version that [Install](#install) states. CI tests Node 22.
+
+`npm run dead-code` runs [knip](https://knip.dev), which fails on an unused file, export, exported type, or dependency. An export that only its own file uses is a finding, and an export that a test imports isn't. `knip.jsonc` lists the exceptions and the reason for each one, and knip also skips what `.gitignore` lists. To fix a finding, remove the `export` keyword or delete the code. Don't add an exception for code that nothing uses.
+
+These commands measure the tests. Each one prints its result and fails below its floor:
+
+| Command | Measures | Floor | Where the floor is set |
+| --- | --- | --- | --- |
+| `npm run coverage` | The lines and branches that the tests run | 95% of lines and 90% of branches | `c8` in `package.json` |
+| `npm run mutation` | How many of the faults that [Stryker](https://stryker-mutator.io/) adds to the policy modules make a test fail | A 65% mutation score | `thresholds.break` in `stryker.config.mjs` |
+
+`npm run coverage` leaves out `test/cli.test.ts`. That test spawns the CLI, which loads a second transform of each file. If the report merged both transforms, it would show less coverage than the tests reach. The report counts only the files that a test loads.
+
+A policy module is a file whose functions make a decision that the factory depends on, such as whether to push a fix. `policy-modules.json` lists the policy modules, and Stryker reads the list from there.
+
+`npm run mutation` takes a few minutes. Both commands write an HTML report under `node_modules/.cache/`, in `coverage/` and `mutation/`.
+
+### Required checks
+
+A pull request merges only after these three jobs of the `ci` workflow pass:
+
+| Required check | Commands | What triggers the commands on a pull request |
+| --- | --- | --- |
+| `Typecheck and test` | `npm run lint`, `npm run typecheck`, `npm run dead-code`, `npm run test`, and `npm run coverage` | Every pull request |
+| `Mutation score` | `npm run mutation` | A change to a policy module, to `policy-modules.json`, or to `stryker.config.mjs` |
+| `Skill pins` | `npm run pins`, which fetches each third-party Skill and compares it with its stored content hash | A change to `.claude-plugin/marketplace.json` |
+
+Every job reports a result on every pull request. When nothing triggers `Mutation score` or `Skill pins`, the job passes, and its log says that the gate was skipped and why. A deleted or renamed file counts as a change. If Git can't list the changed files, the job fails. On a push to `main`, every command runs, whatever changed.
+
+`scripts/run-gate.ts` decides whether to run a gate. The ruleset on `main` requires the jobs by name, so an administrator must change the ruleset when a job's name changes.
 
 ## Status
 

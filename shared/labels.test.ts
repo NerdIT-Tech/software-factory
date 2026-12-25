@@ -20,8 +20,8 @@ describe("the scope label", () => {
     const definitions = definitionsFor(["scope: widget"]);
     assert.equal(definitions.length, 1);
     assert.equal(definitions[0]?.name, "scope: widget");
-    assert.ok(definitions[0]?.color);
-    assert.ok(definitions[0]?.description);
+    assert.ok(definitions[0].color);
+    assert.ok(definitions[0].description);
   });
 
   it("doesn't change the Stage of an issue", () => {
