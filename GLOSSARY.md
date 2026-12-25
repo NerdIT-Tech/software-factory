@@ -33,7 +33,7 @@ A named, reusable body of know-how that an agent loads on demand, such as test-d
 _Avoid_: prompt (reserve for a role's prompt), plugin, tool
 
 **Candidate**:
-A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec.
+A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec. The `agent: candidate` label doesn't mark a Candidate. It marks an issue whose Spec waits for a person to queue it.
 _Avoid_: feature request, suggestion, ticket
 
 **Spec**:
