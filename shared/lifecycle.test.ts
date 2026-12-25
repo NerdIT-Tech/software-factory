@@ -153,6 +153,30 @@ const OUTCOMES = {
     PrOpen: "Blocked",
     Blocked: "illegal",
   },
+  "parent-done": {
+    Untracked: "illegal",
+    NeedsSpec: "illegal",
+    Respeccing: "illegal",
+    Specced: "Untracked",
+    Queued: "illegal",
+    InProgress: "illegal",
+    Recovering: "illegal",
+    Retrying: "illegal",
+    PrOpen: "illegal",
+    Blocked: "Untracked",
+  },
+  "parent-dropped": {
+    Untracked: "illegal",
+    NeedsSpec: "illegal",
+    Respeccing: "illegal",
+    Specced: "Blocked",
+    Queued: "illegal",
+    InProgress: "illegal",
+    Recovering: "illegal",
+    Retrying: "illegal",
+    PrOpen: "illegal",
+    Blocked: "illegal",
+  },
 } as const satisfies Record<IssueEvent, Record<Stage, Outcome>>;
 
 /** Looks up a stated outcome. The wide type admits a new stage or event that `OUTCOMES` doesn't cover. */

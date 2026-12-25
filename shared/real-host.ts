@@ -536,6 +536,9 @@ export function realHost(options: RealHostOptions): FactoryHost {
       comment: async (number, body) => {
         await gh(["issue", "comment", String(number), "--body-file", "-"], { input: body });
       },
+      close: async (number) => {
+        await gh(["issue", "close", String(number), "--reason", "completed"]);
+      },
       editLabels: (number, edit) => editIssueOrPr("issue", number, edit),
       find: async (number) => {
         const { exitCode, stdout } = await gh(["api", issuePath(number)], { allowFailure: true });

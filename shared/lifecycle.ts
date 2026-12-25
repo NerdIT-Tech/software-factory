@@ -46,6 +46,8 @@ export const EVENT_ACTOR = {
   "limit-cleared": "system",
   "pr-merged": "system",
   "pr-closed": "system",
+  "parent-done": "system",
+  "parent-dropped": "system",
 } as const satisfies Record<string, Actor>;
 export type IssueEvent = keyof typeof EVENT_ACTOR;
 
@@ -108,6 +110,10 @@ const TABLE: readonly Row[] = [
   // The pull request ends.
   ...rows("PrOpen", "pr-merged", "Untracked", [], [L.prOpen, L.candidate]),
   ...rows("PrOpen", "pr-closed", "Blocked", [L.blocked], [L.prOpen]),
+
+  // Every Story of a Parent closes. A Parent with a completed Story is done; one with none is Blocked.
+  ...rows(["Specced", "Blocked"], "parent-done", "Untracked", [], [L.candidate, L.blocked]),
+  ...rows("Specced", "parent-dropped", "Blocked", [L.blocked], []),
 
   // A usage limit spends no attempt.
   ...rows("InProgress", "limit-hit", "Queued", [L.implement, L.waiting], [L.inProgress]),

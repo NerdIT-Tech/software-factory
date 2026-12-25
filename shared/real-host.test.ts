@@ -570,6 +570,12 @@ describe("the real host's issue methods, against a stub gh (R-FACTORY-004, R-FAC
     assert.deepEqual(calls[1], { args: create, input: "a body" });
   });
 
+  it("closes an issue as completed", async () => {
+    const args = ["issue", "close", "7", "--reason", "completed"];
+    const { calls } = await withStubGh([{ args }], () => host().issues.close(7));
+    assert.deepEqual(calls.map((call) => call.args), [args]);
+  });
+
   it("comments on an issue from standard input", async () => {
     const args = ["issue", "comment", "7", "--body-file", "-"];
     const { result, calls } = await withStubGh([{ args }], () => host().issues.comment(7, "a comment"));
@@ -1177,6 +1183,7 @@ const COVERAGE: Readonly<Record<string, Coverage>> = {
   "issues.setIssueType": "covered",
   "issues.create": "covered",
   "issues.comment": "covered",
+  "issues.close": "covered",
   "issues.editLabels": "covered",
   "issues.find": "covered",
   "issues.blockedBy": "covered",
