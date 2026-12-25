@@ -5,6 +5,7 @@ import { LABELS } from "../shared/labels.ts";
 import { readShadow } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
+import { reviewPrepare } from "../pr-review/jobs.ts";
 import { runReview } from "./harness.ts";
 
 type Door = "one-way" | "two-way";
@@ -138,6 +139,29 @@ describe("the review flow", () => {
     assert.match(body, /\*\*missing\*\*.*widget \(unit\)/);
     assert.doesNotMatch(body, /spelling/);
     assert.equal(host.takeDispatches()[0]?.workflow, "factory-address-review.yml");
+  });
+
+  it("gives the reviewer the factory's comments on the linked issue and not a person's", async () => {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    const issue = host.pr(pr).body.match(/#(\d+)/)?.[1];
+    host.issue(Number(issue)).comments.push("FACTORY-NOTE");
+    host.issue(Number(issue)).commentAuthors.push("github-actions");
+    host.addPersonComment(Number(issue), "STRANGER-NOTE", "a-stranger");
+    const prepared = await reviewPrepare(host, config, { prNumber: pr });
+    assert.ok(prepared.go);
+    assert.match(prepared.info.specContext, /FACTORY-NOTE/);
+    assert.doesNotMatch(prepared.info.specContext, /STRANGER-NOTE/);
+  });
+
+  it("gives the reviewer no spec when the pull request links no issue", async () => {
+    const host = new FakeHost();
+    host.commit("feature", "feat: build it", { "pkg/widget/main.txt": "v2" });
+    const pr = host.addPr({ title: "feat(widget): make it fast", body: "No link.", branch: "feature", author: "factory-app" });
+    passingChecks(host, pr);
+    const prepared = await reviewPrepare(host, config, { prNumber: pr });
+    assert.ok(prepared.go);
+    assert.equal(prepared.info.specContext, "none");
   });
 
   it("counts a check that never finishes as an unmet criterion", async () => {
