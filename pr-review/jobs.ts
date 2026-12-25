@@ -3,9 +3,9 @@
 //   prepare  default token, no model: decide whether to review, run the door
 //            rules, wait for the CI checks, and collect what the reviewer reads
 //   agent    agent credential, read-only: review the change
-//   publish  default token, no model: classify the door, post the review, record
-//            the shadow verdicts, set the labels, and dispatch the addresser or
-//            hand off to a person
+//   publish  default token, no model: classify the door, post the review, set
+//            the labels, record the shadow verdicts, and dispatch the addresser
+//            or hand off to a person
 
 import { join } from "node:path";
 import { z } from "zod";
@@ -180,14 +180,15 @@ export async function reviewPublish(
       }
     }
   }
+  // This reads the live labels again, so a one-way label that a person added since the first read still wins.
+  // Everything from here on uses this door. Only the review, which is already posted, can name the earlier one.
+  const finalDoor = await applyReviewDoor(host, info.number, door.door);
   // The factory's own verdict stays out of the review and the labels (R-FACTORY-008). Hidden markers hold it.
   await recordShadow(
     host,
     info.number,
-    shadowEntries({ review, door: door.door, paths: info.paths, tiers: config.tiers, headSha: info.headSha, reviewUrl, at: new Date().toISOString() }),
+    shadowEntries({ review, door: finalDoor, paths: info.paths, tiers: config.tiers, headSha: info.headSha, reviewUrl, at: new Date().toISOString() }),
   );
-  // A live one-way label that appeared since the read above still wins, and the dispatch follows it.
-  const finalDoor = await applyReviewDoor(host, info.number, door.door);
   if (!info.agent || actionableFindings(review).length === 0) {
     return;
   }

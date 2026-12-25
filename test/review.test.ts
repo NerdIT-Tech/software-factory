@@ -404,6 +404,23 @@ describe("publishing a review", () => {
     });
   }
 
+  it("records the Shadow verdicts with the final Door when a person adds `door: one-way` after the review posts", async () => {
+    const { host, pr } = actionable();
+    const postReview = host.prs.postReview.bind(host.prs);
+    host.prs.postReview = async (number, review) => {
+      const url = await postReview(number, review);
+      host.pr(number).labels.push(LABELS.doorOneWay);
+      return url;
+    };
+    await runReview(host, config, pr);
+    assert.deepEqual(doorLabels(host, pr), [LABELS.doorOneWay]);
+    assert.deepEqual(host.takeDispatches(), []);
+    const read = await readShadow(host, pr);
+    assert.ok(read.status === "read");
+    const doors = read.verdicts.filter((marker) => marker.payload.slice.decision !== "door-classification").map((marker) => [marker.payload.slice.decision, marker.payload.slice.door]);
+    assert.deepEqual(doors, [["merge-approval", "one-way"], ["auto-fix", "one-way"]]);
+  });
+
   it("posts, records, labels, and dispatches nothing on a second run for the same review run (R-FACTORY-003)", async () => {
     const { host, pr } = actionable();
     const runId = await runReview(host, config, pr);
