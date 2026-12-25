@@ -12,7 +12,7 @@
     "./testing": "./testing.ts"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^22.13.0 || >=24"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -21,7 +21,10 @@
     "coverage": "c8 tsx --test --test-reporter=dot \"**/!(cli).test.ts\" \".factory/**/*.test.ts\"",
     "mutation": "stryker run",
     "lint": "eslint .",
-    "dead-code": "knip"
+    "dead-code": "knip",
+    "pins": "tsx scripts/check-pins.ts",
+    "gate:mutation": "tsx scripts/run-gate.ts mutation",
+    "gate:pins": "tsx scripts/run-gate.ts pins"
   },
   "c8": {
     "check-coverage": true,

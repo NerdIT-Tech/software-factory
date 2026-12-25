@@ -1,5 +1,5 @@
 // Checks each third-party Skill pin against the content hash that the marketplace file stores (R-FACTORY-006).
-// Run it apart from `npm test`, because it fetches each pin: `npx tsx scripts/check-pins.ts [<marketplace path>]`.
+// Run it apart from `npm test`, because it fetches each pin: `npm run pins [-- <marketplace path>]`.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
