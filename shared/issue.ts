@@ -1,6 +1,7 @@
 // Issues as the factory sees them. Every label change goes through applyEvent,
 // which asks lifecycle.ts for the edit, so no script decides a label on its own.
 
+import { escapeFrameTags } from "./frame.ts";
 import type { FactoryHost } from "./host.ts";
 import { plan, stageOf, type IssueEvent, type Planned } from "./lifecycle.ts";
 import { relationshipState, storiesOf } from "./relationships.ts";
@@ -71,7 +72,7 @@ const MAX_COMMENT_LENGTH = 2000;
 function recentComments(issue: Issue): string[] {
   return issue.comments
     .slice(-MAX_COMMENTS)
-    .flatMap((body, index) => ["", `Comment ${index + 1} of the latest ${Math.min(MAX_COMMENTS, issue.comments.length)}:`, body.slice(0, MAX_COMMENT_LENGTH)]);
+    .flatMap((body, index) => ["", `Comment ${index + 1} of the latest ${Math.min(MAX_COMMENTS, issue.comments.length)}:`, escapeFrameTags(body.slice(0, MAX_COMMENT_LENGTH))]);
 }
 
 /**
@@ -84,10 +85,10 @@ export function formatIssue(issue: Issue): string {
     "",
     "<issue>",
     `Number: ${issue.number}`,
-    `Title: ${issue.title}`,
-    `Labels: ${issue.labels.join(", ")}`,
+    `Title: ${escapeFrameTags(issue.title)}`,
+    `Labels: ${escapeFrameTags(issue.labels.join(", "))}`,
     "",
-    issue.body,
+    escapeFrameTags(issue.body),
     ...recentComments(issue),
     "</issue>",
   ].join("\n");
@@ -111,10 +112,10 @@ export async function implementContext(host: FactoryHost, issue: Issue): Promise
     "",
     "<parent>",
     `Number: ${parent.number}`,
-    `Title: ${parent.title}`,
+    `Title: ${escapeFrameTags(parent.title)}`,
     "",
-    parent.body,
-    ...(siblings.length === 0 ? [] : ["", "The other Stories of this Parent:", ...siblings.map((story) => `- #${story.number} ${story.title} (${story.state})`)]),
+    escapeFrameTags(parent.body),
+    ...(siblings.length === 0 ? [] : ["", "The other Stories of this Parent:", ...siblings.map((story) => `- #${story.number} ${escapeFrameTags(story.title)} (${story.state})`)]),
     "</parent>",
   ].join("\n");
 }
