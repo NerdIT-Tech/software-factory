@@ -204,7 +204,7 @@ export const MANIFEST = {
     reads: {},
     writes: {},
     credential: "default",
-    permissions: { contents: "read", issues: "write", "pull-requests": "read" },
+    permissions: { contents: "read", issues: "write", "pull-requests": "write" },
   },
 } as const satisfies Record<string, JobDef>;
 

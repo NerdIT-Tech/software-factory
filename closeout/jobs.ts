@@ -1,6 +1,7 @@
-// The closeout flow's one job. factory-closeout.yml runs it, with no model,
-// when an agent pull request closes. A merged pull request finishes its issue;
-// a pull request closed without merging blocks its issue for a person.
+// The label move of the closeout flow's one job. factory-closeout.yml runs the job,
+// with no model, when a pull request closes. A merged agent pull request finishes its
+// issue; one closed without merging blocks its issue for a person. Any other pull
+// request has no issue to move.
 
 import { issueOfBranch } from "../shared/branch.ts";
 import type { FactoryHost } from "../shared/host.ts";
