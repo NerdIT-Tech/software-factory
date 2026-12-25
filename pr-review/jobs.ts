@@ -63,7 +63,7 @@ export async function reviewPrepare(host: FactoryHost, config: RepoConfig, input
   let specSource = "none";
   const issueNumber = specIssueNumber(view.body);
   if (issueNumber !== undefined) {
-    specContext = formatIssue(await host.issues.view(issueNumber));
+    specContext = formatIssue(await host.issues.view(issueNumber), { commentsFrom: "factory" });
     specSource = `issue #${issueNumber}`;
   }
   const baseSha = await host.git.mergeBase(`origin/${view.baseRef}`, view.headSha);
