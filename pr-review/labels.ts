@@ -26,6 +26,13 @@ export async function applyReviewDoor(host: FactoryHost, number: number, door: D
   return final;
 }
 
+/** Adds the human-review label when the live labels lack it. Never removes a label. */
+export async function applyHumanReview(host: FactoryHost, number: number): Promise<void> {
+  if (!(await host.prs.view(number)).labels.includes(LABELS.humanReview)) {
+    await host.prs.editLabels(number, { add: [LABELS.humanReview], remove: [] });
+  }
+}
+
 /** Hands the pull request to a person with the needs-human label, unless it already carries it. */
 export async function applyNeedsHuman(host: FactoryHost, number: number): Promise<void> {
   const edit = needsHumanEdit((await host.prs.view(number)).labels);
