@@ -66,21 +66,39 @@ export async function runSpec(host: FakeHost, config: RepoConfig, trigger: Issue
   await specApply(host, { issue: fetched.issue, result });
 }
 
-/** The review results that each review run uploaded, by run id. */
-const artifacts = new WeakMap<FakeHost, Map<string, ReviewArtifact>>();
+/** The results that each review run uploaded, by run id. */
+interface UploadedReview extends ReviewArtifact {
+  readonly diff: string;
+}
+const artifacts = new WeakMap<FakeHost, Map<string, UploadedReview>>();
 let runs = 0;
 
+export interface ReviewRunOptions {
+  /** Names the run. A new run gets the next number. */
+  readonly runId?: string;
+  /** Runs after the agent job and before the publish job, as a person's edit would. */
+  readonly beforePublish?: () => void | Promise<void>;
+}
+
 /** factory-pr-review.yml: prepare, agent, publish. Returns the run id. */
-export async function runReview(host: FakeHost, config: RepoConfig, prNumber: number): Promise<string> {
-  const runId = String(++runs);
+export async function runReview(host: FakeHost, config: RepoConfig, prNumber: number, options: ReviewRunOptions = {}): Promise<string> {
+  const runId = options.runId ?? String(++runs);
   const prepared = await reviewPrepare(host, config, { prNumber });
   if (!prepared.go) return runId;
   const review = await reviewAgent(withoutGitHub(host), config, { info: prepared.info, diffFile: "diff.patch", headDir: "pr-head", outDir: "out", runDir: "/run/review" });
-  const store = artifacts.get(host) ?? new Map<string, ReviewArtifact>();
-  store.set(runId, { info: prepared.info, review });
+  const store = artifacts.get(host) ?? new Map<string, UploadedReview>();
+  store.set(runId, { info: prepared.info, review, diff: prepared.diff });
   artifacts.set(host, store);
+  await options.beforePublish?.();
   await reviewPublish(host, config, { info: prepared.info, review, diff: prepared.diff, runId });
   return runId;
+}
+
+/** Runs the publish job again for `runId` with the artifacts that the run uploaded, as a rerun of the job does. */
+export async function rerunReviewPublish(host: FakeHost, config: RepoConfig, runId: string): Promise<void> {
+  const uploaded = artifacts.get(host)?.get(runId);
+  if (uploaded === undefined) throw new Error(`review run ${runId} uploaded no result`);
+  await reviewPublish(host, config, { info: uploaded.info, review: uploaded.review, diff: uploaded.diff, runId });
 }
 
 /** factory-address-review.yml: prepare, agent, publish. */
