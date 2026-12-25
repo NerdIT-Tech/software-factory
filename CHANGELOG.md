@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.2](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.1...v0.4.2) (2026-12-25)
+
+
+### Features
+
+* **implement:** close settled Parents and give a Story its Parent's context (implement) ([#167](https://github.com/NerdIT-Tech/software-factory/issues/167)) ([bae9c0e](https://github.com/NerdIT-Tech/software-factory/commit/bae9c0ee77c7525f3b08baecc7f2ffb41868fa05))
+
+
+### Bug Fixes
+
+* **implement:** build the issue context in the claim job ([#280](https://github.com/NerdIT-Tech/software-factory/issues/280)) ([9a0fc44](https://github.com/NerdIT-Tech/software-factory/commit/9a0fc44878758bd98630a98bf82231e3e6d3850e))
+* **review:** stop an issue body from closing its data frame ([#281](https://github.com/NerdIT-Tech/software-factory/issues/281)) ([bd0e98c](https://github.com/NerdIT-Tech/software-factory/commit/bd0e98c04fe9ee4e607b37d95651945ae1d3e783))
+
 ## [0.4.1](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.0...v0.4.1) (2026-12-25)
 
 
