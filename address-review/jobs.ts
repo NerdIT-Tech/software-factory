@@ -13,10 +13,11 @@ import { join } from "node:path";
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
-import { needsHumanEdit } from "../shared/lifecycle.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
+import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
 import { withCheckFindings } from "../pr-review/checks.ts";
+import { applyHumanReview, applyNeedsHuman } from "../pr-review/labels.ts";
 import type { ReviewArtifact } from "../pr-review/jobs.ts";
 import { actionableFindings, formatFindings } from "./actionable.ts";
 import { nextRoundTrailer } from "./rounds.ts";
@@ -97,9 +98,20 @@ export async function addressAgent(
   }
 }
 
+/** Reports whether the factory already posted an unedited comment that starts with `start` (R-FACTORY-008). */
+async function postedBefore(host: FactoryHost, number: number, start: string): Promise<boolean> {
+  return (await host.prs.comments(number)).some((comment) => comment.author === FACTORY_LOGIN && !comment.edited && comment.body.startsWith(start));
+}
+
 /**
  * The publish job. When the agent committed, the workflow has fetched its
  * commits into the local ADDRESS_REF and `committed` is true.
+ *
+ * It reads the pull request once after the squash, so that a door label, a
+ * close, or a new commit since the prepare job stops the push (R-FACTORY-002).
+ * A rerun repeats nothing: a round whose trailer is already on the branch is
+ * done, and a comment that the factory already posted for the round isn't
+ * posted again (R-FACTORY-003).
  */
 export async function addressPublish(
   host: FactoryHost,
@@ -111,11 +123,7 @@ export async function addressPublish(
   const paths = input.committed ? await host.git.changedPaths(address.headSha, ADDRESS_REF) : [];
   const verdict = judgeAddress({ stdout: input.stdout, messages, paths, trailer: address.trailer }, config.tiers);
   if (!verdict.push) {
-    const view = await host.prs.view(address.number);
-    const handoff = needsHumanEdit(view.labels);
-    if (handoff.add.length > 0) {
-      await host.prs.editLabels(address.number, handoff);
-    }
+    await applyNeedsHuman(host, address.number);
     await host.prs.comment(address.number, `The addresser didn't push a fix, so a person needs to look. ${verdict.reason}\n\nRun: ${input.runUrl}`);
     return;
   }
@@ -124,10 +132,30 @@ export async function addressPublish(
     const message = [...messages].reverse().find((text) => text.includes(address.trailer)) ?? messages.at(-1) ?? "";
     await host.git.squash(address.headSha, ADDRESS_REF, message);
   }
-  await host.git.push(ADDRESS_REF, address.branch);
-  if (verdict.humanReview) {
-    await host.prs.editLabels(address.number, { add: [LABELS.humanReview], remove: [] });
-  }
   const round = address.trailer.split(": ")[1] ?? "";
-  await host.prs.comment(address.number, `The addresser pushed a fix for round ${round}. The next review starts on its own.\n\nRun: ${input.runUrl}`);
+  const pushedStart = `The addresser pushed a fix for round ${round}.`;
+  const live = await host.prs.view(address.number);
+  // The first run's own push moved the head, so a branch that holds this round's trailer is a finished round.
+  const pushed = live.commits.some((message) => message.split("\n").some((line) => line.trimEnd() === address.trailer));
+  if (!pushed) {
+    const reasons: string[] = [];
+    if (live.labels.includes(LABELS.doorOneWay)) reasons.push("The pull request is a one-way door.");
+    if (live.state !== "OPEN") reasons.push("The pull request isn't open.");
+    if (live.headSha !== address.headSha) reasons.push("The branch changed after the prepare job.");
+    if (reasons.length > 0) {
+      if (live.state === "OPEN") await applyNeedsHuman(host, address.number);
+      const stoppedStart = `The addresser stopped before it pushed the fix for round ${round}.`;
+      if (!(await postedBefore(host, address.number, stoppedStart))) {
+        await host.prs.comment(address.number, `${stoppedStart} ${reasons.join(" ")}\n\nRun: ${input.runUrl}`);
+      }
+      return;
+    }
+    await host.git.push(ADDRESS_REF, address.branch);
+  }
+  if (verdict.humanReview) {
+    await applyHumanReview(host, address.number);
+  }
+  if (!(await postedBefore(host, address.number, pushedStart))) {
+    await host.prs.comment(address.number, `${pushedStart} The next review starts on its own.\n\nRun: ${input.runUrl}`);
+  }
 }

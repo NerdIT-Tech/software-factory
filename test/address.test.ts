@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { addressPublish, ADDRESS_REF, type AddressInput } from "../address-review/jobs.ts";
 import { branchFor } from "../shared/branch.ts";
 import type { AgentRequest } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
+import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runAddress, runReview } from "./harness.ts";
@@ -119,5 +121,145 @@ describe("the address flow", () => {
     host.commit(host.pr(pr).branch, "docs: a person's fix", { "docs/guide.md": "mine" }, "someone@example.invalid");
     await runAddress(host, config, { pr, reviewRun: run });
     assert.equal(host.agentCalls.filter((call) => call.role === "addresser").length, 0);
+  });
+
+  describe("publish after the pull request changed", () => {
+    const RUN_URL = "https://example.invalid/run/1";
+    const addressPushes = (host: FakeHost) => host.pushes.filter((push) => push.localRef === ADDRESS_REF);
+    const lastComment = (host: FakeHost, pr: number) => host.pr(pr).comments.at(-1) ?? "";
+
+    /**
+     * Runs round 1 on a docs-only agent pull request. `afterPrepare` runs after the prepare job and
+     * before the publish job, as a person's action would. Returns the publish input for a rerun.
+     */
+    async function roundWith(
+      host: FakeHost,
+      afterPrepare: (pr: number) => void,
+      files: Record<string, string> = { "docs/guide.md": "fixed" },
+    ): Promise<{ readonly pr: number; readonly input: AddressInput }> {
+      const pr = docsPr(host);
+      const headSha = (await host.prs.view(pr)).headSha;
+      host.script("reviewer", findings);
+      host.script("addresser", (request, fake) => {
+        afterPrepare(pr);
+        return fixes(files)(request, fake);
+      });
+      await reviewThenAddress(host, pr);
+      return { pr, input: { number: pr, branch: host.pr(pr).branch, headSha, findings: "", trailer: "Address-Round: 1" } };
+    }
+
+    /** Runs the publish job again, with the addresser's commit back in the local ref as it stays in the workflow. */
+    async function rerun(host: FakeHost, input: AddressInput, files: Record<string, string> = { "docs/guide.md": "fixed" }): Promise<void> {
+      host.commit(ADDRESS_REF, `docs: fix review findings\n\n${input.trailer}`, files);
+      await addressPublish(host, config, { input, stdout: "<promise>COMPLETE</promise>", committed: true, runUrl: RUN_URL });
+    }
+
+    const stops: readonly { readonly name: string; readonly change: (host: FakeHost, pr: number) => void; readonly pattern: RegExp; readonly handoff: boolean }[] = [
+      { name: "a one-way door", change: (host, pr) => { host.addLabel(pr, LABELS.doorOneWay, { login: "a-person", person: true }); }, pattern: /one-way door/, handoff: true },
+      { name: "a closed pull request", change: (host, pr) => { host.close(pr, false); }, pattern: /isn't open/, handoff: false },
+      { name: "a moved head", change: (host, pr) => { host.commit(host.pr(pr).branch, "docs: a person's fix", { "docs/other.md": "mine" }, "someone@example.invalid"); }, pattern: /branch changed/, handoff: true },
+    ];
+
+    for (const stop of stops) {
+      it(`doesn't push after ${stop.name} and comments with the reason`, async () => {
+        const host = new FakeHost();
+        const { pr } = await roundWith(host, (number) => { stop.change(host, number); });
+        assert.equal(addressPushes(host).length, 0);
+        assert.equal(host.pr(pr).labels.includes(LABELS.needsHuman), stop.handoff);
+        assert.match(lastComment(host, pr), stop.pattern);
+      });
+
+      it(`repeats nothing when it reruns after ${stop.name}`, async () => {
+        const host = new FakeHost();
+        const { pr, input } = await roundWith(host, (number) => { stop.change(host, number); });
+        const comments = host.pr(pr).comments.length;
+        const events = host.pr(pr).labelEvents.length;
+        await rerun(host, input);
+        assert.equal(addressPushes(host).length, 0);
+        assert.equal(host.pr(pr).comments.length, comments);
+        assert.equal(host.pr(pr).labelEvents.length, events);
+      });
+
+      it(`posts the stop comment again after ${stop.name} when only a person's or an edited comment holds its text`, async () => {
+        const host = new FakeHost();
+        const { pr, input } = await roundWith(host, (number) => { stop.change(host, number); });
+        const record = host.pr(pr).commentRecords.at(-1);
+        assert.ok(record !== undefined);
+        host.editComment(pr, record.id, record.body);
+        host.addComment(pr, "a-person", record.body);
+        const before = host.pr(pr).comments.length;
+        await rerun(host, input);
+        assert.equal(host.pr(pr).comments.length, before + 1);
+        assert.match(lastComment(host, pr), stop.pattern);
+        assert.equal(host.pr(pr).commentRecords.at(-1)?.author, FACTORY_LOGIN);
+        await rerun(host, input);
+        assert.equal(host.pr(pr).comments.length, before + 1);
+      });
+    }
+
+    it("states every reason that applies in one comment", async () => {
+      const host = new FakeHost();
+      const { pr } = await roundWith(host, (number) => {
+        host.addLabel(number, LABELS.doorOneWay, { login: "a-person", person: true });
+        host.close(number, false);
+      });
+      assert.equal(host.pr(pr).comments.filter((body) => body.includes("stopped before it pushed")).length, 1);
+      assert.match(lastComment(host, pr), /one-way door.*isn't open/s);
+    });
+
+    it("finishes only the comment when it reruns after a push", async () => {
+      const host = new FakeHost();
+      const { pr, input } = await roundWith(host, () => undefined);
+      assert.equal(addressPushes(host).length, 1);
+      const comments = host.pr(pr).comments.length;
+      const events = host.pr(pr).labelEvents.length;
+      await rerun(host, input);
+      assert.equal(addressPushes(host).length, 1);
+      assert.equal(host.pr(pr).comments.length, comments);
+      assert.equal(host.pr(pr).labelEvents.length, events);
+      assert.ok(!host.pr(pr).labels.includes(LABELS.needsHuman));
+      // The first run died before it commented.
+      host.pr(pr).comments.pop();
+      host.pr(pr).commentRecords.pop();
+      await rerun(host, input);
+      assert.equal(addressPushes(host).length, 1);
+      assert.equal(host.pr(pr).comments.length, comments);
+      assert.match(lastComment(host, pr), /pushed a fix for round 1/);
+      assert.ok(!host.pr(pr).labels.includes(LABELS.needsHuman));
+    });
+
+    it("doesn't count a person's or an edited comment as the posted comment", async () => {
+      const host = new FakeHost();
+      const { pr, input } = await roundWith(host, () => undefined);
+      const record = host.pr(pr).commentRecords.at(-1);
+      assert.ok(record !== undefined);
+      const before = host.pr(pr).comments.length;
+      host.editComment(pr, record.id, record.body);
+      await rerun(host, input);
+      assert.equal(host.pr(pr).comments.length, before + 1);
+      assert.equal(host.pr(pr).commentRecords.at(-1)?.author, FACTORY_LOGIN);
+      // Only a person's comment holds the text now.
+      host.pr(pr).comments.splice(-2);
+      host.pr(pr).commentRecords.splice(-2);
+      host.addComment(pr, "a-person", record.body);
+      await rerun(host, input);
+      assert.equal(host.pr(pr).comments.length, before + 1);
+      assert.equal(host.pr(pr).commentRecords.at(-1)?.author, FACTORY_LOGIN);
+      assert.equal(addressPushes(host).length, 1);
+    });
+
+    it("adds the human-review label once, and a rerun finishes it when it is missing", async () => {
+      const host = new FakeHost();
+      const files = { "docs/guide.md": "fixed", "RULES.md": "changed" };
+      const { pr, input } = await roundWith(host, () => undefined, files);
+      const added = () => host.pr(pr).labelEvents.filter((event) => event.label === LABELS.humanReview && event.action === "added").length;
+      assert.equal(added(), 1);
+      await rerun(host, input, files);
+      assert.equal(added(), 1);
+      host.pr(pr).labels.splice(host.pr(pr).labels.indexOf(LABELS.humanReview), 1);
+      await rerun(host, input, files);
+      assert.equal(added(), 2);
+      assert.equal(addressPushes(host).length, 1);
+    });
   });
 });
