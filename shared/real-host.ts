@@ -13,7 +13,7 @@ import { ensureLabels } from "./ensure-labels.ts";
 import type { ExecOptions } from "./exec.ts";
 import { gh, git as gitIn } from "./gh.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./identity.ts";
-import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, IssueEditHistory, IssueLabelEvent, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrTimes, PrView } from "./host.ts";
+import type { AgentRequest, Blocker, CheckBucket, CheckResult, CloseReason, FactoryHost, IssueEditHistory, IssueLabelEvent, LabelEvent, LinkedIssue, PrActor, PrComment, PrDecision, PrReview, PrTimes, PrView } from "./host.ts";
 import { parseIssue } from "./issue.ts";
 import { summarizeTranscript, type RunSummary } from "./run-summary.ts";
 import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
@@ -40,6 +40,9 @@ const ISSUE_FIELDS = "number,title,body,labels,issueType,createdAt,comments";
 // The other-open-issues list reads no body and no comments, so 100 issues stay small.
 const SUMMARY_FIELDS = "number,title,labels,issueType,createdAt";
 const PR_FIELDS = "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files";
+
+/** Reads each review's author, body, and web address. A deleted account and an empty body come back as empty strings. */
+const REVIEWS_JQ = '.[] | {author: (.user.login // ""), body: (.body // ""), url: .html_url} | @json';
 
 /** The comments of one pull request. The `$endCursor` variable lets `gh api --paginate` follow the pages. */
 const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -648,6 +651,13 @@ export function realHost(options: RealHostOptions): FactoryHost {
       },
       diff: async (number) => (await gh(["pr", "diff", String(number)])).stdout,
       reviewBodies: async (number) => lines((await gh(["api", `repos/${repository}/pulls/${number}/reviews`, "--paginate", "--jq", ".[].body | @json"])).stdout).map((line) => String(JSON.parse(line))),
+      reviews: async (number): Promise<PrReview[]> => {
+        const stdout = (await gh(["api", `repos/${repository}/pulls/${number}/reviews`, "--paginate", "--jq", REVIEWS_JQ])).stdout;
+        return lines(stdout).map((line) => {
+          const review = asRecord(JSON.parse(line));
+          return { author: str(review["author"]), body: str(review["body"]), url: str(review["url"]) };
+        });
+      },
       checks: async (number): Promise<CheckResult[]> => {
         // Exit code 8 means some checks are pending; the JSON is still complete.
         const result = await gh(["pr", "checks", String(number), "--json", "name,workflow,bucket,link"], { allowFailure: true });

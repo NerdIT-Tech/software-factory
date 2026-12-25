@@ -111,6 +111,15 @@ export interface PrActor {
   readonly person: boolean;
 }
 
+/** One review on a pull request. */
+export interface PrReview {
+  /** The author's login, as REST spells it: a bot ends in `[bot]`. Empty when the account is gone. */
+  readonly author: string;
+  readonly body: string;
+  /** The review's web address, which a later record can link to. */
+  readonly url: string;
+}
+
 /** What a person did to settle a closed pull request: the approving reviews and the close or merge. */
 export interface PrDecision {
   /** The reviews that approve, oldest first, whoever wrote them. */
@@ -248,6 +257,8 @@ export interface FactoryHost {
     diff(number: number): Promise<string>;
     /** The bodies of the reviews posted so far. */
     reviewBodies(number: number): Promise<string[]>;
+    /** The reviews posted so far, oldest first, with each author and web address. Throws when the read fails. */
+    reviews(number: number): Promise<PrReview[]>;
     /** The pull request's check runs right now. */
     checks(number: number): Promise<CheckResult[]>;
     /** Posts a review. Returns the posted review's URL, or undefined when GitHub rejects it. */

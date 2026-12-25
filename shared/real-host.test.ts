@@ -16,6 +16,9 @@ import type { RunSummary } from "./run-summary.ts";
 import { LABELS, scopeLabel } from "./labels.ts";
 import { withStubGh as runWithStubGh, type PlannedCall } from "./stub-gh.ts";
 
+/** The `jq` filter that `prs.reviews` passes to `gh`. */
+const REVIEWS_JQ_ARG = '.[] | {author: (.user.login // ""), body: (.body // ""), url: .html_url} | @json';
+
 let dir = "";
 
 before(() => {
@@ -748,6 +751,28 @@ describe("the real host's pull request methods, against a stub gh", () => {
     assert.deepEqual(calls, [{ args, input: "" }]);
   });
 
+  describe("reviews", () => {
+    const args = ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", REVIEWS_JQ_ARG];
+    const entry = (author: string, body: string, n: number) => ({ author, body, url: `https://github.com/owner/repo/pull/7#pullrequestreview-${n}` });
+
+    it("reads the author, body, and web address of each review", async () => {
+      const stdout = `${JSON.stringify(entry("github-actions[bot]", "first\nreview", 1))}\n${JSON.stringify(entry("", "", 2))}\n`;
+      const { result, calls } = await withStubGh([{ args, reply: { stdout } }], () => host().prs.reviews(7));
+      assert.deepEqual(result, [entry("github-actions[bot]", "first\nreview", 1), entry("", "", 2)]);
+      assert.deepEqual(calls, [{ args, input: "" }]);
+    });
+
+    it("returns the reviews from every page", async () => {
+      const stdout = [entry("a-person", "one", 1), entry("a-person", "two", 2), entry("github-actions[bot]", "three", 3)].map((item) => JSON.stringify(item)).join("\n");
+      const { result, calls } = await withStubGh([{ args, reply: { stdout } }], () => host().prs.reviews(7));
+      assert.deepEqual(
+        result.map((review) => review.body),
+        ["one", "two", "three"],
+      );
+      assert.ok(calls[0]?.args.includes("--paginate"));
+    });
+  });
+
   describe("checks", () => {
     const args = ["pr", "checks", "7", "--json", "name,workflow,bucket,link"];
     const entries = [
@@ -1151,6 +1176,7 @@ describe("the real host's GitHub failures, against a stub gh (R-FACTORY-005)", (
       { name: "prs.view", args: ["pr", "view", "7", "--json", "number,title,body,author,headRefName,headRefOid,baseRefName,labels,isDraft,headRepository,headRepositoryOwner,state,commits,files"], read: (h) => h.prs.view(7) },
       { name: "prs.diff", args: ["pr", "diff", "7"], read: (h) => h.prs.diff(7) },
       { name: "prs.reviewBodies", args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ".[].body | @json"], read: (h) => h.prs.reviewBodies(7) },
+      { name: "prs.reviews", args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", REVIEWS_JQ_ARG], read: (h) => h.prs.reviews(7) },
       { name: "prs.comments", args: COMMENTS_ARGS, read: (h) => h.prs.comments(7) },
       { name: "prs.times", args: ["pr", "view", "7", "--json", "closedAt,mergedAt,reviews"], read: (h) => h.prs.times(7) },
       { name: "prs.decision", args: ["api", "repos/owner/repo/pulls/7/reviews", "--paginate", "--jq", ...JSON_LINES], read: (h) => h.prs.decision(7) },
@@ -1265,6 +1291,7 @@ const COVERAGE: Readonly<Record<string, Coverage>> = {
   "prs.view": "covered",
   "prs.diff": "covered",
   "prs.reviewBodies": "covered",
+  "prs.reviews": "covered",
   "prs.checks": "covered",
   "prs.postReview": "covered",
   "prs.comments": "covered",
