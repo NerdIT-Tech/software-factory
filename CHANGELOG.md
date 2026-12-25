@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.2...v0.4.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **shared:** keep a person's comment out of the implementer's context ([#285](https://github.com/NerdIT-Tech/software-factory/issues/285)) ([101844a](https://github.com/NerdIT-Tech/software-factory/commit/101844a5a5edd477d91da2412f01a6e3f30b1d67))
+
 ## [0.4.2](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.1...v0.4.2) (2026-12-25)
 
 
