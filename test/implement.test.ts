@@ -5,6 +5,7 @@ import { judge, STOP_SIGNALS, type StopSignal } from "../implement/outcome.ts";
 import { branchFor } from "../shared/branch.ts";
 import { implementClaim, implementNextRun } from "../implement/jobs.ts";
 import { prBody } from "../implement/pr-body.ts";
+import { formatIssue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
@@ -620,6 +621,18 @@ describe("prBody", () => {
   it("keeps a preface before notes that start with a heading", () => {
     const body = prBody(7, "## What changed\n\nDone.", "Needs human review.\n\n");
     assert.equal(body, `Closes #7.\n\nNeeds human review.\n\n## What changed\n\nDone.\n\n${attribution}`);
+  });
+});
+
+describe("the implementer's issue context and a person's comment", () => {
+  it("leaves a person's comment out of the context, and keeps it in the specifier's text", async () => {
+    const host = new FakeHost();
+    const number = queued(host);
+    host.addPersonComment(number, "A stranger's comment");
+    const claim = await implementClaim(host, config);
+    assert.ok(claim.picked);
+    assert.doesNotMatch(claim.issue.context, /A stranger's comment/);
+    assert.match(formatIssue(await host.issues.view(number)), /A stranger's comment/);
   });
 });
 

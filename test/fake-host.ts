@@ -14,6 +14,9 @@ import type { Edit } from "../shared/lifecycle.ts";
 import type { RoleName } from "../shared/role.ts";
 import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
 
+/** How `gh issue view` spells the factory's login in a comment's `author.login`. */
+const FACTORY_AUTHOR = "github-actions";
+
 export type Files = Readonly<Record<string, string | null>>;
 
 interface Commit {
@@ -30,6 +33,8 @@ interface FakeIssue {
   issueType: string | undefined;
   createdAt: string;
   comments: string[];
+  /** The login of each comment's author, parallel to `comments`. Undefined when the account is gone. */
+  commentAuthors: (string | undefined)[];
   state: IssueState;
   closeReason: CloseReason | undefined;
 }
@@ -126,10 +131,18 @@ export class FakeHost implements FactoryHost {
       issueType: input.issueType,
       createdAt: new Date(Date.UTC(2026, 0, number)).toISOString(),
       comments: [...(input.comments ?? [])],
+      commentAuthors: (input.comments ?? []).map(() => FACTORY_AUTHOR),
       state: input.state ?? "open",
       closeReason: input.state === "closed" ? (input.closeReason ?? "completed") : undefined,
     });
     return number;
+  }
+
+  /** Adds a comment that a person wrote, as `gh issue view` reports its author. A comment without `author` has none, like one from a deleted account. */
+  addPersonComment(number: number, body: string, author?: string): void {
+    const issue = this.issue(number);
+    issue.comments.push(body);
+    issue.commentAuthors.push(author);
   }
 
   /** Links a Blocker that the token can't see, such as one in a private repository. */
@@ -332,7 +345,9 @@ export class FakeHost implements FactoryHost {
     },
     create: async ({ title, body, labels, issueType }) => this.addIssue({ title, body, labels: [...labels], issueType }),
     comment: async (number, body) => {
-      this.issue(number).comments.push(body);
+      const issue = this.issue(number);
+      issue.comments.push(body);
+      issue.commentAuthors.push(FACTORY_AUTHOR);
     },
     close: async (number) => {
       const issue = this.issue(number);
@@ -521,8 +536,9 @@ export class FakeHost implements FactoryHost {
 }
 
 function snapshot(issue: FakeIssue): Issue {
-  // Copy every field and drop two, so that a field added to `FakeIssue` later isn't lost here.
-  const copy = { ...issue, labels: [...issue.labels], comments: [...issue.comments] };
+  // Copy every field and drop three, so that a field added to `FakeIssue` later isn't lost here.
+  const copy = { ...issue, labels: [...issue.labels], comments: issue.comments.map((body, index) => ({ body, author: issue.commentAuthors[index] })) };
+  Reflect.deleteProperty(copy, "commentAuthors");
   Reflect.deleteProperty(copy, "state");
   Reflect.deleteProperty(copy, "closeReason");
   return copy;
