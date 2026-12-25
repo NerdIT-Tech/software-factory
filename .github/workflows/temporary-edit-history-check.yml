@@ -1,0 +1,48 @@
+# TEMPORARY, for #283. Don't merge: close the pull request after the run.
+# Checks that the default token, with the claim job's permissions, can read an issue's edit history.
+name: temporary-edit-history-check
+
+on:
+  pull_request:
+    paths: [".github/workflows/temporary-edit-history-check.yml"]
+
+permissions: {}
+
+jobs:
+  read:
+    name: Read the edit history
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The same permissions as the claim job in factory-implement.yml. The step only reads.
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Read issues with a body edit, a rename, and labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+          QUERY: |
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) {
+                issue(number: $number) {
+                  lastEditedAt
+                  timelineItems(first: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
+                    pageInfo { hasNextPage }
+                    nodes {
+                      __typename
+                      ... on LabeledEvent { createdAt label { name } actor { __typename login } }
+                      ... on RenamedTitleEvent { createdAt actor { __typename login } }
+                    }
+                  }
+                }
+              }
+            }
+        run: |
+          for number in 204 40 31; do
+            echo "issue $number"
+            gh api graphql -f query="$QUERY" -f owner="$OWNER" -f name="$NAME" -F number="$number" | jq -cS .data
+          done
