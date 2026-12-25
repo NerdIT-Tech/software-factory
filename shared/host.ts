@@ -172,6 +172,25 @@ export interface OpenIssueSummary {
   readonly issueType: string | undefined;
 }
 
+/** One time that someone added a label to an issue. */
+export interface IssueLabelEvent {
+  readonly label: string;
+  /** GitHub's `__typename` for the actor, such as `User` or `Bot`. Undefined when the account is gone. */
+  readonly actorType: string | undefined;
+  /** An ISO 8601 time. */
+  readonly at: string;
+}
+
+/** What the claim job needs to tell whether anyone edited an issue after a person queued it. */
+export interface IssueEditHistory {
+  /** When someone last edited the body, or undefined when nobody did. A title rename doesn't set it. */
+  readonly lastEditedAt: string | undefined;
+  /** The time of each title rename. */
+  readonly renamedAt: readonly string[];
+  /** Each label add, oldest first. */
+  readonly labelEvents: readonly IssueLabelEvent[];
+}
+
 export interface FactoryHost {
   /** The repository, as "owner/name". */
   readonly repository: string;
@@ -203,6 +222,8 @@ export interface FactoryHost {
      * A pull request counts as no issue. Throws when the read fails.
      */
     find(number: number): Promise<LinkedIssue | undefined>;
+    /** Returns the issue's body edits, title renames, and label adds. Throws when the read fails. */
+    editHistory(number: number): Promise<IssueEditHistory>;
     /** Returns the issue's Blockers. Throws when the list can't be read. A Blocker that the token can't see comes back unreadable. */
     blockedBy(number: number): Promise<Blocker[]>;
     /** Returns the issues that wait for this issue through a Dependency. */
