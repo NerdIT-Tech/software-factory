@@ -163,6 +163,24 @@ describe("the ci workflow", () => {
   });
 });
 
+describe("the closeout workflow", () => {
+  interface CloseoutWorkflow {
+    readonly jobs: { readonly closeout: { readonly if: string; readonly permissions: Readonly<Record<string, string>> } };
+  }
+  const job = (parse(read(WORKFLOW_FILES.closeout)) as CloseoutWorkflow).jobs.closeout;
+
+  // The shadow comparison covers every pull request from this repository (R-FACTORY-008). A fork stays excluded.
+  it("runs for every closed pull request whose head is in this repository, and for no fork", () => {
+    assert.equal(job.if, "${{ github.event.pull_request.head.repo.full_name == github.repository }}");
+  });
+
+  // The fake host checks no permission. GitHub answers a comment on a pull request with HTTP 403 without this one.
+  it("may comment on the pull request, because the comparison records its result there", () => {
+    assert.equal(MANIFEST.closeout.permissions["pull-requests"], "write");
+    assert.deepEqual(job.permissions, MANIFEST.closeout.permissions);
+  });
+});
+
 describe("the jobs that the workflows run", () => {
   it("are all in the manifest's job list", () => {
     const listed = new Set(jobNames());
