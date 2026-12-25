@@ -99,6 +99,24 @@ describe("the settle job", () => {
     assert.equal(observe(host), before);
   });
 
+  it("closes and comments on a Parent at any other stage, and keeps its labels", async () => {
+    const host = new FakeHost();
+    const queued = parent(host, [LABELS.candidate, LABELS.implement]);
+    story(host, queued, "Built Story", "completed");
+    const dropped = parent(host, [LABELS.candidate, LABELS.implement]);
+    story(host, dropped, "Dropped Story", "not_planned");
+
+    await settleParents(host);
+
+    assert.equal(host.issue(queued).state, "closed");
+    assert.equal(host.issue(queued).closeReason, "completed");
+    assert.deepEqual(host.issue(queued).labels, [LABELS.candidate, LABELS.implement]);
+    assert.equal(host.issue(queued).comments.length, 1);
+    assert.equal(host.issue(dropped).state, "open");
+    assert.deepEqual(host.issue(dropped).labels, [LABELS.candidate, LABELS.implement]);
+    assert.equal(host.issue(dropped).comments.length, 0);
+  });
+
   it("changes nothing on a second run after a Parent closed as completed", async () => {
     const host = new FakeHost();
     const number = parent(host);
