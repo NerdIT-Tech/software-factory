@@ -2,6 +2,7 @@
 // describes it to the reviewer.
 
 import { issueOfBranch } from "../shared/branch.ts";
+import { escapeFrameTags } from "../shared/frame.ts";
 
 /** Returns the number of the issue that `body` says this pull request closes, fixes, or is part of. */
 export function specIssueNumber(body: string): number | undefined {
@@ -64,12 +65,12 @@ export function formatPr(pr: PrSummary): string {
     "",
     "<pull_request_data>",
     `Number: ${pr.number}`,
-    `Title: ${pr.title}`,
-    `Author: ${pr.author}`,
-    `Branch: ${pr.branch}`,
-    `Labels: ${pr.labels.join(", ")}`,
+    `Title: ${escapeFrameTags(pr.title)}`,
+    `Author: ${escapeFrameTags(pr.author)}`,
+    `Branch: ${escapeFrameTags(pr.branch)}`,
+    `Labels: ${escapeFrameTags(pr.labels.join(", "))}`,
     "",
-    pr.body.slice(0, MAX_BODY),
+    escapeFrameTags(pr.body.slice(0, MAX_BODY)),
     "</pull_request_data>",
   ].join("\n");
 }
