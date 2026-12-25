@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.0...v0.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **closeout:** record the shadow comparison on every closed pull request ([#268](https://github.com/NerdIT-Tech/software-factory/issues/268)) ([b7115ba](https://github.com/NerdIT-Tech/software-factory/commit/b7115ba412aef327c6275a62ac172d9dceaf85bf))
+
 ## [0.4.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
