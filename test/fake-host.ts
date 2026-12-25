@@ -58,6 +58,8 @@ export interface FakePr {
   comments: string[];
   commentRecords: PrComment[];
   reviews: ReviewPost[];
+  /** The login of each review's author, parallel to `reviews`. */
+  reviewAuthors: string[];
   /** The submission time of each review in `reviews`. */
   reviewTimes: string[];
   closedAt: string | undefined;
@@ -184,6 +186,7 @@ export class FakeHost implements FactoryHost {
       comments: [],
       commentRecords: [],
       reviews: [],
+      reviewAuthors: [],
       reviewTimes: [],
       closedAt: undefined,
       mergedAt: undefined,
@@ -199,6 +202,19 @@ export class FakeHost implements FactoryHost {
   /** The next time on the fake clock, one second after the last. */
   now(): string {
     return new Date(Date.UTC(2026, 0, 1, 0, 0, this.tick++)).toISOString();
+  }
+
+  private reviewUrl(number: number, position: number): string {
+    return `https://example.invalid/${this.repository}/pull/${number}#pullrequestreview-${position}`;
+  }
+
+  /** Adds a review from `author`, as a person's review. Returns its URL. */
+  addReview(number: number, author: string, body: string): string {
+    const pr = this.pr(number);
+    pr.reviews.push({ commitId: this.prView(pr).headSha, body, comments: [] });
+    pr.reviewAuthors.push(author);
+    pr.reviewTimes.push(this.now());
+    return this.reviewUrl(number, pr.reviews.length);
   }
 
   /** The ids of the comments that `commentHidden` collapsed. */
@@ -438,13 +454,18 @@ export class FakeHost implements FactoryHost {
       return view.files.map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,1 @@\n+changed\n`).join("");
     },
     reviewBodies: async (number) => this.pr(number).reviews.map((review) => review.body),
+    reviews: async (number) => {
+      const pr = this.pr(number);
+      return pr.reviews.map((review, index) => ({ author: pr.reviewAuthors[index] ?? "", body: review.body, url: this.reviewUrl(number, index + 1) }));
+    },
     checks: async (number) => [...this.pr(number).checks],
     postReview: async (number, review) => {
       if (this.rejectInlineComments && review.comments.length > 0) return undefined;
       const pr = this.pr(number);
       pr.reviews.push(review);
+      pr.reviewAuthors.push(FACTORY_LOGIN);
       pr.reviewTimes.push(this.now());
-      return `https://example.invalid/${this.repository}/pull/${number}#pullrequestreview-${pr.reviews.length}`;
+      return this.reviewUrl(number, pr.reviews.length);
     },
     comments: async (number) => {
       if (this.failPrReads) throw new Error("the comment read failed");

@@ -3,12 +3,22 @@
 // into the body, so no finding is lost.
 
 import type { InlineComment } from "../shared/host.ts";
+import { writeMarker } from "../shared/marker-comment.ts";
 import type { ClassifiedDoor } from "./door.ts";
 import type { Review, SpecFinding, StandardsFinding } from "./review-output.ts";
 
 /** A hidden marker that identifies the factory's reviews. */
 export const REVIEW_MARKER = "<!-- factory-review -->";
 
+const RUN_PREFIX = "<!-- factory-review-run:v1 ";
+
+/**
+ * A hidden marker that names the review run that posted a review. A rerun of the publish job
+ * finds it to skip the review. Only a review that the factory's login wrote counts (R-FACTORY-008).
+ */
+export function reviewRunMarker(runId: string): string {
+  return writeMarker(RUN_PREFIX, { runId });
+}
 
 export interface RenderedReview {
   readonly body: string;
@@ -27,7 +37,7 @@ function isVisible(visible: ReadonlyMap<string, ReadonlySet<number>>, file: stri
   return file !== undefined && line !== undefined && (visible.get(file)?.has(line) ?? false);
 }
 
-export function renderReview(review: Review, door: ClassifiedDoor, visible: ReadonlyMap<string, ReadonlySet<number>>): RenderedReview {
+export function renderReview(review: Review, door: ClassifiedDoor, visible: ReadonlyMap<string, ReadonlySet<number>>, runId: string): RenderedReview {
   const comments: InlineComment[] = [];
   const outside: string[] = [];
 
@@ -57,7 +67,7 @@ export function renderReview(review: Review, door: ClassifiedDoor, visible: Read
       ? "The reviewer judged this change two-way. The rules above raised the door to one-way, so the door above applies."
       : undefined;
 
-  const sections = [REVIEW_MARKER, doorLine, ...(supersededNote === undefined ? [] : [supersededNote]), review.summary];
+  const sections = [REVIEW_MARKER, reviewRunMarker(runId), doorLine, ...(supersededNote === undefined ? [] : [supersededNote]), review.summary];
   sections.push(`## Standards\n\n${review.standards.length === 0 ? "No findings." : `${review.standards.length} finding${review.standards.length === 1 ? "" : "s"}.`}`);
   if (outside.length > 0) {
     sections.push(`Findings on lines outside the diff:\n\n${outside.join("\n")}`);

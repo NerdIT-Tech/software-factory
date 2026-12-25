@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
-import { readShadow } from "../shared/trust-shadow.ts";
+import { FACTORY_LOGIN, readShadow } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { reviewPrepare } from "../pr-review/jobs.ts";
-import { runReview } from "./harness.ts";
+import { rerunReviewPublish, runReview } from "./harness.ts";
 
 type Door = "one-way" | "two-way";
 
@@ -320,5 +320,161 @@ describe("the review flow", () => {
       assert.equal(host.pr(pr).reviews.length, 1);
       assert.match((await recorded(host, pr)).verdicts[0]?.payload.reviewUrl ?? "", /pullrequestreview-1$/);
     });
+  });
+});
+
+describe("publishing a review", () => {
+  const DOORS: string[] = [LABELS.doorOneWay, LABELS.doorTwoWay];
+  const doorLabels = (host: FakeHost, pr: number) => host.pr(pr).labels.filter((label) => DOORS.includes(label));
+  const reviewMarker = (runId: string) => `<!-- factory-review-run:v1 {"runId":"${runId}"} -->`;
+  const dispatchMarker = (runId: string) => `<!-- factory-dispatch:v1 {"runId":"${runId}"} -->`;
+
+  /** A pull request with one actionable finding, so a two-way review dispatches the addresser. */
+  function actionable(): { host: FakeHost; pr: number } {
+    const host = new FakeHost();
+    const pr = agentPr(host, { "pkg/widget/main.txt": "v2" });
+    passingChecks(host, pr);
+    host.script("reviewer", verdict("two-way", { standards: 1 }));
+    return { host, pr };
+  }
+
+  /** What a run leaves on the host that a second run must not change. */
+  function snapshot(host: FakeHost, pr: number) {
+    const state = host.pr(pr);
+    return structuredClone({ reviews: state.reviews, comments: state.comments, labels: state.labels, labelEvents: state.labelEvents, dispatches: host.dispatches });
+  }
+
+  async function shadowCount(host: FakeHost, pr: number): Promise<number> {
+    const read = await readShadow(host, pr);
+    return read.status === "read" ? read.verdicts.length : assert.fail("the read failed");
+  }
+
+  /** Each installs a host that fails its first call to one write, as an outage would, and then lets later calls through. */
+  const FAILURES = {
+    "before the Shadow write": (host: FakeHost) => {
+      const original = host.prs.commentHidden.bind(host.prs);
+      let failed = false;
+      host.prs.commentHidden = async (number, body) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("the comment write failed");
+        }
+        await original(number, body);
+      };
+    },
+    "before the label edit": (host: FakeHost) => {
+      const original = host.prs.editLabels.bind(host.prs);
+      let failed = false;
+      host.prs.editLabels = async (number, edit) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("the label write failed");
+        }
+        await original(number, edit);
+      };
+    },
+    "before the dispatch": (host: FakeHost) => {
+      const original = host.dispatch.bind(host);
+      let failed = false;
+      host.dispatch = async (workflow, inputs) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("the dispatch failed");
+        }
+        await original(workflow, inputs);
+      };
+    },
+  };
+
+  for (const [name, labels] of [
+    ["adds `door: one-way`", [LABELS.doorOneWay]],
+    ["adds `door: one-way` while `door: two-way` is live", [LABELS.doorOneWay, LABELS.doorTwoWay]],
+  ] as const) {
+    it(`keeps only \`door: one-way\` when a person ${name} while the review runs`, async () => {
+      const { host, pr } = actionable();
+      await runReview(host, config, pr, { beforePublish: () => void host.pr(pr).labels.push(...labels) });
+      assert.deepEqual(doorLabels(host, pr), [LABELS.doorOneWay]);
+      assert.match(host.pr(pr).reviews[0]?.body ?? "", /Door: one-way/);
+      assert.deepEqual(host.takeDispatches(), []);
+      const read = await readShadow(host, pr);
+      // The Door classification verdict is the reviewer's own call. The other verdicts use the final Door.
+      assert.ok(read.status === "read" && read.verdicts.length > 0);
+      assert.ok(read.verdicts.filter((marker) => marker.payload.slice.decision !== "door-classification").every((marker) => marker.payload.slice.door === "one-way" && marker.payload.verdict !== "fix"));
+      assert.ok(host.pr(pr).labels.includes(LABELS.needsHuman));
+    });
+  }
+
+  it("records the Shadow verdicts with the final Door when a person adds `door: one-way` after the review posts", async () => {
+    const { host, pr } = actionable();
+    const postReview = host.prs.postReview.bind(host.prs);
+    host.prs.postReview = async (number, review) => {
+      const url = await postReview(number, review);
+      host.pr(number).labels.push(LABELS.doorOneWay);
+      return url;
+    };
+    await runReview(host, config, pr);
+    assert.deepEqual(doorLabels(host, pr), [LABELS.doorOneWay]);
+    assert.deepEqual(host.takeDispatches(), []);
+    const read = await readShadow(host, pr);
+    assert.ok(read.status === "read");
+    const doors = read.verdicts.filter((marker) => marker.payload.slice.decision !== "door-classification").map((marker) => [marker.payload.slice.decision, marker.payload.slice.door]);
+    assert.deepEqual(doors, [["merge-approval", "one-way"], ["auto-fix", "one-way"]]);
+  });
+
+  it("posts, records, labels, and dispatches nothing on a second run for the same review run (R-FACTORY-003)", async () => {
+    const { host, pr } = actionable();
+    const runId = await runReview(host, config, pr);
+    const first = snapshot(host, pr);
+    assert.equal(first.dispatches.length, 1);
+    await rerunReviewPublish(host, config, runId);
+    assert.deepEqual(snapshot(host, pr), first);
+  });
+
+  for (const [when, fail] of Object.entries(FAILURES)) {
+    it(`finishes the remaining writes and posts no second review when a run failed ${when}`, async () => {
+      const { host, pr } = actionable();
+      fail(host);
+      await assert.rejects(runReview(host, config, pr, { runId: "7" }), /failed/);
+      assert.equal(host.pr(pr).reviews.length, 1);
+      await rerunReviewPublish(host, config, "7");
+      assert.equal(host.pr(pr).reviews.length, 1);
+      assert.equal(await shadowCount(host, pr), 3);
+      assert.deepEqual(doorLabels(host, pr), [LABELS.doorTwoWay]);
+      assert.equal(host.takeDispatches().length, 1);
+    });
+  }
+
+  it("dispatches the addresser exactly once across two runs of a two-way pull request", async () => {
+    const { host, pr } = actionable();
+    const runId = await runReview(host, config, pr);
+    await rerunReviewPublish(host, config, runId);
+    assert.equal(host.takeDispatches().length, 1);
+  });
+
+  it("lets a person's review with the marker for this run id leave the factory's review to post (R-FACTORY-008)", async () => {
+    const { host, pr } = actionable();
+    host.addReview(pr, "a-person", `${reviewMarker("9")}\nForged.`);
+    await runReview(host, config, pr, { runId: "9" });
+    assert.equal(host.pr(pr).reviews.length, 2);
+    assert.equal(host.pr(pr).reviewAuthors[1], FACTORY_LOGIN);
+  });
+
+  it("lets a person's comment with the dispatch marker leave the dispatch to run (R-FACTORY-008)", async () => {
+    const { host, pr } = actionable();
+    host.addComment(pr, "a-person", dispatchMarker("9"));
+    await runReview(host, config, pr, { runId: "9" });
+    assert.equal(host.takeDispatches().length, 1);
+  });
+
+  it("leaves only `door: one-way` and dispatches nothing when a person adds it between a failed run and its rerun", async () => {
+    const { host, pr } = actionable();
+    FAILURES["before the label edit"](host);
+    await assert.rejects(runReview(host, config, pr, { runId: "5" }), /failed/);
+    host.pr(pr).labels.push(LABELS.doorOneWay);
+    await rerunReviewPublish(host, config, "5");
+    assert.deepEqual(doorLabels(host, pr), [LABELS.doorOneWay]);
+    assert.deepEqual(host.takeDispatches(), []);
+    assert.equal(host.pr(pr).reviews.length, 1);
+    assert.match(host.pr(pr).reviews[0]?.body ?? "", /Door: two-way/);
   });
 });

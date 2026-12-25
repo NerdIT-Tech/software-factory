@@ -3,27 +3,29 @@
 //   prepare  default token, no model: decide whether to review, run the door
 //            rules, wait for the CI checks, and collect what the reviewer reads
 //   agent    agent credential, read-only: review the change
-//   publish  default token, no model: classify the door, post the review, record
-//            the shadow verdicts, set the labels, and dispatch the addresser or
-//            hand off to a person
+//   publish  default token, no model: classify the door, post the review, set
+//            the labels, record the shadow verdicts, and dispatch the addresser
+//            or hand off to a person
 
 import { join } from "node:path";
+import { z } from "zod";
 import { actionableFindings } from "../address-review/actionable.ts";
 import { countRounds } from "../address-review/rounds.ts";
 import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { formatIssue } from "../shared/issue.ts";
-import { LABELS } from "../shared/labels.ts";
-import { addressDecision, needsHumanEdit, reviewEdit } from "../shared/lifecycle.ts";
+import { addressDecision } from "../shared/lifecycle.ts";
+import { readMarker, writeMarker } from "../shared/marker-comment.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
-import { recordShadow, shadowEntries } from "../shared/trust-shadow.ts";
+import { FACTORY_LOGIN, recordShadow, shadowEntries } from "../shared/trust-shadow.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { formatChecks, waitForChecks, withCheckFindings, type ChecksSummary } from "./checks.ts";
 import { classifyDoor, ruleReasons } from "./door.ts";
 import { formatPr, isAgentBranch, shouldReview, specIssueNumber } from "./context.ts";
 import { visibleLines } from "./diff.ts";
-import { REVIEW_MARKER, renderReview } from "./render.ts";
+import { applyNeedsHuman, applyReviewDoor, isOneWayNow } from "./labels.ts";
+import { REVIEW_MARKER, renderReview, reviewRunMarker } from "./render.ts";
 import { ReviewSchema, type Review } from "./review-output.ts";
 
 export interface PrInfo {
@@ -132,7 +134,20 @@ export async function reviewAgent(
   return result.output;
 }
 
-/** The publish job. `runId` names the review run, so the address flow can download its result. */
+const DISPATCH_PREFIX = "<!-- factory-dispatch:v1 ";
+
+const DispatchRecordSchema = z.object({ runId: z.string() }).strict();
+
+/** Reports whether the factory already dispatched the addresser for `runId`. Only an unedited marker that the factory's login wrote counts (R-FACTORY-008). */
+async function dispatchRecorded(host: FactoryHost, number: number, runId: string): Promise<boolean> {
+  return (await host.prs.comments(number)).some((comment) => {
+    if (comment.author !== FACTORY_LOGIN || comment.edited) return false;
+    const record = DispatchRecordSchema.safeParse(readMarker(DISPATCH_PREFIX, comment.body));
+    return record.success && record.data.runId === runId;
+  });
+}
+
+/** The publish job. `runId` names the review run, so the address flow can download its result and a rerun finds what the run already wrote. */
 export async function reviewPublish(
   host: FactoryHost,
   config: RepoConfig,
@@ -140,45 +155,51 @@ export async function reviewPublish(
 ): Promise<void> {
   const { info } = input;
   const review = withCheckFindings(input.review, info.checks, config.reviewChecks.workflows);
+  // The live labels, not the ones that the prepare job read, so a door that a person added during the review holds.
   const door = classifyDoor({
     ruleReasons: info.ruleReasons,
     paths: info.paths,
     tiers: config.tiers,
     reviewerDoor: review.door.kind,
     reviewerReason: review.door.reason,
-    wasOneWay: info.labels.includes(LABELS.doorOneWay),
+    wasOneWay: await isOneWayNow(host, info.number),
   });
-  const rendered = renderReview(review, door, visibleLines(input.diff));
-  let reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body: rendered.body, comments: rendered.comments });
+  const marker = reviewRunMarker(input.runId);
+  const posted = (await host.prs.reviews(info.number)).find((existing) => existing.author === FACTORY_LOGIN && existing.body.includes(marker));
+  let reviewUrl = posted?.url;
   if (reviewUrl === undefined) {
-    // GitHub rejects the whole review when one inline comment misses the diff. Keep every finding in the body instead.
-    const lines = rendered.comments.map((comment) => `- \`${comment.path}:${comment.line}\` ${comment.body}`);
-    const body = lines.length === 0 ? rendered.body : `${rendered.body}\n\nInline comments:\n\n${lines.join("\n")}`;
-    reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body, comments: [] });
+    const rendered = renderReview(review, door, visibleLines(input.diff), input.runId);
+    reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body: rendered.body, comments: rendered.comments });
     if (reviewUrl === undefined) {
-      throw new Error("GitHub rejected the review twice");
+      // GitHub rejects the whole review when one inline comment misses the diff. Keep every finding in the body instead.
+      const lines = rendered.comments.map((comment) => `- \`${comment.path}:${comment.line}\` ${comment.body}`);
+      const body = lines.length === 0 ? rendered.body : `${rendered.body}\n\nInline comments:\n\n${lines.join("\n")}`;
+      reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body, comments: [] });
+      if (reviewUrl === undefined) {
+        throw new Error("GitHub rejected the review twice");
+      }
     }
   }
+  // This reads the live labels again, so a one-way label that a person added since the first read still wins.
+  // Everything from here on uses this door. Only the review, which is already posted, can name the earlier one.
+  const finalDoor = await applyReviewDoor(host, info.number, door.door);
   // The factory's own verdict stays out of the review and the labels (R-FACTORY-008). Hidden markers hold it.
   await recordShadow(
     host,
     info.number,
-    shadowEntries({ review, door: door.door, paths: info.paths, tiers: config.tiers, headSha: info.headSha, reviewUrl, at: new Date().toISOString() }),
+    shadowEntries({ review, door: finalDoor, paths: info.paths, tiers: config.tiers, headSha: info.headSha, reviewUrl, at: new Date().toISOString() }),
   );
-  const humanReview = door.door === "one-way";
-  const edit = reviewEdit(info.labels, door.door, humanReview);
-  if (edit.add.length > 0 || edit.remove.length > 0) {
-    await host.prs.editLabels(info.number, edit);
-  }
   if (!info.agent || actionableFindings(review).length === 0) {
     return;
   }
-  if (addressDecision(door.door, info.addressRounds) === "needs-human") {
-    const handoff = needsHumanEdit([...info.labels, ...edit.add]);
-    if (handoff.add.length > 0) {
-      await host.prs.editLabels(info.number, handoff);
-    }
+  if (addressDecision(finalDoor, info.addressRounds) === "needs-human") {
+    await applyNeedsHuman(host, info.number);
     return;
   }
+  if (await dispatchRecorded(host, info.number, input.runId)) {
+    return;
+  }
+  // Dispatch first, then record it. A crash between the two can dispatch twice, and never skips the dispatch.
   await host.dispatch(WORKFLOW_FILES.address, { pr: String(info.number), review_run: input.runId });
+  await host.prs.commentHidden(info.number, writeMarker(DISPATCH_PREFIX, { runId: input.runId }));
 }
