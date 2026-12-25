@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { judge, STOP_SIGNALS, type StopSignal } from "../implement/outcome.ts";
 import { branchFor } from "../shared/branch.ts";
-import { implementAgent, implementClaim, implementNextRun } from "../implement/jobs.ts";
+import { implementClaim, implementNextRun } from "../implement/jobs.ts";
 import { prBody } from "../implement/pr-body.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
@@ -670,13 +670,13 @@ describe("the implementer's issue context for a Story", () => {
     assert.doesNotMatch(await issueInput(host), /<parent>/);
   });
 
-  it("fails the stage when a relationship read fails, instead of dropping the tag", async () => {
+  it("fails the claim when the read of the sibling Stories fails, and leaves the issue queued", async () => {
     const host = new FakeHost();
-    family(host);
-    const claimed = await implementClaim(host, config);
-    assert.ok(claimed.picked);
-    host.failRelationshipReads = true;
-    await assert.rejects(implementAgent(host, config, { issue: claimed.issue, notesFile: "notes.md", runDir: "/run/implement" }), /relationship read failed/);
+    const { story } = family(host);
+    // The queue doesn't read sub-issues of a Parent, so this fails only the read that builds the context.
+    host.issues.subIssues = (number) => (number === story ? Promise.resolve([]) : Promise.reject(new Error("the sub-issue read failed")));
+    await assert.rejects(implementClaim(host, config), /the sub-issue read failed/);
+    assert.deepEqual(host.issue(story).labels, [LABELS.implement]);
     assert.deepEqual(host.agentCalls, []);
   });
 });

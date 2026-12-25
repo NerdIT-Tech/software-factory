@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { addressAgent, addressPrepare, addressPublish, ADDRESS_REF, type AddressInput } from "./address-review/jobs.ts";
 import { compareShadow } from "./closeout/compare.ts";
 import { closeout } from "./closeout/jobs.ts";
-import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover, type RunResult } from "./implement/jobs.ts";
+import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover, type ClaimedIssue, type RunResult } from "./implement/jobs.ts";
 import { reviewAgent, reviewPrepare, reviewPublish, type PrInfo } from "./pr-review/jobs.ts";
 import { ReviewSchema } from "./pr-review/review-output.ts";
 import { requireEnv, setOutput } from "./shared/env.ts";
@@ -179,7 +179,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "implement:agent"(io, { host, config }) {
-    const result = await implementAgent(host, config, { issue: io.readJson("issue.json") as Issue, notesFile: io.path("notes.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
+    const result = await implementAgent(host, config, { issue: io.readJson("issue.json") as ClaimedIssue, notesFile: io.path("notes.md"), runDir: join(io.dir(), "run"), cwd: process.cwd() });
     io.writeJson("result.json", result);
     io.setOutput("commits", String(result.commits));
   },
