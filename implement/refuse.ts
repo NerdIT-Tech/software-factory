@@ -3,10 +3,12 @@
 
 import type { RepoConfig } from "../shared/config.ts";
 import type { LinkedIssue } from "../shared/host.ts";
+import { LABELS } from "../shared/labels.ts";
 import type { BrokenBlocker, RelationshipState } from "../shared/relationships.ts";
+import type { Approval } from "./approval.ts";
 import { commitTypeFor } from "./pr-body.ts";
 
-type RefusalReason = "parent" | "broken-dependency" | "unreadable-blocker" | "no-spec" | "not-implementable" | "open-pr" | "foreign-commits";
+type RefusalReason = "parent" | "broken-dependency" | "unreadable-blocker" | "no-spec" | "not-implementable" | "open-pr" | "foreign-commits" | "edited-after-queue" | "not-queued-by-person" | "unreadable-history";
 
 export interface Refusal {
   readonly reason: RefusalReason;
@@ -25,6 +27,8 @@ export interface Preflight {
   readonly branchAuthorEmails: readonly string[];
   /** The email the factory commits under. */
   readonly agentEmail: string;
+  /** Whether a person approved the text that the build would read, or why the factory can't tell. */
+  readonly approval: Approval | { readonly kind: "unreadable"; readonly cause: string };
 }
 
 /** Returns why the implementer must not start on this issue, or undefined when it may. */
@@ -51,6 +55,22 @@ export function refusalFor(input: Preflight, config: RepoConfig): Refusal | unde
       reason: "foreign-commits",
       detail: "The agent branch holds commits from someone else, and the factory won't overwrite them.",
     };
+  }
+  return approvalRefusal(input.approval);
+}
+
+const QUEUE_AGAIN = "A person must review the Spec and queue it again.";
+
+/** Returns why the text isn't approved, or undefined when a person queued it and nobody edited it since. */
+function approvalRefusal(approval: Preflight["approval"]): Refusal | undefined {
+  if (approval.kind === "edited") {
+    return { reason: "edited-after-queue", detail: `The issue, or its Parent, changed after a person queued it. ${QUEUE_AGAIN}` };
+  }
+  if (approval.kind === "unqueued") {
+    return { reason: "not-queued-by-person", detail: `No person's \`${LABELS.implement}\` label is on record for the issue. ${QUEUE_AGAIN}` };
+  }
+  if (approval.kind === "unreadable") {
+    return { reason: "unreadable-history", detail: `The read of the edit history failed (${approval.cause}), so the factory builds nothing. ${QUEUE_AGAIN}` };
   }
   return undefined;
 }
