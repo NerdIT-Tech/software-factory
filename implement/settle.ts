@@ -31,13 +31,16 @@ export async function settleParents(host: FactoryHost): Promise<string> {
     if (relationship.kind !== "parent" || relationship.stories.some((story) => story.state === "open")) continue;
     const done = relationship.stories.some((story) => story.closeReason === "completed");
     if (done) {
-      // Close first: a closed Parent is skipped, so a retry posts no second comment.
+      // Close first: a closed Parent is skipped, so a retry posts no second comment. A crash
+      // after the close leaves the Parent closed with no comment. A crash before the move leaves
+      // the Candidate or Blocked label too, and no retry repairs either.
       await host.issues.close(number);
       await moveParent(host, number, "parent-done");
       await host.issues.comment(number, doneComment(relationship.stories));
       settled.push(`#${number} closed`);
     } else if (await moveParent(host, number, "parent-dropped")) {
       // The Blocked stage is the mark: a Blocked Parent is skipped, so a retry posts no second comment.
+      // A crash between the move and the comment leaves a Blocked Parent with no comment.
       await host.issues.comment(number, droppedComment(relationship.stories));
       settled.push(`#${number} blocked`);
     }
