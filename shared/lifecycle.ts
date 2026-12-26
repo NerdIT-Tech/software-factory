@@ -7,8 +7,9 @@
 //
 // The stage of an issue always derives from its labels (see stageOf). Label and
 // stage names, and this table, match the other factories that share this base.
-// Rows for flows this factory leaves out (usage-limit parking, drift) stay for
-// that reason, though no job here reports their events.
+// The implement flow reports the usage-limit events. Rows for flows this
+// factory leaves out (drift) stay for that reason, though no job here reports
+// their events.
 
 import { LABELS } from "./labels.ts";
 

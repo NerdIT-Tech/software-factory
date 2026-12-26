@@ -73,7 +73,7 @@ The stage of an issue that the factory won't move forward on its own, because th
 _Avoid_: stuck, failed
 
 **Parked**:
-The mark on an issue that a usage limit paused. The issue keeps its stage, and the factory skips it until the limit resets. Its label is `agent: waiting`, a name that the factories sharing this base use. This factory doesn't park issues yet.
+The mark on an issue that a usage limit paused. The issue keeps its stage, and the factory skips it until the limit resets. Its label is `agent: waiting`, a name that the factories sharing this base use. The implementer's run parks an issue when it hits a usage limit, and `clearWaiting` in `shared/issue.ts` clears the mark.
 _Avoid_: waiting (reserve for an issue with a Blocker that isn't cleared), paused
 
 **Door**:
