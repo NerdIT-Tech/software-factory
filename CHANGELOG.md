@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.5](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.4...v0.4.5) (2026-12-26)
+
+
+### Features
+
+* **review:** add `applyHumanReview` to read live labels before it adds the label ([#294](https://github.com/NerdIT-Tech/software-factory/issues/294)) ([8318d22](https://github.com/NerdIT-Tech/software-factory/commit/8318d2214ec4e5b996d34bfe6f2379cd5d7d9bf2))
+
+
+### Bug Fixes
+
+* **address:** read live labels and head in `address:publish` before the push ([#295](https://github.com/NerdIT-Tech/software-factory/issues/295)) ([d470cd0](https://github.com/NerdIT-Tech/software-factory/commit/d470cd03f663f67ab9aad01f7b52d3240e3cf4ad))
+* **review:** read live labels and rerun safely in `review:publish` ([#291](https://github.com/NerdIT-Tech/software-factory/issues/291)) ([b03a840](https://github.com/NerdIT-Tech/software-factory/commit/b03a840f58c870c6fa67bafdd5d92bfb41738fe3))
+
 ## [0.4.4](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.3...v0.4.4) (2026-12-25)
 
 
