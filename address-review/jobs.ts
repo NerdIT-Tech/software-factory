@@ -98,9 +98,9 @@ export async function addressAgent(
   }
 }
 
-/** Reports whether the factory already posted an unedited comment that starts with `start` (R-FACTORY-008). */
-async function postedBefore(host: FactoryHost, number: number, start: string): Promise<boolean> {
-  return (await host.prs.comments(number)).some((comment) => comment.author === FACTORY_LOGIN && !comment.edited && comment.body.startsWith(start));
+/** Reports whether the factory already posted an unedited comment that starts with `start` and ends with `end` (R-FACTORY-008). */
+async function postedBefore(host: FactoryHost, number: number, start: string, end = ""): Promise<boolean> {
+  return (await host.prs.comments(number)).some((comment) => comment.author === FACTORY_LOGIN && !comment.edited && comment.body.startsWith(start) && comment.body.trimEnd().endsWith(end));
 }
 
 /**
@@ -110,8 +110,8 @@ async function postedBefore(host: FactoryHost, number: number, start: string): P
  * It reads the pull request once after the squash, so that a door label, a
  * close, or a new commit since the prepare job stops the push (R-FACTORY-002).
  * A rerun repeats nothing: a round whose trailer is already on the branch is
- * done, and a comment that the factory already posted for the round isn't
- * posted again (R-FACTORY-003).
+ * done, and a comment that the factory already posted for the round, or for this
+ * run when it stopped, isn't posted again (R-FACTORY-003).
  */
 export async function addressPublish(
   host: FactoryHost,
@@ -145,8 +145,10 @@ export async function addressPublish(
     if (reasons.length > 0) {
       if (live.state === "OPEN") await applyNeedsHuman(host, address.number);
       const stoppedStart = `The addresser stopped before it pushed the fix for round ${round}.`;
-      if (!(await postedBefore(host, address.number, stoppedStart))) {
-        await host.prs.comment(address.number, `${stoppedStart} ${reasons.join(" ")}\n\nRun: ${input.runUrl}`);
+      // A stop doesn't use up the round, so a later run can stop in the same round for another reason. A rerun keeps its run URL.
+      const run = `\n\nRun: ${input.runUrl}`;
+      if (!(await postedBefore(host, address.number, stoppedStart, run))) {
+        await host.prs.comment(address.number, `${stoppedStart} ${reasons.join(" ")}${run}`);
       }
       return;
     }
