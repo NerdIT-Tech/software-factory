@@ -24,3 +24,19 @@ const PATTERNS: readonly RegExp[] = MESSAGES.map((message) => new RegExp(START +
 export function isUsageLimit(text: string): boolean {
   return PATTERNS.some((pattern) => pattern.test(text));
 }
+
+/** Matches a line that starts with the message that names its reset time as epoch seconds after a `|`. */
+const RESET_LINE = new RegExp(`${START}(?:claude ai )?usage limit reached\\|(\\d+)`, "im");
+
+/**
+ * Returns the reset time of the first line that starts with a usage-limit
+ * message and names a time as `|<epoch seconds>`. Returns `undefined` when no
+ * such line exists. The message may name a time in other forms, which this
+ * function doesn't read, so it never guesses.
+ */
+export function usageLimitReset(text: string): Date | undefined {
+  const seconds = RESET_LINE.exec(text)?.[1];
+  if (seconds === undefined) return undefined;
+  const time = new Date(Number(seconds) * 1000);
+  return Number.isNaN(time.getTime()) ? undefined : time;
+}

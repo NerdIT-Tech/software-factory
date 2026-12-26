@@ -3,7 +3,7 @@
 // and leaves at least one commit.
 
 import type { IssueEvent } from "../shared/lifecycle.ts";
-import { isUsageLimit } from "../shared/usage-limit.ts";
+import { isUsageLimit, usageLimitReset } from "../shared/usage-limit.ts";
 
 /** The signals that mean the agent chose to stop, and why each one exists. */
 export const STOP_SIGNALS = {
@@ -18,7 +18,7 @@ export type Outcome =
   | { readonly kind: "complete" }
   | { readonly kind: "stopped"; readonly signal: StopSignal; readonly reason: string }
   | { readonly kind: "failed"; readonly reason: string }
-  | { readonly kind: "limit"; readonly reason: string };
+  | { readonly kind: "limit"; readonly resetsAt: Date | undefined };
 
 const COMPLETE = "<promise>COMPLETE</promise>";
 
@@ -70,14 +70,21 @@ export function judge(stdout: string, commitCount: number): Outcome {
     }
   }
   if (!emitted.has(COMPLETE)) {
-    const reason = reasonIn(stdout, "the run ended without a completion signal");
     // Test the whole output, because the CLI prints a limit message outside any reason tag.
-    return isUsageLimit(stdout) ? { kind: "limit", reason } : { kind: "failed", reason };
+    if (isUsageLimit(stdout)) {
+      return { kind: "limit", resetsAt: usageLimitReset(stdout) };
+    }
+    return { kind: "failed", reason: reasonIn(stdout, "the run ended without a completion signal") };
   }
   if (commitCount === 0) {
     return { kind: "failed", reason: "the run signaled completion but made no commits" };
   }
   return { kind: "complete" };
+}
+
+/** Writes `time` in UTC as `2023-11-14 22:13 UTC`. */
+function utc(time: Date): string {
+  return `${time.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 type OutcomeOf<K extends Outcome["kind"]> = Extract<Outcome, { readonly kind: K }>;
@@ -91,8 +98,11 @@ const OUTCOMES: { readonly [K in Outcome["kind"]]: { readonly event: IssueEvent;
   complete: { event: "pr-opened", describe: () => "The implementer finished." },
   stopped: { event: "stopped", describe: (outcome) => `The implementer stopped (${outcome.signal}: ${STOP_SIGNALS[outcome.signal]}). ${outcome.reason}` },
   failed: { event: "run-failed", describe: (outcome) => `The implementer failed. ${outcome.reason}` },
-  // With no resume flow, a usage limit costs an attempt like any failure.
-  limit: { event: "run-failed", describe: (outcome) => `The implementer hit a usage limit, which counts as a failed run. ${outcome.reason}` },
+  // A usage limit spends no attempt: the issue waits for the limit to reset.
+  limit: {
+    event: "limit-hit",
+    describe: (outcome) => `The implementer hit a usage limit. The issue is waiting for the limit to reset.${outcome.resetsAt === undefined ? "" : ` The limit resets at ${utc(outcome.resetsAt)}.`}`,
+  },
 };
 
 /** Returns the lifecycle event that follows a run. */

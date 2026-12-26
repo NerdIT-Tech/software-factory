@@ -76,6 +76,14 @@ export async function applyEvent(host: FactoryHost, number: number, event: Issue
   return planned;
 }
 
+/**
+ * Clears the Parked mark by reporting `limit-cleared`. It removes the Parked mark
+ * and changes no other label, so the issue continues from the stage that it kept.
+ */
+export async function clearWaiting(host: FactoryHost, number: number): Promise<Planned> {
+  return applyEvent(host, number, "limit-cleared");
+}
+
 const MAX_COMMENTS = 3;
 const MAX_COMMENT_LENGTH = 2000;
 

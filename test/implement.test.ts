@@ -6,7 +6,7 @@ import { branchFor } from "../shared/branch.ts";
 import { approvalOf } from "../implement/approval.ts";
 import { implementClaim, implementNextRun } from "../implement/jobs.ts";
 import { prBody } from "../implement/pr-body.ts";
-import { applyEvent, formatIssue } from "../shared/issue.ts";
+import { applyEvent, clearWaiting, formatIssue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
 import { promptPath } from "../shared/prompt.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
@@ -271,13 +271,100 @@ describe("the implement flow", () => {
     assert.equal(host.prStore.size, 0);
   });
 
-  it("counts a usage limit as a failed run", async () => {
-    const host = new FakeHost();
-    const number = queued(host);
-    host.script("implementer", () => "Claude AI usage limit reached|1700000000");
-    await runImplement(host, config, start);
-    assert.equal(stageOf(host.issue(number).labels), "Recovering");
-    assert.ok(!host.issue(number).labels.includes(LABELS.waiting));
+  describe("a usage limit", () => {
+    const LIMIT = "Claude AI usage limit reached|1700000000";
+
+    it("parks a first run's issue in the queue, spends no attempt, and dispatches no retry", async () => {
+      const host = new FakeHost();
+      const number = queued(host);
+      host.script("implementer", () => LIMIT);
+      await runImplement(host, config, start);
+      const { labels } = host.issue(number);
+      assert.equal(stageOf(labels), "Queued");
+      assert.ok(labels.includes(LABELS.waiting));
+      assert.ok(!labels.includes(LABELS.recovered));
+      assert.ok(!labels.includes(LABELS.blocked));
+      assert.deepEqual(host.takeDispatches(), []);
+    });
+
+    it("keeps the retry of a Retrying run", async () => {
+      const host = new FakeHost();
+      const number = queued(host, "Make the widget fast", [LABELS.recovered]);
+      host.script("implementer", () => LIMIT);
+      await runImplement(host, config, dispatched);
+      const { labels } = host.issue(number);
+      assert.equal(stageOf(labels), "Recovering");
+      assert.ok(labels.includes(LABELS.waiting));
+      assert.ok(labels.includes(LABELS.recovered));
+      assert.doesNotMatch(host.issue(number).comments.at(-1) ?? "", /retries once/);
+      assert.deepEqual(host.takeDispatches(), []);
+    });
+
+    it("leaves the issue Parked after two limits with a clear between them", async () => {
+      const host = new FakeHost();
+      const number = queued(host);
+      host.script("implementer", () => LIMIT, () => LIMIT);
+      await runImplement(host, config, start);
+      await clearWaiting(host, number);
+      await runImplement(host, config, dispatched);
+      assert.equal(host.agentCalls.length, 2);
+      const { labels } = host.issue(number);
+      assert.equal(stageOf(labels), "Queued");
+      assert.ok(labels.includes(LABELS.waiting));
+      assert.ok(!labels.includes(LABELS.blocked));
+    });
+
+    it("says that the run hit a limit and gives the reset time in UTC", async () => {
+      const host = new FakeHost();
+      const number = queued(host);
+      host.script("implementer", () => LIMIT);
+      await runImplement(host, config, start);
+      const comment = host.issue(number).comments.at(-1) ?? "";
+      assert.match(comment, /hit a usage limit/);
+      assert.match(comment, /2023-11-14 22:13 UTC/);
+      assert.match(comment, /Run: /);
+      assert.doesNotMatch(comment, /failed|retries once/);
+    });
+
+    it("gives no time when the output names none", async () => {
+      const host = new FakeHost();
+      const number = queued(host);
+      host.script("implementer", () => "Claude AI usage limit reached");
+      await runImplement(host, config, start);
+      const comment = host.issue(number).comments.at(-1) ?? "";
+      assert.match(comment, /hit a usage limit/);
+      assert.doesNotMatch(comment, /UTC|\d{4}-\d{2}-\d{2}/);
+    });
+
+    it("makes the queue skip a Parked issue and take the next one", async () => {
+      const host = new FakeHost();
+      const parked = queued(host, "Parked", [LABELS.waiting]);
+      const later = queued(host, "Later");
+      assert.equal((await implementNextRun(host, config)).count, 1);
+      host.takeDispatches();
+      const claimed = await implementClaim(host, config);
+      assert.ok(claimed.picked && claimed.issue.number === later);
+      assert.ok(host.issue(parked).labels.includes(LABELS.waiting));
+    });
+  });
+
+  describe("clearWaiting", () => {
+    it("lets the next claim pick a Parked Queued issue and changes no other label", async () => {
+      const host = new FakeHost();
+      const number = queued(host, "Parked", [LABELS.waiting]);
+      await clearWaiting(host, number);
+      assert.deepEqual(host.issue(number).labels, [LABELS.implement]);
+      const claimed = await implementClaim(host, config);
+      assert.ok(claimed.picked && claimed.issue.number === number);
+    });
+
+    it("keeps `recovered` on a Parked Recovering issue", async () => {
+      const host = new FakeHost();
+      const number = queued(host, "Parked", [LABELS.recovered, LABELS.waiting]);
+      await clearWaiting(host, number);
+      assert.deepEqual([...host.issue(number).labels].sort(), [LABELS.implement, LABELS.recovered].sort());
+      assert.equal(stageOf(host.issue(number).labels), "Recovering");
+    });
   });
 
   it("counts a crashed agent job as a failed run", async () => {
