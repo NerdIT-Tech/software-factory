@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { LABELS } from "./labels.ts";
 import { EVENT_ACTOR, STAGES, transition, type IssueEvent, type Stage } from "./lifecycle.ts";
 
 type Outcome = Stage | "illegal";
@@ -199,4 +200,29 @@ for (const event of Object.keys(EVENT_ACTOR) as IssueEvent[]) {
       }
     });
   }
+}
+
+/**
+ * The label edits of the usage-limit events, stated by hand. Each stage that the event leaves alone
+ * only gains or loses the Parked mark. No edit touches `recovered`, so a limit never spends the retry.
+ */
+const PARK = { add: [LABELS.waiting], remove: [] };
+const PARK_RUN = { add: [LABELS.implement, LABELS.waiting], remove: [LABELS.inProgress] };
+const UNPARK = { add: [], remove: [LABELS.waiting] };
+const LIMIT_EDITS: readonly (readonly [IssueEvent, Stage, { readonly add: readonly string[]; readonly remove: readonly string[] }])[] = [
+  ["limit-hit", "NeedsSpec", PARK],
+  ["limit-hit", "Respeccing", PARK],
+  ["limit-hit", "Queued", PARK],
+  ["limit-hit", "InProgress", PARK_RUN],
+  ["limit-hit", "Recovering", PARK],
+  ["limit-hit", "Retrying", PARK_RUN],
+  ...STAGES.map((stage) => ["limit-cleared", stage, UNPARK] as const),
+];
+
+for (const [event, stage, edit] of LIMIT_EDITS) {
+  test(`${event} at ${stage}: adds ${edit.add.join(", ") || "nothing"} and removes ${edit.remove.join(", ") || "nothing"}`, () => {
+    const row = transition(stage, event);
+    assert.ok(row !== undefined);
+    assert.deepEqual({ add: row.add, remove: row.remove }, edit);
+  });
 }

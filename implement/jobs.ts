@@ -6,7 +6,7 @@
 //   recover  default token, no model: the agent job itself died
 //   next     default token, no model: dispatch another run while issues are queued
 //
-// A failed run retries once (the next job dispatches it), then blocks the issue.
+// A failed run retries once (the next job dispatches it), then blocks the issue. A usage limit parks the issue instead and spends no attempt.
 
 import { join } from "node:path";
 import { branchFor } from "../shared/branch.ts";
@@ -159,7 +159,7 @@ export async function implementPublish(
   }
   if (outcome.kind !== "complete") {
     const planned = await applyEvent(host, issue.number, eventFor(outcome));
-    const next = planned.to === "Recovering" ? " The factory retries once." : "";
+    const next = planned.to === "Recovering" && outcome.kind !== "limit" ? " The factory retries once." : "";
     await host.issues.comment(issue.number, `${describeOutcome(outcome)}${next}\n\nRun: ${input.runUrl}`);
     return;
   }
