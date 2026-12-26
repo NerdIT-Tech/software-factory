@@ -149,9 +149,9 @@ describe("the address flow", () => {
     }
 
     /** Runs the publish job again, with the addresser's commit back in the local ref as it stays in the workflow. */
-    async function rerun(host: FakeHost, input: AddressInput, files: Record<string, string> = { "docs/guide.md": "fixed" }): Promise<void> {
+    async function rerun(host: FakeHost, input: AddressInput, files: Record<string, string> = { "docs/guide.md": "fixed" }, runUrl = RUN_URL): Promise<void> {
       host.commit(ADDRESS_REF, `docs: fix review findings\n\n${input.trailer}`, files);
-      await addressPublish(host, config, { input, stdout: "<promise>COMPLETE</promise>", committed: true, runUrl: RUN_URL });
+      await addressPublish(host, config, { input, stdout: "<promise>COMPLETE</promise>", committed: true, runUrl });
     }
 
     const stops: readonly { readonly name: string; readonly change: (host: FakeHost, pr: number) => void; readonly pattern: RegExp; readonly handoff: boolean }[] = [
@@ -196,6 +196,25 @@ describe("the address flow", () => {
         assert.equal(host.pr(pr).comments.length, before + 1);
       });
     }
+
+    it("comments again when a later run stops in the same round for another reason", async () => {
+      const host = new FakeHost();
+      const { pr, input } = await roundWith(host, (number) => { host.commit(host.pr(number).branch, "docs: a person's fix", { "docs/other.md": "mine" }, "someone@example.invalid"); });
+      assert.match(lastComment(host, pr), /branch changed/);
+      const comments = host.pr(pr).comments.length;
+      host.addLabel(pr, LABELS.doorOneWay, { login: "a-person", person: true });
+      const next = { ...input, headSha: (await host.prs.view(pr)).headSha };
+      // The second run's link starts with the first run's link, so a match on part of a link would hide the comment.
+      const nextUrl = `${RUN_URL}2`;
+      await rerun(host, next, undefined, nextUrl);
+      assert.equal(host.pr(pr).comments.length, comments + 1);
+      assert.match(lastComment(host, pr), /round 1\. The pull request is a one-way door\./);
+      await rerun(host, next, undefined, nextUrl);
+      assert.equal(host.pr(pr).comments.length, comments + 1);
+      await rerun(host, input);
+      assert.equal(host.pr(pr).comments.length, comments + 1);
+      assert.equal(addressPushes(host).length, 0);
+    });
 
     it("states every reason that applies in one comment", async () => {
       const host = new FakeHost();
