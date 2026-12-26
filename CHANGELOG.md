@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.6](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.5...v0.4.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* **address:** comment on every run that stops before the push ([#298](https://github.com/NerdIT-Tech/software-factory/issues/298)) ([5b2d5fd](https://github.com/NerdIT-Tech/software-factory/commit/5b2d5fd21eb248eaf631933b6ba7835584506667))
+
 ## [0.4.5](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.4...v0.4.5) (2026-12-26)
 
 
