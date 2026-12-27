@@ -56,6 +56,10 @@ _Avoid_: requirements, boundary
 The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes. A Spec with Stories also uses the Story template, which defines the sections of each Story. The Parent keeps only the sections that its Stories share.
 _Avoid_: spec format, spec schema
 
+**Behavior change**:
+A difference in the result that a user of the repository sees in some situation, before and after a change. Adding, changing, or removing behavior counts, and so does fixing a bug that a user can see. A refactor doesn't.
+_Avoid_: new behavior, new feature
+
 **Behavior criterion**:
 An acceptance criterion that states one expected behavior: the situation, the action, and the result that a user sees. The other acceptance criteria are checks, such as a command that must pass.
 _Avoid_: scenario, requirement
