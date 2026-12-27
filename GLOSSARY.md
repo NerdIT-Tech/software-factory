@@ -81,11 +81,11 @@ A test that checks one module through its own interface.
 _Avoid_: small test
 
 **Test author**:
-The run that writes the behavior and integration tests before the code exists.
+The Factory role that writes the behavior and integration tests before the code exists. It runs only when the Spec has a case for it.
 _Avoid_: tester, QA
 
 **Code author**:
-The run that writes the production code and its unit tests, test-first.
+The implementer's run, which writes the production code and its unit tests, test-first. When no test author runs, it writes every test.
 _Avoid_: coder, developer
 
 **Issue type**:
