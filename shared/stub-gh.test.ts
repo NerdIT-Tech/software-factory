@@ -25,6 +25,14 @@ describe("the stub gh", () => {
     ]);
   });
 
+  it("records a large multi-byte standard input exactly", async () => {
+    const input = "x" + "é".repeat(400000);
+    const { calls } = await withStubGh([{ args: ["api", "--input", "-"] }], async () => {
+      await gh(["api", "--input", "-"], { input });
+    });
+    assert.deepEqual(calls, [{ args: ["api", "--input", "-"], input }]);
+  });
+
   it("records the GH_TOKEN that each call receives, apart from its arguments and standard input", async () => {
     const ambient = process.env["GH_TOKEN"];
     delete process.env["GH_TOKEN"];

@@ -40,7 +40,8 @@ const path = require("node:path");
 (async () => {
   const dir = __dirname;
   let input = "";
-  for await (const chunk of process.stdin) input += chunk.toString("utf8");
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) input += chunk;
   const args = process.argv.slice(2);
   const plan = JSON.parse(fs.readFileSync(path.join(dir, "plan.json"), "utf8"));
   const usedFile = path.join(dir, "used.json");
