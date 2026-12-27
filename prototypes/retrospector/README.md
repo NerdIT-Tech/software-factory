@@ -11,3 +11,6 @@ retrospector prompt and its output look like?
   Improvements (`synthetic-improvements.json`) to test `seenAgain`.
 
 Each run holds the digest, the raw output, the Keep record, and any Improvements.
+
+The runs named `-v2` use the final draft, after the maintainer's review. The
+other runs used the first draft, which is in this branch's first commit.

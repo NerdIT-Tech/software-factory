@@ -63,7 +63,7 @@ rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 // The base as installed when the issue closed.
 sh("git", ["fetch", "-q", "origin", "main"]);
 const sha = sh("git", ["rev-list", "-1", `--before=${closed}`, "origin/main"]).trim();
-const files = sh("git", ["ls-tree", "-r", "--full-tree", "--name-only", sha]).trim().split("\n").filter((f) => /^(prompts\/|CHANGELOG\.md$|\.factory\/config\.ts$|skills\/(write-spec|review-change|writing-standard)\/)/.test(f));
+const files = sh("git", ["ls-tree", "-r", "--full-tree", "--name-only", sha]).trim().split("\n").filter((f) => /^(prompts\/|CHANGELOG\.md$|\.factory\/config\.ts$|skills\/|(shared|spec|implement|pr-review|address-review|closeout|setup)\/.*\.ts$|[a-z]+\.ts$)/.test(f) && !f.endsWith('.test.ts'));
 for (const f of files) { const p = join(out, "evidence", f.startsWith(".factory") ? "config" : "base", f); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, sh("git", ["show", `${sha}:${f}`])); }
 const version = JSON.parse(sh("git", ["show", `${sha}:package.json`])).version;
 gaps.push("No Run record exists for any run on this issue (they predate Run records), so turns, tokens, durations, and the base version of each stage are unknown.");
@@ -71,6 +71,8 @@ if (!comparison) gaps.push("No merge comparison exists for the factory pull requ
 const merge = !comparison ? ["not graded", "no comparison was recorded"] : comparison.outcome === "no-verdict" ? ["not graded", "the comparison is `no-verdict`: no person's decision came before the shadow verdict showed"] : [{ match: "good", "cautious-miss": "mixed", "unsafe-miss": "poor" }[comparison.outcome], `the comparison is \`${comparison.outcome}\``];
 const existing = existingFile ? JSON.parse(readFileSync(existingFile, "utf8")) : [];
 existing.forEach((e, i) => { put(`improvements/${i + 1}.md`, `# ${e.title}\n\n${e.body}`, `existing Improvement (${e.target}, ${e.state}): ${e.title}`, e.url); });
+const others = api("issues?state=all&per_page=100").filter((i) => !i.pull_request && i.number !== Number(issueNo) && i.created_at < closed && (i.closed_at === null || i.closed_at > closed)).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)).slice(0, 100);
+others.forEach((i) => existing.push({ url: i.html_url, title: i.title, listOnly: true }));
 const meta = { issue: Number(issueNo), title: issue.title, url: issue.html_url, version, index, codeGrades: { mergeRecommendation: { value: merge[0], reason: merge[1], url: comparison?.url }, runCost: { value: "not graded", reason: "no Run records exist" } }, existing };
 writeFileSync(join(out, "meta.json"), JSON.stringify(meta, null, 2));
 const digest = `# Digest for issue #${issueNo}: ${issue.title}
@@ -103,7 +105,13 @@ None. See "Gaps".
 
 ## Existing Improvements
 
-${existing.length ? existing.map((e, i) => `- ${e.url} (${e.target}, ${e.state}): ${e.title}. Text: \`improvements/${i + 1}.md\``).join("\n") : "None."}
+${existing.some((e) => !e.listOnly) ? existing.filter((e) => !e.listOnly).map((e, i) => `- ${e.url} (${e.target}, ${e.state}): ${e.title}. Text: \`improvements/${i + 1}.md\``).join("\n") : "None."}
+
+## Other open issues
+
+People or the specifier filed these. Only the titles are here.
+
+${existing.filter((e) => e.listOnly).map((e) => `- ${e.url}: ${e.title}`).join("\n")}
 
 ## Evidence files
 
