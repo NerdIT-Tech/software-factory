@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.10](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.9...v0.4.10) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** build the specifier's scope rules from the area table ([#314](https://github.com/NerdIT-Tech/software-factory/issues/314)) ([5f66ee9](https://github.com/NerdIT-Tech/software-factory/commit/5f66ee93ed553042467628683c608c36a218e3bc))
+
 ## [0.4.9](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.8...v0.4.9) (2026-12-27)
 
 
