@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import { splitNote } from "../spec/apply-comment.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
+import { applyEvent } from "../shared/issue.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
 import { STORY_MARKER } from "../shared/relationships.ts";
 import { specAgent, specApply, specBlocked, specFetch, type ScopedSpec, type SpecResult } from "../spec/jobs.ts";
@@ -1379,5 +1380,160 @@ describe("specApply when a person edits the issue during the run", () => {
     assert.equal(host.issue(number).comments.length, first.comments);
     assert.equal(host.issueStore.size, first.count);
     assert.deepEqual(snapshot(host, decoy), before);
+  });
+});
+
+describe("a usage limit in the spec flow", () => {
+  const HOST_ERROR = (message: string) => `claude-code exited with code 1:\n${message}`;
+  const LIMIT = HOST_ERROR("Claude AI usage limit reached|1700000000");
+  const throwing = (message: string) => () => {
+    throw new Error(message);
+  };
+  const SPEC_TRIGGER = (number: number) => ({ eventName: "issues" as const, eventLabel: LABELS.spec, issue: number });
+
+  async function limitResult(host: FakeHost, number: number, message = LIMIT): Promise<{ issue: Awaited<ReturnType<typeof host.issues.view>>; result: SpecResult }> {
+    host.script("specifier", throwing(message));
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
+    return { issue: fetched.issue, result };
+  }
+
+  it("parks the issue at NeedsSpec with one comment, no attempt spent, and no dispatch", async () => {
+    const { host, number } = setup();
+    host.script("specifier", throwing(LIMIT));
+    await runSpec(host, config, SPEC_TRIGGER(number));
+    const { labels, comments } = host.issue(number);
+    assert.equal(stageOf(labels), "NeedsSpec");
+    assert.ok(labels.includes(LABELS.waiting));
+    assert.ok(!labels.includes(LABELS.recovered));
+    assert.ok(!labels.includes(LABELS.blocked));
+    assert.deepEqual(host.takeDispatches(), []);
+    assert.equal(comments.length, 1);
+    assert.match(comments[0] ?? "", /usage limit/);
+    assert.doesNotMatch(comments[0] ?? "", /failed|retries once/);
+  });
+
+  it("keeps a Respeccing issue at Respeccing and parks it", async () => {
+    const { host, number } = setup([LABELS.recovered]);
+    host.script("specifier", throwing(LIMIT));
+    await runSpec(host, config, { eventName: "workflow_dispatch", issue: number });
+    const { labels } = host.issue(number);
+    assert.equal(stageOf(labels), "Respeccing");
+    assert.ok(labels.includes(LABELS.waiting));
+    assert.ok(!labels.includes(LABELS.blocked));
+    assert.deepEqual(host.takeDispatches(), []);
+  });
+
+  it("gives the reset time in UTC, and the time survives a JSON round trip of the result", async () => {
+    const { host, number } = setup();
+    const { issue, result } = await limitResult(host, number);
+    await specApply(host, { issue, result: JSON.parse(JSON.stringify(result)) as SpecResult });
+    assert.match(host.issue(number).comments.at(-1) ?? "", /2023-11-14 22:13 UTC/);
+  });
+
+  it("names no time when the message names none", async () => {
+    const { host, number } = setup();
+    const { issue, result } = await limitResult(host, number, HOST_ERROR("Claude AI usage limit reached"));
+    await specApply(host, { issue, result });
+    const comment = host.issue(number).comments.at(-1) ?? "";
+    assert.match(comment, /usage limit/);
+    assert.doesNotMatch(comment, /UTC|\d{4}-\d{2}-\d{2}/);
+    assert.equal(comment, "The specifier hit a usage limit. The Spec request is waiting for the limit to reset.");
+  });
+
+  it("returns a limit result with no problems and the reset time as an ISO string", async () => {
+    const { host, number } = setup();
+    const { result } = await limitResult(host, number);
+    assert.deepEqual(result, { ok: false, problems: [], limit: { resetsAt: "2023-11-14T22:13:20.000Z" } });
+  });
+
+  it("returns a limit result with an empty limit when the message names no time", async () => {
+    const { host, number } = setup();
+    const { result } = await limitResult(host, number, HOST_ERROR("Claude AI usage limit reached"));
+    assert.deepEqual(result, { ok: false, problems: [], limit: {} });
+  });
+
+  it("writes the whole comment, with the reset time", async () => {
+    const { host, number } = setup();
+    const { issue, result } = await limitResult(host, number);
+    await specApply(host, { issue, result });
+    assert.deepEqual(host.issue(number).comments, ["The specifier hit a usage limit. The Spec request is waiting for the limit to reset. The limit resets at 2023-11-14 22:13 UTC."]);
+  });
+
+  it("adds the mark on a rerun after the label edit failed once following the comment", async () => {
+    const { host, number } = setup();
+    const { issue, result } = await limitResult(host, number);
+    const edit = host.issues.editLabels.bind(host.issues);
+    let failures = 1;
+    host.issues.editLabels = async (target, change) => {
+      if (failures-- > 0) throw new Error("the label edit failed");
+      await edit(target, change);
+    };
+    await assert.rejects(specApply(host, { issue, result }), /the label edit failed/);
+    assert.equal(host.issue(number).comments.length, 1);
+    assert.ok(!host.issue(number).labels.includes(LABELS.waiting));
+    await specApply(host, { issue, result });
+    assert.ok(host.issue(number).labels.includes(LABELS.waiting));
+  });
+
+  it("holds one comment and one mark when the apply job runs twice on one limit result", async () => {
+    const { host, number } = setup();
+    const { issue, result } = await limitResult(host, number);
+    await specApply(host, { issue, result });
+    await specApply(host, { issue, result });
+    assert.equal(host.issue(number).comments.length, 1);
+    assert.equal(host.issue(number).labels.filter((label) => label === LABELS.waiting).length, 1);
+  });
+
+  it("runs the specifier again after limit-cleared, and the issue reaches Specced", async () => {
+    const { host, number } = setup();
+    host.script("specifier", throwing(LIMIT), reply(GOOD));
+    await runSpec(host, config, SPEC_TRIGGER(number));
+    await applyEvent(host, number, "limit-cleared");
+    await runSpec(host, config, { eventName: "workflow_dispatch", issue: number });
+    assert.equal(host.agentCalls.length, 2);
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+  });
+
+  it("skips a marked issue in the fetch job, and the specifier doesn't run", async () => {
+    const { host, number } = setup([LABELS.waiting]);
+    host.script("specifier", reply(GOOD));
+    await runSpec(host, config, { eventName: "workflow_dispatch", issue: number });
+    assert.equal(host.agentCalls.length, 0);
+    assert.equal(stageOf(host.issue(number).labels), "NeedsSpec");
+  });
+
+  it("counts a thrown error that quotes a limit message mid-line as an ordinary failure", async () => {
+    const { host, number } = setup();
+    host.script("specifier", throwing("the run said: Claude AI usage limit reached|1700000000"));
+    await runSpec(host, config, SPEC_TRIGGER(number));
+    const { labels } = host.issue(number);
+    assert.equal(stageOf(labels), "Respeccing");
+    assert.ok(!labels.includes(LABELS.waiting));
+    assert.equal(host.takeDispatches().length, 1);
+  });
+
+  it("counts a returned output with no usable Spec as an ordinary failure, even with a limit message on its own line", async () => {
+    const { host, number } = setup();
+    host.script("specifier", () => "Claude AI usage limit reached|1700000000");
+    await runSpec(host, config, SPEC_TRIGGER(number));
+    const { labels } = host.issue(number);
+    assert.equal(stageOf(labels), "Respeccing");
+    assert.ok(!labels.includes(LABELS.waiting));
+    assert.equal(host.takeDispatches().length, 1);
+  });
+
+  it("writes nothing for a limit result when the issue has left the spec stages", async () => {
+    for (const labels of [[LABELS.implement], [LABELS.blocked], [LABELS.candidate]]) {
+      const host = new FakeHost();
+      const number = host.addIssue({ title: "Make the widget fast", body: "it is slow", labels: [LABELS.spec] });
+      const { issue, result } = await limitResult(host, number);
+      host.issue(number).labels = labels;
+      await specApply(host, { issue, result });
+      assert.deepEqual(host.issue(number).labels, labels);
+      assert.deepEqual(host.issue(number).comments, []);
+      assert.deepEqual(host.takeDispatches(), []);
+    }
   });
 });

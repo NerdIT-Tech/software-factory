@@ -18,13 +18,14 @@ import { moveOnce } from "../shared/move.ts";
 import { storiesOf } from "../shared/relationships.ts";
 import { stripScopeSuffixes } from "../shared/scope-suffix.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
+import { isUsageLimit, usageLimitReset } from "../shared/usage-limit.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { isSplitFrom, specCommentText, splitNote } from "./apply-comment.ts";
 import { planLinks, writeLinks, type Link } from "./links.ts";
 import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
 import { openStories } from "./stories.ts";
-import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult } from "./steps.ts";
+import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult, type UsageLimit } from "./steps.ts";
 
 export type { ScopedSpec, SpecResult };
 
@@ -76,14 +77,24 @@ async function storiesMovedOn(host: FactoryHost, number: number): Promise<{ numb
   return moved;
 }
 
-/** The agent job: runs the specifier and checks its output. A runner error becomes a problem. */
+/**
+ * The agent job: runs the specifier and checks its output. A runner error
+ * becomes a problem, except an error that carries a usage-limit message: that
+ * becomes a `limit` result with no problems. Only a thrown error counts, so a
+ * specifier that returns output that quotes a limit message hit no limit.
+ */
 export async function specAgent(host: FactoryHost, config: RepoConfig, input: { readonly issue: Issue; readonly relatedIssues: string; readonly runDir: string; readonly cwd?: string }): Promise<SpecResult> {
   const prepared = await prepareGroup.run(host, { config, issue: input.issue, relatedIssues: input.relatedIssues, runDir: input.runDir, ...(input.cwd === undefined ? {} : { cwd: input.cwd }) });
   try {
     return await checkGroup.run(host, prepared);
   } catch (error) {
     const cause = error instanceof StepError ? error.cause : error;
-    return { ok: false, problems: [cause instanceof Error ? cause.message : String(cause)] };
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (isUsageLimit(message)) {
+      const resetsAt = usageLimitReset(message);
+      return { ok: false, problems: [], limit: resetsAt === undefined ? {} : { resetsAt: resetsAt.toISOString() } };
+    }
+    return { ok: false, problems: [message] };
   }
 }
 
@@ -105,6 +116,17 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   // At Specced, a failed result needs no retry either, because a person already has a Spec.
   if (stage !== "NeedsSpec" && stage !== "Respeccing" && stage !== "Specced") {
     console.log(`Skipping: issue #${issue.number} is at stage ${stage}.`);
+    return;
+  }
+  if (result.limit !== undefined) {
+    // At Specced a person already has a Spec, so a limit needs no pause.
+    if (stage !== "Specced" && !current.labels.includes(LABELS.waiting)) {
+      // The comment comes first and the mark last, so the mark shows that the move is finished.
+      // A run that stops between the two writes leaves no mark, so a rerun posts the comment again and adds the mark, and the reader never misses the reason.
+      // A run that finds the mark writes nothing (R-FACTORY-003).
+      await host.issues.comment(issue.number, limitComment(result.limit));
+      await applyEvent(host, issue.number, "limit-hit");
+    }
     return;
   }
   if (!result.ok || first === undefined) {
@@ -203,6 +225,18 @@ export async function specBlocked(host: FactoryHost, input: { readonly issueNumb
     runUrl: input.runUrl,
     comment: (to) => failureComment(to, reasons),
   });
+}
+
+/** Writes `time` in UTC as `2023-11-14 22:13 UTC`. */
+function utc(time: Date): string {
+  return `${time.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** The comment for a usage limit: the request waits, and the limit spends no attempt. */
+function limitComment(limit: UsageLimit): string {
+  const resets = limit.resetsAt === undefined ? undefined : new Date(limit.resetsAt);
+  const time = resets === undefined || Number.isNaN(resets.getTime()) ? "" : ` The limit resets at ${utc(resets)}.`;
+  return `The specifier hit a usage limit. The Spec request is waiting for the limit to reset.${time}`;
 }
 
 /** The comment for a failed spec run: the first failure retries once, and the second hands the issue to a person. */
