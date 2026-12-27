@@ -20,6 +20,14 @@ _Avoid_: global config, defaults
 The `.factory/` directory in one repository, which holds that repository's settings for the Factory base: tiers, door rules, commands, and prompt context. It imports from the base only through the contract and testing entry points.
 _Avoid_: settings, factory config
 
+**Adopter**:
+A person who runs the factory on their own repository and writes its Repository config. An Adopter sees only the Published surface.
+_Avoid_: implementer (reserve for the Factory role), maintainer, customer
+
+**Maintainer**:
+A person who changes the Factory base in this repository.
+_Avoid_: owner, adopter
+
 **Factory role**:
 One kind of agent that the factory runs, such as the specifier, implementer, reviewer, or addresser. Each has a Role contract, a model, an effort level, and a spend limit.
 _Avoid_: agent (reserve for the running process), persona
@@ -81,8 +89,12 @@ A label on a pull request that says how hard the change is to reverse after rele
 _Avoid_: risk level, severity
 
 **Published surface**:
-What a user of the factory writes, runs, or loads from a release: the fields and callbacks of a Repository config, the location of its file, the `software-factory` command and each Job's declared interface, the package manifest, the role prompts, and the Skills. A user is a person who maintains an adopting repository or who loads the Skills locally. Adding, removing, or changing any of it is a one-way Door. A change that no user can see isn't part of it. A one-way change isn't always a breaking change: only a removal, a rename, or an incompatible change is breaking.
+What a user of the factory writes, runs, or loads from a release: the fields and callbacks of a Repository config, the location of its file, the `software-factory` command and each Job's declared interface, the Test support, the package manifest, the role prompts, and the Skills. A user is an Adopter or a person who loads the Skills locally. Adding, removing, or changing any of it is a one-way Door. A change that no user can see isn't part of it. A one-way change isn't always a breaking change: only a removal, a rename, or an incompatible change is breaking.
 _Avoid_: public API, contract (reserve it for the contract entry point and the Role contract), user surface
+
+**Test support**:
+What the Factory base publishes so that an adopting repository can test its Repository config by running Flows without GitHub or a model. It covers only behavior that depends on the Repository config. What the base uses only to test itself isn't part of it.
+_Avoid_: test harness, test utilities, mocks
 
 **Trust ladder**:
 The ordered Rungs that a Slice climbs as people step back from execution. The Factory base defines the Rungs, and a Repository config can hold a Slice lower than the base allows, never higher.
