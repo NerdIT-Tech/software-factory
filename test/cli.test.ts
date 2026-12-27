@@ -129,6 +129,51 @@ describe("the gate job", () => {
   });
 });
 
+describe("the gate job entry", () => {
+  /** Runs the gate through the job entry and returns its `go` output. */
+  async function go(env: Record<string, string>): Promise<string | undefined> {
+    const file = join(mkdtempSync(join(tmpdir(), "cli-gate-")), "out");
+    const full = { GITHUB_REPOSITORY: "owner/name", ...env, GITHUB_OUTPUT: file };
+    await runJob("gate", createIo(MANIFEST.gate, full), { host: new FakeHost(), config: fixtureConfig });
+    return /^go=(.*)$/m.exec(readFileSync(file, "utf8"))?.[1];
+  }
+
+  const implement = { FLOW: "implement" };
+  const spec = { FLOW: "spec" };
+
+  it("opens the implement gate for a closed issue with no label", async () => {
+    assert.equal(await go({ ...implement, EVENT_NAME: "issues", EVENT_ACTION: "closed", EVENT_LABEL: "" }), "true");
+  });
+
+  it("opens the implement gate for a closed issue with an unrelated label", async () => {
+    assert.equal(await go({ ...implement, EVENT_NAME: "issues", EVENT_ACTION: "closed", EVENT_LABEL: "bug" }), "true");
+  });
+
+  it("opens the implement gate for a schedule", async () => {
+    assert.equal(await go({ ...implement, EVENT_NAME: "schedule" }), "true");
+  });
+
+  it("opens the implement gate for the trigger label", async () => {
+    assert.equal(await go({ ...implement, EVENT_NAME: "issues", EVENT_ACTION: "labeled", EVENT_LABEL: LABELS.implement }), "true");
+  });
+
+  it("keeps the implement gate shut for another label", async () => {
+    assert.equal(await go({ ...implement, EVENT_NAME: "issues", EVENT_ACTION: "labeled", EVENT_LABEL: "bug" }), "false");
+  });
+
+  it("opens the implement gate for the trigger label when no action is given", async () => {
+    assert.equal(await go({ ...implement, EVENT_NAME: "issues", EVENT_LABEL: LABELS.implement }), "true");
+  });
+
+  it("keeps the spec gate shut for a closed issue", async () => {
+    assert.equal(await go({ ...spec, EVENT_NAME: "issues", EVENT_ACTION: "closed", EVENT_LABEL: "" }), "false");
+  });
+
+  it("keeps the spec gate shut for a schedule", async () => {
+    assert.equal(await go({ ...spec, EVENT_NAME: "schedule" }), "false");
+  });
+});
+
 describe("the package manifest", () => {
   const manifest = JSON.parse(readFileSync(join(base, "package.json"), "utf8")) as {
     exports: Record<string, string>;

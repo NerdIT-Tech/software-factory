@@ -53,7 +53,7 @@ export const SHARED_RUNNER = { GITHUB_REPOSITORY: requiredRunnerVariable } as co
 
 export const MANIFEST = {
   gate: {
-    env: { FLOW: requiredInput({ oneOf: ["spec", "implement"] }), EVENT_NAME: requiredInput(), EVENT_LABEL: optionalInput() },
+    env: { FLOW: requiredInput({ oneOf: ["spec", "implement"] }), EVENT_NAME: requiredInput(), EVENT_LABEL: optionalInput(), EVENT_ACTION: optionalInput() },
     runner: { GITHUB_OUTPUT: optionalRunnerVariable },
     outputs: ["go"],
     reads: {},

@@ -194,9 +194,16 @@ const FLOW_TRIGGER: Record<Flow, string> = {
  * adds its label, or from a manual dispatch. The factory dispatches a flow
  * itself to retry, because a label edit made with the default workflow token
  * doesn't trigger a workflow. An empty label, as a workflow passes for an
- * event with none, counts as none.
+ * event with none, counts as none. The implement flow also starts when any
+ * issue closes, whatever the label or the close reason, and on a schedule.
+ * When `eventAction` is absent, the answer is the one that an event without an
+ * action gets.
  */
-export function startsFlow(flow: Flow, eventName: string, eventLabel: string | undefined): boolean {
+export function startsFlow(flow: Flow, eventName: string, eventLabel: string | undefined, eventAction?: string): boolean {
+  if (flow === "implement") {
+    if (eventName === "schedule") return true;
+    if (eventName === "issues" && eventAction === "closed") return true;
+  }
   if (eventName === "issues") {
     return eventLabel === FLOW_TRIGGER[flow];
   }
