@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.7](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.6...v0.4.7) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** treat a Skill change as a change to the published surface ([#304](https://github.com/NerdIT-Tech/software-factory/issues/304)) ([68fb874](https://github.com/NerdIT-Tech/software-factory/commit/68fb87464c92017c8acbba110af817078099dd5a))
+* **spec:** make spec:blocked safe to run again ([#306](https://github.com/NerdIT-Tech/software-factory/issues/306)) ([edec06d](https://github.com/NerdIT-Tech/software-factory/commit/edec06dbc32b803ad0b7ec718f5eb06e2ebd0de5))
+
 ## [0.4.6](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.5...v0.4.6) (2026-12-27)
 
 
