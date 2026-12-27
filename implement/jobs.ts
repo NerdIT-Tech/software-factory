@@ -17,6 +17,7 @@ import { applyEvent, implementContext, type Issue } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
 import type { RelationshipState } from "../shared/relationships.ts";
 import { contractRequiredSkills, loadPrompt, repoValues } from "../shared/prompt.ts";
+import { runName } from "../shared/run-name.ts";
 import type { RunSummary } from "../shared/run-summary.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
@@ -114,7 +115,7 @@ export async function implementAgent(
         role: "implementer",
         access: "edit",
         prompt,
-        name: `implement-${issue.number}`,
+        name: runName("implement", issue.number),
         completionSignals: ALL_SIGNALS,
         idleTimeoutSeconds: 900,
         workspace: { dir: input.runDir, inputs: { "issue.md": issue.context } },

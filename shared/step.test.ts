@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FakeHost } from "../testing.ts";
+import { FakeHost } from "../test/fake-host.ts";
 import { agenticStep, deterministicStep, StepError, stepGroup } from "./step.ts";
 
 describe("stepGroup", () => {

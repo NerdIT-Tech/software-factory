@@ -59,7 +59,7 @@ describe("a change to the Repository config contract", () => {
   });
 
   it("is one-way when a field changes", async () => {
-    const result = await verdictFor([file], { file, from: "  readonly defaultBranch: string;", to: "  readonly defaultBranch: number;" });
+    const result = await verdictFor([file], { file, from: "  readonly defaultBranch: string;", to: "  readonly defaultBranch: `release/${string}`;" });
     assert.equal(result?.door, "one-way");
     assert.match(result.reason, /RepoConfig/);
   });
@@ -111,6 +111,60 @@ describe("a change to the Job manifest", () => {
     assert.equal(result?.door, "one-way");
     assert.match(result.reason, /SHARED_ENV/);
   });
+});
+
+describe("a change to the Test support", () => {
+  const host = "test/fake-host.ts";
+  const harness = "test/harness.ts";
+  const file = "testing.ts";
+
+  for (const [what, edit] of [
+    ["the result of a published member changes", { file: host, from: "pushes: { localRef: string; branch: string }[] = [];", to: "pushes: { localRef: string; branch: string | undefined }[] = [];" }],
+    ["a published member needs more input", { file: host, from: "  prForBranch(branch: string)", to: "  prForBranch(branch: string, state: string)" }],
+    ["a published member takes less input", { file: host, from: "  prForBranch(branch: string)", to: "  prForBranch(branch: `agent/${string}`)" }],
+    ["a published member goes away", { file: host, from: "  takeDispatches():", to: "  drainDispatches():" }],
+    ["a field that an Adopter reads changes", { file: host, from: "  comments: string[];\n  commentRecords", to: "  comments: (string | undefined)[];\n  commentRecords" }],
+  ] as const) {
+    it(`is one-way when ${what} in the fake host, because the fake host no longer implements the published type`, async () => {
+      const result = await verdictFor([edit.file], edit);
+      assert.equal(result?.door, "one-way");
+      assert.match(result.reason, /check failed .*'FakeHost'/);
+    });
+  }
+
+  it("is one-way when a type that testing.ts re-exports from the fake host changes, and names the declaration", async () => {
+    const result = await verdictFor([host], { file: host, from: "export type Files = Readonly<Record<string, string | null>>;", to: "export type Files = Readonly<Record<string, string>>;" });
+    assert.equal(result?.door, "one-way");
+    assert.match(result.reason, /changes the published surface: .*Files/);
+  });
+
+  for (const [what, edit, name] of [
+    ["a member is published", { file, from: "  readonly appSlug: string;", to: "  readonly appSlug: string;\n  readonly repository: string;" }, /FakeHost/],
+    ["a reply builder's input changes", { file, from: "  readonly oneWay?: string;", to: "  readonly oneWay?: string;\n  readonly extra?: string;" }, /ReviewerVerdict/],
+    ["a Flow's options change", { file, from: "config: RepoConfig, prNumber: number)", to: "config: RepoConfig, prNumber: number, runId?: string)" }, /runReview/],
+    ["an export goes away", { file, from: 'export { branchFor } from "./shared/branch.ts";\n', to: "" }, /branchFor/],
+  ] as const) {
+    it(`is one-way when ${what} in testing.ts, and names the declaration`, async () => {
+      const result = await verdictFor([file], edit);
+      assert.equal(result?.door, "one-way");
+      assert.match(result.reason, /changes the published surface: /);
+      assert.match(result.reason, name);
+    });
+  }
+
+  for (const [what, edit] of [
+    ["an internal switch is added to the fake host", { file: host, from: "  failPrReads = false;", to: "  failPrReads = false;\n  failEverything = false;" }],
+    ["an internal member of the fake host changes", { file: host, from: "  approve(number: number, by: PrActor = person(\"a-reviewer\")): void {", to: "  approve(number: number, by: PrActor): void {" }],
+    ["an internal field of a record changes", { file: host, from: "  reviewTimes: string[];", to: "  reviewTimes: string[];\n  milestone?: string;" }],
+    ["an internal option of the harness is added", { file: harness, from: "  readonly runId?: string;", to: "  readonly runId?: string;\n  readonly extra?: string;" }],
+    ["the reviewer's raw reply gains an optional field", { file: "pr-review/review-output.ts", from: "  standards: z.array(StandardsFinding),", to: "  standards: z.array(StandardsFinding),\n  extra: z.string().optional()," }],
+    ["only a comment in testing.ts changes", { file, from: "/** Runs the spec Flow on one issue. */", to: "/** Runs the spec Flow. */" }],
+    ["a function that testing.ts doesn't export changes", { file, from: "function numberInRun(host: InternalFakeHost, builder: string,", to: "function numberInRun(host: InternalFakeHost, builder: string | undefined," }],
+  ] as const) {
+    it(`stays two-way when ${what}`, async () => {
+      assert.equal(await verdictFor([edit.file], edit), undefined);
+    });
+  }
 });
 
 describe("a change to a path that any edit changes", () => {

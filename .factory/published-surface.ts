@@ -31,13 +31,13 @@ type SurfaceEntry =
 /** The published surface, listed once. A compared name that its file no longer exports fails the check, which counts as one-way. */
 export const PUBLISHED_SURFACE: readonly SurfaceEntry[] = [
   { kind: "path", path: "contract.ts" },
-  { kind: "path", path: "testing.ts" },
   { kind: "path", path: "bin/" },
   { kind: "path", path: "package.json" },
   { kind: "path", path: "prompts/" },
   { kind: "path", path: "skills/" },
   { kind: "path", path: ".claude-plugin/" },
   { kind: "exports", file: "contract.ts", names: "*", label: "the exports of `contract.ts` and the types that they reach" },
+  { kind: "exports", file: "testing.ts", names: "*", label: "the exports of `testing.ts` and the types that they reach" },
   {
     kind: "exports",
     file: "shared/manifest.ts",
