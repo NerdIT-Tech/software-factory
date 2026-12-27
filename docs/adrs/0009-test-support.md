@@ -1,5 +1,5 @@
 ---
-id: R-FACTORY-NNN
+id: R-FACTORY-009
 applies_to: ["testing.ts", "test/fake-host.ts", "test/harness.ts", "features/**", ".factory/published-surface.ts"]
 status: accepted
 ---
