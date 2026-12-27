@@ -5,6 +5,7 @@
 import type { InlineComment } from "../shared/host.ts";
 import { writeMarker } from "../shared/marker-comment.ts";
 import type { ClassifiedDoor } from "./door.ts";
+import { reviewMessage } from "./messages.ts";
 import type { Review, SpecFinding, StandardsFinding } from "./review-output.ts";
 
 /** A hidden marker that identifies the factory's reviews. */
@@ -26,11 +27,11 @@ export interface RenderedReview {
 }
 
 function standardsText(finding: StandardsFinding): string {
-  return `**${finding.severity}** (${finding.rule}): ${finding.body}`;
+  return reviewMessage("finding.standards", { severity: finding.severity, rule: finding.rule, body: finding.body });
 }
 
 function specText(finding: SpecFinding): string {
-  return `**${finding.kind}**: ${finding.body}`;
+  return reviewMessage("finding.spec", { kind: finding.kind, body: finding.body });
 }
 
 function isVisible(visible: ReadonlyMap<string, ReadonlySet<number>>, file: string | undefined, line: number | undefined): boolean {
@@ -59,28 +60,28 @@ export function renderReview(review: Review, door: ClassifiedDoor, visible: Read
 
   const doorLine =
     door.door === "one-way"
-      ? `**Door: one-way.** A person decides this change, and the addresser won't edit it.\n${door.reasons.map((reason) => `- ${reason}`).join("\n")}`
-      : "**Door: two-way.** You can reverse this change later.";
+      ? `${reviewMessage("door.oneWay")}\n${door.reasons.map((reason) => `- ${reason}`).join("\n")}`
+      : reviewMessage("door.twoWay");
 
   const supersededNote =
     door.door === "one-way" && review.door.kind === "two-way"
-      ? "The reviewer judged this change two-way. The rules above raised the door to one-way, so the door above applies."
+      ? reviewMessage("door.superseded")
       : undefined;
 
   const sections = [REVIEW_MARKER, reviewRunMarker(runId), doorLine, ...(supersededNote === undefined ? [] : [supersededNote]), review.summary];
-  sections.push(`## Standards\n\n${review.standards.length === 0 ? "No findings." : `${review.standards.length} finding${review.standards.length === 1 ? "" : "s"}.`}`);
+  sections.push(reviewMessage(review.standards.length === 0 ? "standards.none" : review.standards.length === 1 ? "standards.one" : "standards.many", review.standards.length === 0 ? {} : { count: review.standards.length }));
   if (outside.length > 0) {
-    sections.push(`Findings on lines outside the diff:\n\n${outside.join("\n")}`);
+    sections.push(`${reviewMessage("standards.outside")}\n\n${outside.join("\n")}`);
   }
-  const specHeading = `## Spec\n\nSource: ${review.specSource}.`;
+  const source = { source: review.specSource };
   sections.push(
     review.specSource === "none"
-      ? `${specHeading} No spec was available, so this axis didn't run.`
+      ? reviewMessage("spec.unavailable", source)
       : specLines.length === 0 && review.spec.length === 0
-        ? `${specHeading} No findings.`
+        ? reviewMessage("spec.none", source)
         : specLines.length === 0
-          ? `${specHeading} ${review.spec.length} finding${review.spec.length === 1 ? "" : "s"}, shown inline.`
-          : `${specHeading}\n\n${specLines.join("\n")}`,
+          ? reviewMessage(review.spec.length === 1 ? "spec.inline.one" : "spec.inline.many", { ...source, count: review.spec.length })
+          : `${reviewMessage("spec.listed", source)}\n\n${specLines.join("\n")}`,
   );
   return { body: sections.join("\n\n"), comments };
 }

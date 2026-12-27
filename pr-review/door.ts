@@ -12,6 +12,7 @@
 import type { DoorRule, DoorRuleInput, PathTiers } from "../shared/config.ts";
 import type { Door } from "../shared/lifecycle.ts";
 import { pathsIn } from "../shared/protected.ts";
+import { reviewMessage } from "./messages.ts";
 
 export interface ClassifiedDoor {
   readonly door: Door;
@@ -29,7 +30,7 @@ export async function ruleReasons(rules: readonly DoorRule[], input: DoorRuleInp
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      reasons.push(`door rule ${index + 1} failed (${message}), so the change counts as one-way until a person looks`);
+      reasons.push(reviewMessage("door.reason.ruleFailed", { number: index + 1, error: message }));
     }
   }
   return reasons;
@@ -50,13 +51,13 @@ export function classifyDoor(input: DoorInput): ClassifiedDoor {
   const reasons = [...input.ruleReasons];
   const humanReview = pathsIn("human-review", input.paths, input.tiers);
   if (humanReview.length > 0) {
-    reasons.push(`it touches paths that need human review: ${humanReview.join(", ")}`);
+    reasons.push(reviewMessage("door.reason.humanReview", { paths: humanReview.join(", ") }));
   }
   if (input.reviewerDoor === "one-way") {
-    reasons.push(`the reviewer judged it one-way: ${input.reviewerReason}`);
+    reasons.push(reviewMessage("door.reason.reviewer", { reason: input.reviewerReason }));
   }
   if (input.wasOneWay) {
-    reasons.push("an earlier review made it one-way, and a later review never lowers the door");
+    reasons.push(reviewMessage("door.reason.earlier"));
   }
   return { door: reasons.length > 0 ? "one-way" : "two-way", reasons };
 }

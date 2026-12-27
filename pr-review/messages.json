@@ -1,0 +1,31 @@
+{
+  "door.oneWay": "**Door: one-way.** A person decides this change, and the addresser won't edit it.",
+  "door.twoWay": "**Door: two-way.** You can reverse this change later.",
+  "door.superseded": "The reviewer judged this change two-way. The rules above raised the door to one-way, so the door above applies.",
+
+  "door.reason.ruleFailed": "door rule {number} failed ({error}), so the change counts as one-way until a person looks",
+  "door.reason.humanReview": "it touches paths that need human review: {paths}",
+  "door.reason.reviewer": "the reviewer judged it one-way: {reason}",
+  "door.reason.earlier": "an earlier review made it one-way, and a later review never lowers the door",
+
+  "finding.standards": "**{severity}** ({rule}): {body}",
+  "finding.spec": "**{kind}**: {body}",
+
+  "standards.none": "## Standards\n\nNo findings.",
+  "standards.one": "## Standards\n\n{count} finding.",
+  "standards.many": "## Standards\n\n{count} findings.",
+  "standards.outside": "Findings on lines outside the diff:",
+
+  "spec.unavailable": "## Spec\n\nSource: {source}. No spec was available, so this axis didn't run.",
+  "spec.none": "## Spec\n\nSource: {source}. No findings.",
+  "spec.inline.one": "## Spec\n\nSource: {source}. {count} finding, shown inline.",
+  "spec.inline.many": "## Spec\n\nSource: {source}. {count} findings, shown inline.",
+  "spec.listed": "## Spec\n\nSource: {source}.",
+
+  "checks.unmet.pending": "The `{name}` check didn't finish in time, so its acceptance criterion is unmet: {link}",
+  "checks.unmet.failed": "The `{name}` check failed, so its acceptance criterion is unmet: {link}",
+  "checks.unmet.cancelled": "The `{name}` check was cancelled, so its acceptance criterion is unmet: {link}",
+  "checks.unreported": "No check from {workflows} reported in time, so its acceptance criterion is unmet.",
+
+  "fallback.inline": "Inline comments:"
+}
