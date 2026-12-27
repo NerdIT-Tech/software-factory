@@ -90,6 +90,11 @@ const MAX_COMMENT_LENGTH = 2000;
 /** The two spellings of the factory's login: REST gives `github-actions[bot]`, and `gh issue view` gives `github-actions`. */
 const FACTORY_LOGINS: readonly (string | undefined)[] = [FACTORY_LOGIN, FACTORY_LOGIN.replace(/\[bot\]$/, "")];
 
+/** Returns true when the factory wrote `comment`. Anyone can comment on a public issue, so a job that reads its own comments back checks this first. */
+export function isFactoryComment(comment: IssueComment): boolean {
+  return FACTORY_LOGINS.includes(comment.author);
+}
+
 /** Whose comments a prompt includes. */
 export interface CommentFilter {
   /** `everyone` keeps every comment. `factory` keeps only the comments that the factory wrote. Defaults to `everyone`. */
@@ -98,7 +103,7 @@ export interface CommentFilter {
 
 /** Returns the latest comments, each cut to a fixed length, so a long thread can't flood the prompt. The cut applies after the filter. */
 function recentComments(issue: Issue, commentsFrom: "everyone" | "factory"): string[] {
-  const kept = commentsFrom === "factory" ? issue.comments.filter((comment) => FACTORY_LOGINS.includes(comment.author)) : issue.comments;
+  const kept = commentsFrom === "factory" ? issue.comments.filter(isFactoryComment) : issue.comments;
   return kept
     .slice(-MAX_COMMENTS)
     .flatMap((comment, index) => ["", `Comment ${index + 1} of the latest ${Math.min(MAX_COMMENTS, kept.length)}:`, escapeFrameTags(comment.body.slice(0, MAX_COMMENT_LENGTH))]);

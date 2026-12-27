@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FakeHost } from "../test/fake-host.ts";
-import { formatIssue, implementContext, parseIssue, ruleFor, type Issue, type IssueComment } from "./issue.ts";
+import { formatIssue, implementContext, isFactoryComment, parseIssue, ruleFor, type Issue, type IssueComment } from "./issue.ts";
 import { STORY_MARKER } from "./relationships.ts";
 
 const base = { number: 7, title: "Fix it", body: "", labels: [{ name: "bug" }], createdAt: "2026-01-01T00:00:00Z" };
@@ -25,6 +25,15 @@ describe("parseIssue comments", () => {
       { body: "two", author: undefined },
       { body: "three", author: undefined },
     ]);
+  });
+});
+
+describe("isFactoryComment", () => {
+  it("accepts both spellings of the factory's login and rejects anyone else", () => {
+    assert.equal(isFactoryComment({ body: "", author: "github-actions" }), true);
+    assert.equal(isFactoryComment({ body: "", author: "github-actions[bot]" }), true);
+    assert.equal(isFactoryComment({ body: "", author: "a-person" }), false);
+    assert.equal(isFactoryComment({ body: "", author: undefined }), false);
   });
 });
 

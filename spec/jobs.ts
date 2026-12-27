@@ -13,7 +13,8 @@ import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
-import { stageOf } from "../shared/lifecycle.ts";
+import { stageOf, type Stage } from "../shared/lifecycle.ts";
+import { moveOnce } from "../shared/move.ts";
 import { storiesOf } from "../shared/relationships.ts";
 import { stripScopeSuffixes } from "../shared/scope-suffix.ts";
 import { StepError, stepGroup } from "../shared/step.ts";
@@ -185,7 +186,19 @@ async function syncScopeLabel(host: FactoryHost, issue: Issue, scope: string): P
 
 /** The blocked job: the agent job failed or was cancelled, so no result exists. */
 export async function specBlocked(host: FactoryHost, input: { readonly issueNumber: number; readonly runUrl: string }): Promise<void> {
-  await failSpec(host, input.issueNumber, [`The workflow run stopped before the specifier finished: ${input.runUrl}`]);
+  const reasons = [`The workflow run stopped before the specifier finished: ${input.runUrl}`];
+  await moveOnce(host, {
+    number: input.issueNumber,
+    event: "spec-failed",
+    runUrl: input.runUrl,
+    comment: (to) => failureComment(to, reasons),
+  });
+}
+
+/** The comment for a failed spec run: the first failure retries once, and the second hands the issue to a person. */
+function failureComment(to: Stage, reasons: readonly string[]): string {
+  const list = reasons.map((reason) => `- ${reason}`).join("\n");
+  return to === "Respeccing" ? `The specifier failed, so the factory retries once.\n\n${list}` : `The specifier failed twice, so a person must decide what happens next.\n\n${list}`;
 }
 
 /**
@@ -195,11 +208,8 @@ export async function specBlocked(host: FactoryHost, input: { readonly issueNumb
  */
 async function failSpec(host: FactoryHost, number: number, reasons: readonly string[]): Promise<void> {
   const planned = await applyEvent(host, number, "spec-failed");
-  const list = reasons.map((reason) => `- ${reason}`).join("\n");
+  await host.issues.comment(number, failureComment(planned.to, reasons));
   if (planned.to === "Respeccing") {
-    await host.issues.comment(number, `The specifier failed, so the factory retries once.\n\n${list}`);
     await host.dispatch(WORKFLOW_FILES.spec, { issue: String(number) });
-    return;
   }
-  await host.issues.comment(number, `The specifier failed twice, so a person must decide what happens next.\n\n${list}`);
 }
