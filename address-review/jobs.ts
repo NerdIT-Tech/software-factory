@@ -22,6 +22,7 @@ import { withCheckFindings } from "../pr-review/checks.ts";
 import { applyHumanReview, applyNeedsHuman } from "../pr-review/labels.ts";
 import type { ReviewArtifact } from "../pr-review/jobs.ts";
 import { actionableFindings, formatFindings } from "./actionable.ts";
+import { addressMessage } from "./messages.ts";
 import { nextRoundTrailer } from "./rounds.ts";
 import { judgeAddress } from "./verdict.ts";
 
@@ -126,7 +127,7 @@ export async function addressPublish(
   const verdict = judgeAddress({ stdout: input.stdout, messages, paths, trailer: address.trailer }, config.tiers);
   if (!verdict.push) {
     await applyNeedsHuman(host, address.number);
-    await host.prs.comment(address.number, `The addresser didn't push a fix, so a person needs to look. ${verdict.reason}\n\nRun: ${input.runUrl}`);
+    await host.prs.comment(address.number, `${addressMessage("publish.declined")} ${verdict.reason}\n\n${addressMessage("publish.run", { url: input.runUrl })}`);
     return;
   }
   if (messages.length > 1) {
@@ -135,20 +136,20 @@ export async function addressPublish(
     await host.git.squash(address.headSha, ADDRESS_REF, message);
   }
   const round = address.trailer.split(": ")[1] ?? "";
-  const pushedStart = `The addresser pushed a fix for round ${round}.`;
+  const pushedStart = addressMessage("publish.pushed.opening", { round });
   const live = await host.prs.view(address.number);
   // The first run's own push moved the head, so a branch that holds this round's trailer is a finished round.
   const pushed = live.commits.some((message) => message.split("\n").some((line) => line.trimEnd() === address.trailer));
   if (!pushed) {
     const reasons: string[] = [];
-    if (live.labels.includes(LABELS.doorOneWay)) reasons.push("The pull request is a one-way door.");
-    if (live.state !== "OPEN") reasons.push("The pull request isn't open.");
-    if (live.headSha !== address.headSha) reasons.push("The branch changed after the prepare job.");
+    if (live.labels.includes(LABELS.doorOneWay)) reasons.push(addressMessage("publish.stopped.oneWay"));
+    if (live.state !== "OPEN") reasons.push(addressMessage("publish.stopped.closed"));
+    if (live.headSha !== address.headSha) reasons.push(addressMessage("publish.stopped.moved"));
     if (reasons.length > 0) {
       if (live.state === "OPEN") await applyNeedsHuman(host, address.number);
-      const stoppedStart = `The addresser stopped before it pushed the fix for round ${round}.`;
+      const stoppedStart = addressMessage("publish.stopped.opening", { round });
       // A stop doesn't use up the round, so a later run can stop in the same round for another reason. A rerun keeps its run URL.
-      const run = `\n\nRun: ${input.runUrl}`;
+      const run = `\n\n${addressMessage("publish.run", { url: input.runUrl })}`;
       if (!(await postedBefore(host, address.number, stoppedStart, run))) {
         await host.prs.comment(address.number, `${stoppedStart} ${reasons.join(" ")}${run}`);
       }
@@ -160,6 +161,6 @@ export async function addressPublish(
     await applyHumanReview(host, address.number);
   }
   if (!(await postedBefore(host, address.number, pushedStart))) {
-    await host.prs.comment(address.number, `${pushedStart} The next review starts on its own.\n\nRun: ${input.runUrl}`);
+    await host.prs.comment(address.number, `${pushedStart} ${addressMessage("publish.pushed.next")}\n\n${addressMessage("publish.run", { url: input.runUrl })}`);
   }
 }

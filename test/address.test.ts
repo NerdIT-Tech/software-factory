@@ -112,6 +112,34 @@ describe("the address flow", () => {
     assert.match(host.pr(pr).comments.at(-1) ?? "", /pkg\/widget\/VERSION/);
   });
 
+  describe("the comment when the addresser didn't push a fix", () => {
+    const RUN_URL = "https://example.invalid/run/1";
+
+    /** Publishes a round whose addresser printed `stdout` and committed nothing, and returns the comment. */
+    async function declinedWith(stdout: string): Promise<string> {
+      const host = new FakeHost();
+      const pr = docsPr(host);
+      const headSha = (await host.prs.view(pr)).headSha;
+      const input: AddressInput = { number: pr, branch: host.pr(pr).branch, headSha, findings: "", trailer: "Address-Round: 1" };
+      await addressPublish(host, config, { input, stdout, committed: false, runUrl: RUN_URL });
+      return host.pr(pr).comments.at(-1) ?? "";
+    }
+
+    it("states the decline reason", async () => {
+      assert.equal(
+        await declinedWith("<promise>DECLINED</promise><reason>The finding is wrong.</reason>"),
+        `The addresser didn't push a fix, so a person needs to look. The finding is wrong.\n\nRun: ${RUN_URL}`,
+      );
+    });
+
+    it("states the default reason when the addresser gave none", async () => {
+      assert.equal(
+        await declinedWith("<promise>DECLINED</promise>"),
+        `The addresser didn't push a fix, so a person needs to look. The addresser declined and gave no reason.\n\nRun: ${RUN_URL}`,
+      );
+    });
+  });
+
   it("skips a round when the branch moved after the review", async () => {
     const host = new FakeHost();
     const pr = docsPr(host);

@@ -4,6 +4,7 @@
 import type { PathTiers } from "../shared/config.ts";
 import { guardChanges } from "../implement/guard.ts";
 import { COMPLETE } from "../implement/outcome.ts";
+import { addressMessage } from "./messages.ts";
 import { ROUND_TRAILER } from "./rounds.ts";
 
 export type Verdict = { readonly push: true; readonly humanReview: boolean } | { readonly push: false; readonly reason: string };
@@ -20,17 +21,17 @@ export interface VerdictInput {
 export function judgeAddress(input: VerdictInput, tiers: PathTiers): Verdict {
   if (/<promise>DECLINED<\/promise>/.test(input.stdout)) {
     const reason = /<reason>([\s\S]*?)<\/reason>/.exec(input.stdout)?.[1]?.trim();
-    return { push: false, reason: reason === undefined || reason === "" ? "The addresser declined and gave no reason." : reason };
+    return { push: false, reason: reason === undefined || reason === "" ? addressMessage("verdict.noReason") : reason };
   }
   if (!input.stdout.includes(COMPLETE)) {
-    return { push: false, reason: "The addresser didn't finish." };
+    return { push: false, reason: addressMessage("verdict.noSignal") };
   }
   if (input.messages.length === 0) {
-    return { push: false, reason: "The addresser made no commit." };
+    return { push: false, reason: addressMessage("verdict.noCommit") };
   }
   // The trailer is the only record of a round, so a push without it would let the rounds run on forever.
   if (!input.messages.some((message) => new RegExp(`^${ROUND_TRAILER}: ${input.trailer.split(": ")[1] ?? ""}\\s*$`, "m").test(message))) {
-    return { push: false, reason: `No commit ends with the ${input.trailer} trailer.` };
+    return { push: false, reason: addressMessage("verdict.noTrailer", { trailer: input.trailer }) };
   }
   const guard = guardChanges(input.paths, tiers);
   if (guard.kind === "refuse") {
