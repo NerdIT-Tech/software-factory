@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.1](https://github.com/NerdIT-Tech/software-factory/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+
+### Features
+
+* **address:** export comments/user facing strings into a file (address) ([#347](https://github.com/NerdIT-Tech/software-factory/issues/347)) ([136b75a](https://github.com/NerdIT-Tech/software-factory/commit/136b75a796ee9de5f996b28a1cf1ca53c58878ad))
+* **cli:** add a `wake` command that restarts Parked issues ([#350](https://github.com/NerdIT-Tech/software-factory/issues/350)) ([818c605](https://github.com/NerdIT-Tech/software-factory/commit/818c60571966cea266de2b19f8a44c4bb39df3b8))
+* **cli:** let the implement gate accept closed and schedule events ([#344](https://github.com/NerdIT-Tech/software-factory/issues/344)) ([97b9cd6](https://github.com/NerdIT-Tech/software-factory/commit/97b9cd6af6ec73e3587a0fa6abfad6fb9f372320))
+* **review:** export comments/user facing strings into a file (review) ([#349](https://github.com/NerdIT-Tech/software-factory/issues/349)) ([df503dc](https://github.com/NerdIT-Tech/software-factory/commit/df503dc6b2a11dc8174f819e47cf521e67346466))
+* **spec:** export comments/user facing strings into a file ([#342](https://github.com/NerdIT-Tech/software-factory/issues/342)) ([b497047](https://github.com/NerdIT-Tech/software-factory/commit/b49704787cca9dd96b1ed4d99aa84b74f3cad987))
+
 ## [0.5.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.10...v0.5.0) (2026-12-27)
 
 
