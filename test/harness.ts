@@ -107,6 +107,8 @@ export async function runAddress(host: FakeHost, config: RepoConfig, input: { re
   if (artifact === undefined) throw new Error(`review run ${input.reviewRun} uploaded no result`);
   const prepared = await addressPrepare(host, config, { prNumber: input.pr, artifact });
   if (!prepared.go) return;
+  // Each real run starts in a fresh checkout, so a refused round leaves no commits for the next run.
+  host.branches.delete(ADDRESS_REF);
   const result = await addressAgent(withoutGitHub(host), config, { input: prepared.input, headDir: "pr-head", runDir: "/run/address" });
   const committed = host.branches.has(ADDRESS_REF);
   await addressPublish(host, config, { input: prepared.input, stdout: result.stdout, committed, runUrl: RUN_URL });

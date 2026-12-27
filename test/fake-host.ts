@@ -89,8 +89,8 @@ const REPOSITORY = "owner/repo";
 const APP_SLUG = "factory-app";
 
 /**
- * The whole fake host, which only the base's own tests import. testing.ts
- * publishes part of it: an Adopter sees the members of `PublishedFakeHost`.
+ * The whole fake host. The base's own tests import it from here. testing.ts
+ * publishes it to Adopters under the narrower type `PublishedFakeHost`.
  */
 export class FakeHost implements FactoryHost, PublishedFakeHost {
   readonly repository = REPOSITORY;

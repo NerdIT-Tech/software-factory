@@ -143,6 +143,20 @@ describe("the addresser's reply builder", () => {
     assert.match((await host.prs.view(pr)).commits.at(-1) ?? "", /^docs: try again/);
     assert.deepEqual(host.agentCalls.map((call) => call.role), ["reviewer", "addresser", "reviewer", "addresser"]);
   });
+
+  it("fixes a pull request after the factory refused an earlier round", async () => {
+    const host = newHost();
+    const refused = agentPr(host, { "docs/guide.md": "draft" });
+    const fixed = agentPr(host, { "docs/guide.md": "draft" });
+    host.script("reviewer", reviewerReply({ findings: [finding] }), reviewerReply({ findings: [finding] }));
+    host.script("addresser", addresserReply({ files: { "pkg/widget/VERSION": "2" } }), addresserReply({ files: { "docs/guide.md": "fixed" } }));
+    for (const pr of [refused, fixed]) await runAddress(host, config, { pr, reviewRun: await runReview(host, config, pr) });
+    assert.match(host.pr(refused).comments.at(-1) ?? "", /pkg\/widget\/VERSION/);
+    assert.deepEqual(host.pushes.map((push) => push.branch), [host.pr(fixed).branch]);
+    const view = await host.prs.view(fixed);
+    assert.equal(view.commits.length, 2);
+    assert.equal(await host.git.revision(view.headSha).readFile("docs/guide.md"), "fixed");
+  });
 });
 
 describe("a scripted run", () => {

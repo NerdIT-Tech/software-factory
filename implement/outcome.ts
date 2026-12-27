@@ -20,7 +20,8 @@ export type Outcome =
   | { readonly kind: "failed"; readonly reason: string }
   | { readonly kind: "limit"; readonly resetsAt: Date | undefined };
 
-const COMPLETE = "<promise>COMPLETE</promise>";
+/** The signal that a run finished its work. The implementer and the addresser both print it. */
+export const COMPLETE = "<promise>COMPLETE</promise>";
 
 function promise(name: string): string {
   return `<promise>${name}</promise>`;

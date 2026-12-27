@@ -14,8 +14,10 @@ import type { RepoConfig } from "../shared/config.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
+import { runName } from "../shared/run-name.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
+import { COMPLETE } from "../implement/outcome.ts";
 import { withCheckFindings } from "../pr-review/checks.ts";
 import { applyHumanReview, applyNeedsHuman } from "../pr-review/labels.ts";
 import type { ReviewArtifact } from "../pr-review/jobs.ts";
@@ -84,8 +86,8 @@ export async function addressAgent(
         role: "addresser",
         access: "edit",
         prompt,
-        name: `address-${address.number}`,
-        completionSignals: ["<promise>COMPLETE</promise>", "<promise>DECLINED</promise>"],
+        name: runName("address", address.number),
+        completionSignals: [COMPLETE, "<promise>DECLINED</promise>"],
         idleTimeoutSeconds: 600,
         addDirs: [input.headDir],
         workspace: { dir: input.runDir, inputs: { "findings.md": address.findings } },

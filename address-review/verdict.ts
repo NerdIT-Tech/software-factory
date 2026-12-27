@@ -3,6 +3,7 @@
 
 import type { PathTiers } from "../shared/config.ts";
 import { guardChanges } from "../implement/guard.ts";
+import { COMPLETE } from "../implement/outcome.ts";
 import { ROUND_TRAILER } from "./rounds.ts";
 
 export type Verdict = { readonly push: true; readonly humanReview: boolean } | { readonly push: false; readonly reason: string };
@@ -21,7 +22,7 @@ export function judgeAddress(input: VerdictInput, tiers: PathTiers): Verdict {
     const reason = /<reason>([\s\S]*?)<\/reason>/.exec(input.stdout)?.[1]?.trim();
     return { push: false, reason: reason === undefined || reason === "" ? "The addresser declined and gave no reason." : reason };
   }
-  if (!/<promise>COMPLETE<\/promise>/.test(input.stdout)) {
+  if (!input.stdout.includes(COMPLETE)) {
     return { push: false, reason: "The addresser didn't finish." };
   }
   if (input.messages.length === 0) {

@@ -1,18 +1,24 @@
 // Public entry point: the Test support, which is what an Adopter needs to test
 // a Repository config by running the real Flows without GitHub or a model.
 //
-// The exported types define what is published. Every type here is written out,
-// not derived from an internal one: the door rule compares each export and the
-// types that it reaches, so a derived type would publish the internal type too.
+// The exported types define what is published. The door rule compares each
+// export and every type that it reaches, wherever that type is declared. Those
+// types include `Files`, `CheckResult`, `RepoConfig`, and `RevisionReader`,
+// which other files declare. The types declared here are written out, not
+// derived from an internal type, because a derived type would publish the
+// internal type too.
+//
 // `FakeHost` in test/fake-host.ts implements the published `FakeHost`, so an
 // incompatible change to a published member doesn't compile.
 
 import { ADDRESS_REF } from "./address-review/jobs.ts";
 import { countRounds, nextRoundTrailer } from "./address-review/rounds.ts";
+import { COMPLETE } from "./implement/outcome.ts";
 import type { Review } from "./pr-review/review-output.ts";
 import { branchFor } from "./shared/branch.ts";
 import type { RepoConfig, RevisionReader } from "./shared/config.ts";
 import type { CheckResult } from "./shared/host.ts";
+import { numberInRunName } from "./shared/run-name.ts";
 import { FakeHost as InternalFakeHost, type Files } from "./test/fake-host.ts";
 import * as harness from "./test/harness.ts";
 
@@ -148,14 +154,12 @@ export async function runAddress(host: FakeHost, config: RepoConfig, input: { re
 
 // ----- Reply builders -------------------------------------------------------
 
-const COMPLETE = "<promise>COMPLETE</promise>";
-
-/** Returns the issue or pull request number that the current run's name holds, such as 7 in `implement-7`. */
-function numberInRun(host: InternalFakeHost, builder: string, prefix: string): number {
+/** Returns the number of the issue or pull request that the current run of `flow` works on. */
+function numberInRun(host: InternalFakeHost, builder: string, flow: "implement" | "address"): number {
   const call = host.agentCalls.at(-1);
-  const match = new RegExp(`^${prefix}-(\\d+)$`).exec(call?.name ?? "");
-  if (match === null) throw new Error(`${builder} can't answer for the ${call?.role ?? "caller"}`);
-  return Number(match[1]);
+  const number = numberInRunName(flow, call?.name ?? "");
+  if (number === undefined) throw new Error(`${builder} can't answer for the ${call?.role ?? "caller"}`);
+  return number;
 }
 
 export interface SpecifierSpec {
@@ -165,7 +169,13 @@ export interface SpecifierSpec {
   readonly issueType?: string;
 }
 
-/** Builds a specifier's reply that holds one or more Specs, one for each scope. */
+/**
+ * Builds a specifier's reply that holds one or more Specs, one for each scope.
+ *
+ * If the reply runs for another role, the run fails. `runReview` throws. Every
+ * other Flow reports the failure in a comment on the issue or the pull request,
+ * and doesn't throw.
+ */
 export function specifierReply(...specs: readonly [SpecifierSpec, ...SpecifierSpec[]]): AgentHandler {
   const blocks = specs.map(({ text, issueType }) => {
     if (issueType !== undefined && /[">]/.test(issueType)) throw new Error(`an issueType can't contain a double quotation mark or ">": ${issueType}`);
@@ -174,16 +184,22 @@ export function specifierReply(...specs: readonly [SpecifierSpec, ...SpecifierSp
   return () => `<specs>\n${blocks.join("\n")}\n</specs>`;
 }
 
-export interface CommitReply {
+export interface CommitInput {
   /** The files that the run's commit writes. */
   readonly files: Files;
   /** The commit message. It has a default. */
   readonly message?: string;
 }
 
-/** Builds an implementer's reply that commits `files` for the claimed issue and finishes. */
-export function implementerReply(reply: CommitReply): AgentHandler {
-  const { files, message = "feat: build it" } = reply;
+/**
+ * Builds an implementer's reply that commits `files` for the claimed issue and finishes.
+ *
+ * If the reply runs for another role, the run fails. `runReview` throws. Every
+ * other Flow reports the failure in a comment on the issue or the pull request,
+ * and doesn't throw.
+ */
+export function implementerReply(input: CommitInput): AgentHandler {
+  const { files, message = "feat: build it" } = input;
   return (_request, host) => {
     const fake = internal(host);
     fake.commit(branchFor(numberInRun(fake, "implementerReply", "implement")), message, files);
@@ -210,7 +226,12 @@ export interface ReviewerVerdict {
   readonly findings?: readonly ReviewerFinding[];
 }
 
-/** Builds a reviewer's reply. Without `verdict`, it finds no problems and a two-way Door. */
+/**
+ * Builds a reviewer's reply. Without `verdict`, it finds no problems and a two-way Door.
+ *
+ * If the reply runs for another role, the run fails. The Flow reports the
+ * failure in a comment on the issue or the pull request, and doesn't throw.
+ */
 export function reviewerReply(verdict: ReviewerVerdict = {}): AgentHandler {
   const { summary = "Reviewed.", oneWay, findings = [] } = verdict;
   const review: Review = {
@@ -223,9 +244,15 @@ export function reviewerReply(verdict: ReviewerVerdict = {}): AgentHandler {
   return () => review;
 }
 
-/** Builds an addresser's reply that commits `files` as this round's fix and finishes. */
-export function addresserReply(reply: CommitReply): AgentHandler {
-  const { files, message = "fix: address the review" } = reply;
+/**
+ * Builds an addresser's reply that commits `files` as this round's fix and finishes.
+ *
+ * If the reply runs for another role, the run fails. `runReview` throws. Every
+ * other Flow reports the failure in a comment on the issue or the pull request,
+ * and doesn't throw.
+ */
+export function addresserReply(input: CommitInput): AgentHandler {
+  const { files, message = "fix: address the review" } = input;
   return async (_request, host) => {
     const fake = internal(host);
     const { commits } = await fake.prs.view(numberInRun(fake, "addresserReply", "address"));

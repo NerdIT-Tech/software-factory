@@ -159,7 +159,7 @@ describe("a change to the Test support", () => {
     ["an internal option of the harness is added", { file: harness, from: "  readonly runId?: string;", to: "  readonly runId?: string;\n  readonly extra?: string;" }],
     ["the reviewer's raw reply gains an optional field", { file: "pr-review/review-output.ts", from: "  standards: z.array(StandardsFinding),", to: "  standards: z.array(StandardsFinding),\n  extra: z.string().optional()," }],
     ["only a comment in testing.ts changes", { file, from: "/** Runs the spec Flow on one issue. */", to: "/** Runs the spec Flow. */" }],
-    ["a function that testing.ts doesn't export changes", { file, from: 'const COMPLETE = "<promise>COMPLETE</promise>";', to: "const COMPLETE = `<promise>${\"COMPLETE\"}</promise>`;" }],
+    ["a function that testing.ts doesn't export changes", { file, from: "function numberInRun(host: InternalFakeHost, builder: string,", to: "function numberInRun(host: InternalFakeHost, builder: string | undefined," }],
   ] as const) {
     it(`stays two-way when ${what}`, async () => {
       assert.equal(await verdictFor([edit.file], edit), undefined);
