@@ -368,6 +368,13 @@ describe("the job summary of the claim and next jobs", () => {
       }
     });
 
+    it(`${job} says that the issue waits for every open Blocker, not for one of them`, async () => {
+      const host = new FakeHost();
+      const waiting = queued(host, "Waits");
+      const [first, second, third] = [await blockerOf(host, waiting), await blockerOf(host, waiting), await blockerOf(host, waiting)];
+      assert.deepEqual((await runWith(job, host)).summary, [`- Skipped #${waiting}: it waits for #${first}, #${second} and #${third}.`]);
+    });
+
     it(`${job} leaves the summary empty when no issue is skipped`, async () => {
       const host = new FakeHost();
       queued(host, "Free");

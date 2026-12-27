@@ -59,8 +59,8 @@ export interface Io<D extends JobDef> {
 }
 
 
-const listOf = (values: readonly string[]): string =>
-  values.length < 2 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} or ${values.at(-1) ?? ""}`;
+const listOf = (values: readonly string[], word: "and" | "or"): string =>
+  values.length < 2 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} ${word} ${values.at(-1) ?? ""}`;
 
 function checkForm(name: string, value: string, form: Form): void {
   if (form === "positive-integer") {
@@ -69,7 +69,7 @@ function checkForm(name: string, value: string, form: Form): void {
   } else if (form === "run-id") {
     if (!/^\d+$/.test(value)) throw new Error(`${name} must be a run id`);
   } else if (typeof form === "object" && !form.oneOf.includes(value)) {
-    throw new Error(`${name} must be ${listOf(form.oneOf)}, not "${value}"`);
+    throw new Error(`${name} must be ${listOf(form.oneOf, "or")}, not "${value}"`);
   }
 }
 
@@ -141,11 +141,14 @@ export function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
 /** Names an issue by number, with its repository when it isn't this one: a bare number would link to the wrong issue. */
 const refOf = (host: FactoryHost, issue: LinkedIssue): string => (isInRepository(host, issue) ? `#${issue.number}` : `${issue.repository}#${issue.number}`);
 
-/** Writes one summary line for each Waiting issue that the queue skipped. The Blockers merge a Story's own and its Parent's. */
+/**
+ * Writes one summary line for each Waiting issue that the queue skipped. The Blockers merge a Story's own and its Parent's.
+ * Each line is a list item, because Markdown can join plain lines into one paragraph.
+ */
 function summarizeWaiting(io: { appendSummary(line: string): void }, host: FactoryHost, waiting: readonly WaitingIssue[]): void {
   for (const entry of waiting) {
     const parent = entry.parent === undefined ? "" : ` Its Parent is ${refOf(host, entry.parent)}.`;
-    io.appendSummary(`Skipped #${entry.number}: it waits for ${listOf(entry.blockers.map((blocker) => refOf(host, blocker)))}.${parent}`);
+    io.appendSummary(`- Skipped #${entry.number}: it waits for ${listOf(entry.blockers.map((blocker) => refOf(host, blocker)), "and")}.${parent}`);
   }
 }
 
