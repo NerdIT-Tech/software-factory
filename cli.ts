@@ -15,6 +15,7 @@ import { addressAgent, addressPrepare, addressPublish, ADDRESS_REF, type Address
 import { compareShadow } from "./closeout/compare.ts";
 import { closeout } from "./closeout/jobs.ts";
 import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover, type ClaimedIssue, type RunResult } from "./implement/jobs.ts";
+import { settleParents } from "./implement/settle.ts";
 import { reviewAgent, reviewPrepare, reviewPublish, type PrInfo } from "./pr-review/jobs.ts";
 import { ReviewSchema } from "./pr-review/review-output.ts";
 import { requireEnv, setOutput } from "./shared/env.ts";
@@ -274,6 +275,10 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
       committed,
       runUrl: io.env("RUN_URL"),
     });
+  },
+
+  async "implement:settle"(_io, { host }) {
+    console.log(await settleParents(host));
   },
 
   async closeout(io, { host, config }) {

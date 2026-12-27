@@ -198,6 +198,15 @@ export const MANIFEST = {
     credential: "push",
     permissions: { contents: "read", "pull-requests": "write", issues: "write" },
   },
+  "implement:settle": {
+    env: {},
+    runner: {},
+    outputs: [],
+    reads: {},
+    writes: {},
+    credential: "default",
+    permissions: { contents: "read", issues: "write" },
+  },
   closeout: {
     env: { PR_NUMBER: requiredInput("positive-integer"), PR_BRANCH: requiredInput(), PR_MERGED: requiredInput() },
     runner: {},
