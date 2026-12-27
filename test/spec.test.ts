@@ -4,7 +4,7 @@ import { splitNote } from "../spec/apply-comment.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
 import { STORY_MARKER } from "../shared/relationships.ts";
-import { specAgent, specApply, specFetch, type ScopedSpec, type SpecResult } from "../spec/jobs.ts";
+import { specAgent, specApply, specBlocked, specFetch, type ScopedSpec, type SpecResult } from "../spec/jobs.ts";
 import type { Story } from "../spec/steps.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
@@ -1096,5 +1096,123 @@ describe("the scope suffix in an issue's title", () => {
     assert.equal(stageOf(host.issue(number).labels), "Specced");
     assert.equal(host.issue(number).title, "Make it fast (cli)");
     assert.match(host.issue(number).comments.at(-1) ?? "", /title edit failed/);
+  });
+});
+
+describe("spec:blocked run again", () => {
+  const RUN = "https://example.invalid/run/1";
+  const retryLabels = [LABELS.recovered, LABELS.spec].sort();
+
+  /** What a rerun must leave alone: the labels, the comments, and the dispatches. */
+  const state = (host: FakeHost, number: number) => ({
+    labels: [...host.issue(number).labels].sort(),
+    comments: [...host.issue(number).comments],
+    dispatches: [...host.dispatches],
+  });
+
+  /** Makes the next call to `host.issues.comment`, `host.issues.editLabels`, or `host.dispatch` throw once. Only the test wraps the method. */
+  function failOnce(host: FakeHost, step: "comment" | "dispatch" | "editLabels"): void {
+    const target = (step === "dispatch" ? host : host.issues) as unknown as Record<string, (...args: unknown[]) => Promise<void>>;
+    const original = target[step]?.bind(target);
+    target[step] = async () => {
+      if (original !== undefined) target[step] = original;
+      throw new Error(`the ${step} failed`);
+    };
+  }
+
+  it("changes nothing when the same workflow run reports its failure twice (R-FACTORY-003)", async () => {
+    const { host, number } = setup();
+    await specBlocked(host, { issueNumber: number, runUrl: RUN });
+    assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+    const afterFirst = state(host, number);
+    await specBlocked(host, { issueNumber: number, runUrl: RUN });
+    assert.deepEqual(state(host, number), afterFirst);
+    assert.equal(afterFirst.comments.length, 1);
+    assert.equal(afterFirst.dispatches.length, 1);
+  });
+
+  it("still blocks the issue on a real second failure from a different workflow run", async () => {
+    const { host, number } = setup();
+    await specBlocked(host, { issueNumber: number, runUrl: RUN });
+    await specBlocked(host, { issueNumber: number, runUrl: "https://example.invalid/run/2" });
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.equal(host.issue(number).comments.length, 2);
+    assert.equal(host.dispatches.length, 1);
+  });
+
+  for (const step of ["comment", "dispatch"] as const) {
+    it(`finishes the retry on a rerun after the ${step} failed`, async () => {
+      const { host, number } = setup();
+      failOnce(host, step);
+      await assert.rejects(specBlocked(host, { issueNumber: number, runUrl: RUN }), new RegExp(`the ${step} failed`));
+      await specBlocked(host, { issueNumber: number, runUrl: RUN });
+      assert.equal(host.issue(number).comments.length, 1);
+      assert.equal(host.dispatches.length, 1);
+      assert.deepEqual([...host.issue(number).labels].sort(), retryLabels);
+    });
+  }
+
+  it("dispatches again on a rerun after the label edit failed, and never skips the dispatch", async () => {
+    const { host, number } = setup();
+    failOnce(host, "editLabels");
+    await assert.rejects(specBlocked(host, { issueNumber: number, runUrl: RUN }), /the editLabels failed/);
+    assert.equal(host.dispatches.length, 1);
+    await specBlocked(host, { issueNumber: number, runUrl: RUN });
+    assert.equal(host.issue(number).comments.length, 1);
+    assert.equal(host.dispatches.length, 2);
+    assert.deepEqual([...host.issue(number).labels].sort(), retryLabels);
+  });
+
+  it("finishes the block on a rerun after the label edit failed, with no dispatch", async () => {
+    const { host, number } = setup();
+    await specBlocked(host, { issueNumber: number, runUrl: RUN });
+    failOnce(host, "editLabels");
+    const second = "https://example.invalid/run/2";
+    await assert.rejects(specBlocked(host, { issueNumber: number, runUrl: second }), /the editLabels failed/);
+    await specBlocked(host, { issueNumber: number, runUrl: second });
+    assert.equal(stageOf(host.issue(number).labels), "Blocked");
+    assert.equal(host.issue(number).comments.length, 2);
+    assert.equal(host.dispatches.length, 1);
+  });
+
+  describe("an old run's job at a stage that moved on", () => {
+    for (const [name, move] of [
+      ["Specced after a finished retry", (host: FakeHost, number: number) => (host.issue(number).labels = [LABELS.candidate])],
+      ["Respeccing after a finished retry", (host: FakeHost, number: number) => (host.issue(number).labels = [LABELS.spec, LABELS.recovered])],
+      ["Queued because a person moved the issue", (host: FakeHost, number: number) => (host.issue(number).labels = [LABELS.implement])],
+    ] as const) {
+      it(`changes nothing at ${name}`, async () => {
+        const { host, number } = setup();
+        await specBlocked(host, { issueNumber: number, runUrl: RUN });
+        move(host, number);
+        const before = state(host, number);
+        await specBlocked(host, { issueNumber: number, runUrl: RUN });
+        assert.deepEqual(state(host, number), before);
+      });
+    }
+  });
+
+  describe("comments that aren't this run's comment", () => {
+    it("ignores a person's comment that quotes the run URL and the retry text", async () => {
+      const { host, number } = setup();
+      host.addPersonComment(number, `The specifier failed, so the factory retries once.\n\n- The workflow run stopped before the specifier finished: ${RUN}`, "a-person");
+      await specBlocked(host, { issueNumber: number, runUrl: RUN });
+      assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+      assert.equal(host.issue(number).comments.length, 2);
+      assert.equal(host.dispatches.length, 1);
+    });
+
+    for (const [first, second] of [
+      ["https://example.invalid/run/1", "https://example.invalid/run/12"],
+      ["https://example.invalid/run/12", "https://example.invalid/run/1"],
+    ] as const) {
+      it(`doesn't take the comment for ${first} as the comment for ${second}`, async () => {
+        const { host, number } = setup();
+        await specBlocked(host, { issueNumber: number, runUrl: first });
+        await specBlocked(host, { issueNumber: number, runUrl: second });
+        assert.equal(stageOf(host.issue(number).labels), "Blocked");
+        assert.equal(host.issue(number).comments.length, 2);
+      });
+    }
   });
 });
