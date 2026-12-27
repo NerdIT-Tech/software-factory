@@ -80,6 +80,10 @@ _Avoid_: waiting (reserve for an issue with a Blocker that isn't cleared), pause
 A label on a pull request that says how hard the change is to reverse after release. A one-way door changes a repository's published surface or touches a human-review path. It goes to a person, and is never fixed automatically.
 _Avoid_: risk level, severity
 
+**Published surface**:
+What a user of the factory writes, runs, or loads from a release: the fields and callbacks of a Repository config, the location of its file, the `software-factory` command and each Job's declared interface, the package manifest, the role prompts, and the Skills. A user is a person who maintains an adopting repository or who loads the Skills locally. Adding, removing, or changing any of it is a one-way Door. A change that no user can see isn't part of it. A one-way change isn't always a breaking change: only a removal, a rename, or an incompatible change is breaking.
+_Avoid_: public API, contract (reserve it for the contract entry point and the Role contract), user surface
+
 **Trust ladder**:
 The ordered Rungs that a Slice climbs as people step back from execution. The Factory base defines the Rungs, and a Repository config can hold a Slice lower than the base allows, never higher.
 _Avoid_: autonomy level, maturity model
