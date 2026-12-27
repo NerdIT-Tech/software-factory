@@ -3,6 +3,7 @@
 // cancelled, or doesn't finish in time counts as an unmet acceptance criterion.
 
 import type { CheckResult, FactoryHost } from "../shared/host.ts";
+import { reviewMessage } from "./messages.ts";
 import type { Review, SpecFinding } from "./review-output.ts";
 
 export interface ChecksSummary {
@@ -38,10 +39,10 @@ export function unmetChecks(summary: ChecksSummary, workflows: readonly string[]
     .filter((check) => check.bucket === "fail" || check.bucket === "cancel" || check.bucket === "pending")
     .map((check) => ({
       kind: "missing",
-      body: `The \`${check.name}\` check ${check.bucket === "pending" ? "didn't finish in time" : check.bucket === "fail" ? "failed" : "was cancelled"}, so its acceptance criterion is unmet: ${check.link}`,
+      body: reviewMessage(check.bucket === "pending" ? "checks.unmet.pending" : check.bucket === "fail" ? "checks.unmet.failed" : "checks.unmet.cancelled", { name: check.name, link: check.link }),
     }));
   if (summary.timedOut && summary.results.length === 0) {
-    findings.push({ kind: "missing", body: `No check from ${workflows.map((name) => `\`${name}\``).join(", ")} reported in time, so its acceptance criterion is unmet.` });
+    findings.push({ kind: "missing", body: reviewMessage("checks.unreported", { workflows: workflows.map((name) => `\`${name}\``).join(", ") }) });
   }
   return findings;
 }

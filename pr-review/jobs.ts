@@ -25,6 +25,7 @@ import { classifyDoor, ruleReasons } from "./door.ts";
 import { formatPr, isAgentBranch, shouldReview, specIssueNumber } from "./context.ts";
 import { visibleLines } from "./diff.ts";
 import { applyNeedsHuman, applyReviewDoor, isOneWayNow } from "./labels.ts";
+import { reviewMessage } from "./messages.ts";
 import { REVIEW_MARKER, renderReview, reviewRunMarker } from "./render.ts";
 import { ReviewSchema, type Review } from "./review-output.ts";
 
@@ -173,7 +174,7 @@ export async function reviewPublish(
     if (reviewUrl === undefined) {
       // GitHub rejects the whole review when one inline comment misses the diff. Keep every finding in the body instead.
       const lines = rendered.comments.map((comment) => `- \`${comment.path}:${comment.line}\` ${comment.body}`);
-      const body = lines.length === 0 ? rendered.body : `${rendered.body}\n\nInline comments:\n\n${lines.join("\n")}`;
+      const body = lines.length === 0 ? rendered.body : `${rendered.body}\n\n${reviewMessage("fallback.inline")}\n\n${lines.join("\n")}`;
       reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body, comments: [] });
       if (reviewUrl === undefined) {
         throw new Error("GitHub rejected the review twice");
