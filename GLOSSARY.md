@@ -228,6 +228,10 @@ _Avoid_: strength (reserve for the `strength:` labels, which rate a Candidate), 
 A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own. Its label is `agent: retro`.
 _Avoid_: change, action item, lesson
 
+**Grade**:
+A Retrospective's judgment of one part of the factory's work on one issue, as known when the issue closed. Its value is `good`, `mixed`, `poor`, or `not graded`. It informs a person. It has no target, blocks nothing, and is never Evidence.
+_Avoid_: score, rating, Delivery metric (a number over a period)
+
 **Run record**:
 The numbers that one Agent step run leaves behind: what it used, against which limits, and why it stopped. It never holds what the agent read or wrote.
 _Avoid_: telemetry, transcript, run log, metrics
