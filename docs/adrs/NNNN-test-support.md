@@ -16,6 +16,8 @@ MUST: Count a change to the exported types of `testing.ts`, or any edit under `f
 MUST NOT: Put anything except feature files in `features/`.
 MUST NOT: Write a unit or integration test in Cucumber. Those tests use `node:test`.
 
+Exception: the rules about `features/` and step definitions bind from the change that adds the first feature file, which [Define the published test support with behavior tests](https://github.com/NerdIT-Tech/software-factory/issues/300) tracks. Until then, a change to how a published member behaves that keeps its types the same isn't one-way through a door rule.
+
 ## Why
 
 `testing.ts` exported the whole `FakeHost` class, so an Adopter could depend on a switch that the factory added for its own tests. Nothing said which members were safe to use, and no door rule could tell a change that an Adopter sees from one that they don't.
