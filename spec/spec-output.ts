@@ -3,6 +3,7 @@
 // names the rule that broke.
 
 import type { RepoConfig, RevisionReader } from "../shared/config.ts";
+import { specMessage } from "../shared/messages.ts";
 import { specBaseMarker } from "../shared/relationships.ts";
 import { maskCode } from "./markdown-code.ts";
 import { parentRequired, storyShapeProblems, type StoryCheck } from "./stories.ts";
@@ -55,11 +56,11 @@ function criteriaProblems(spec: string, finals: readonly string[]): string[] {
   }
   const criteria = criteriaOf(spec);
   if (criteria.length === 0) {
-    return ['the "## Acceptance criteria" section has no checklist items'];
+    return [specMessage("output.noItems")];
   }
   const last = criteria.slice(-finals.length);
   if (finals.length > 0 && (last.length !== finals.length || last.some((item, index) => item !== finals[index]))) {
-    return [`the last acceptance criteria must be, in order: ${finals.map((item) => `"${item}"`).join(", ")}`];
+    return [specMessage("output.finals", { items: finals.map((item) => `"${item}"`).join(", ") })];
   }
   return [];
 }
@@ -71,8 +72,8 @@ function criteriaProblems(spec: string, finals: readonly string[]): string[] {
 function storyContentProblems(check: StoryCheck, finals: readonly string[] | undefined): string[] {
   return check.stories.flatMap((story, index) => {
     const present = headingsIn(story.text);
-    const missing = check.template.required.filter((heading) => !present.includes(heading.toLowerCase())).map((heading) => `missing the "## ${heading}" section`);
-    return [...missing, ...(finals === undefined ? [] : criteriaProblems(story.text, finals))].map((problem) => `story ${index + 1}: ${problem}`);
+    const missing = check.template.required.filter((heading) => !present.includes(heading.toLowerCase())).map((heading) => specMessage("output.missingSection", { heading }));
+    return [...missing, ...(finals === undefined ? [] : criteriaProblems(story.text, finals))].map((problem) => specMessage("output.storyProblem", { position: index + 1, problem }));
   });
 }
 
@@ -88,19 +89,19 @@ export async function specProblems(spec: string, required: readonly string[], co
   const present = headingsIn(spec);
   for (const heading of stories === undefined || stories.stories.length === 0 ? required : parentRequired(required, stories.template)) {
     if (!present.includes(heading.toLowerCase())) {
-      problems.push(`missing the "## ${heading}" section`);
+      problems.push(specMessage("output.missingSection", { heading }));
     }
   }
   if (/<\/?spec>/.test(maskCode(spec))) {
-    problems.push("the spec still contains a <spec> tag");
+    problems.push(specMessage("output.specTag"));
   }
   const files = filesOf(spec);
   if (sectionOf(spec, "Files") !== undefined && files.length === 0) {
-    problems.push('the "## Files" section lists no paths');
+    problems.push(specMessage("output.noPaths"));
   }
   const scoped = files.length === 0 ? undefined : config.prScope(files);
   if (scoped !== undefined && "error" in scoped) {
-    problems.push(`a spec targets exactly one scope, but ${scoped.error}`);
+    problems.push(specMessage("output.scope", { error: scoped.error }));
   }
   const scope = scoped !== undefined && "scope" in scoped ? scoped.scope : undefined;
   if (stories !== undefined) {
@@ -113,14 +114,15 @@ export async function specProblems(spec: string, required: readonly string[], co
   const input = { spec, files, scope, base };
   for (const heading of await config.spec.extraSections(input)) {
     if (!present.includes(heading.toLowerCase())) {
-      problems.push(`missing the "## ${heading}" section`);
+      problems.push(specMessage("output.missingSection", { heading }));
     }
   }
   problems.push(...(await config.spec.extraProblems(input)));
   return problems;
 }
 
-const NOTE_SUMMARY = "<summary>The note this spec replaced</summary>";
+/** The `<summary>` line that collapses the original note. */
+const noteSummary = (): string => `<summary>${specMessage("output.noteSummary")}</summary>`;
 
 /**
  * Returns the issue body: an optional hidden line that records the commit the
@@ -131,21 +133,21 @@ export function composeBody(spec: string, originalNote: string, base?: string): 
   const note = originalNote.trim();
   const body = spec.trim();
   const marker = base === undefined ? "" : `${specBaseMarker(base)}\n`;
-  const collapsed = `<details>\n${NOTE_SUMMARY}\n\n${note}\n\n</details>`;
-  return `${marker}${note === "" ? body : `${body}\n\n## Original note\n\n${collapsed}`}`;
+  const collapsed = `<details>\n${noteSummary()}\n\n${note}\n\n</details>`;
+  return `${marker}${note === "" ? body : `${body}\n\n## ${specMessage("output.noteHeading")}\n\n${collapsed}`}`;
 }
 
 const MARKERS = /^(?:<!-- spec-(?:base|checked): [0-9a-f]{7,40} -->[ \t]*\n?)+/;
-/** Only the wrapper that composeBody writes, so a note that is itself a details block survives. */
-const COLLAPSED = new RegExp(`^<details>\\n${escapeRegExp(NOTE_SUMMARY)}([\\s\\S]*)</details>$`);
+/** Matches only the wrapper that composeBody writes, so a note that is itself a details block survives. */
+const collapsedNote = (): RegExp => new RegExp(`^<details>\\n${escapeRegExp(noteSummary())}([\\s\\S]*)</details>$`);
 
 /** Returns the original note from a body that composeBody wrote, or the whole body when it has none. */
 export function originalNoteOf(body: string): string {
   const text = body.trimStart().replace(MARKERS, "");
-  const marker = /^##\s+Original note\s*$/im.exec(text);
+  const marker = new RegExp(`^##\\s+${escapeRegExp(specMessage("output.noteHeading"))}\\s*$`, "im").exec(text);
   if (marker === null) {
     return text.trim();
   }
   const note = text.slice(marker.index + marker[0].length).trim();
-  return (COLLAPSED.exec(note)?.[1] ?? note).trim();
+  return (collapsedNote().exec(note)?.[1] ?? note).trim();
 }

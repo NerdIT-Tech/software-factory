@@ -4,6 +4,7 @@
 
 import type { FactoryHost } from "../shared/host.ts";
 import { LABELS, scopeLabel } from "../shared/labels.ts";
+import { specMessage } from "../shared/messages.ts";
 import { STORY_MARKER, specBaseMarker, storiesOf } from "../shared/relationships.ts";
 import { siblingProblems, type Story } from "./blocked-by.ts";
 import { planStoryLinks, type Link } from "./links.ts";
@@ -41,22 +42,22 @@ export function storyShapeProblems(check: StoryCheck): string[] {
   }
   const problems: string[] = [];
   if (stories.length === 1) {
-    problems.push("a spec has no Story or at least two, but this one has 1");
+    problems.push(specMessage("stories.single"));
   }
   if (check.parent !== STORY_PARENT_TEMPLATE) {
-    problems.push(`only a spec on the ${STORY_PARENT_TEMPLATE} template may have Stories, but this one uses the ${check.parent} template`);
+    problems.push(specMessage("stories.template", { parent: STORY_PARENT_TEMPLATE, used: check.parent }));
   }
   const firstWith = new Map<string, number>();
   for (const [index, story] of stories.entries()) {
     if (story.title === "") {
-      problems.push(`story ${index + 1} has an empty title`);
+      problems.push(specMessage("stories.emptyTitle", { position: index + 1 }));
       continue;
     }
     const first = firstWith.get(story.title);
     if (first === undefined) {
       firstWith.set(story.title, index + 1);
     } else {
-      problems.push(`story ${index + 1} repeats the title of story ${first}: "${story.title}"`);
+      problems.push(specMessage("stories.repeatTitle", { position: index + 1, first, title: story.title }));
     }
   }
   return [...problems, ...siblingProblems(stories, "story")];
@@ -90,7 +91,7 @@ export async function openStories(host: FactoryHost, parent: StoryParent, storie
   }
   const existing = await storiesOf(host, parent.number);
   for (const story of stories) {
-    const title = `${parent.title}: ${story.title}`;
+    const title = specMessage("stories.title", { parent: parent.title, story: story.title });
     const body = storyBody(story, base);
     const found = existing.find((other) => other.title === title);
     if (found !== undefined) {
@@ -105,7 +106,7 @@ export async function openStories(host: FactoryHost, parent: StoryParent, storie
     try {
       await host.issues.addSubIssue(parent.number, number);
     } catch (error) {
-      notes.push(`#${number} is a Story of #${parent.number}: failed to write the sub-issue link: ${error instanceof Error ? error.message : String(error)}. Link it by hand.`);
+      notes.push(specMessage("stories.linkFailed", { number, parent: parent.number, reason: error instanceof Error ? error.message : String(error) }));
     }
   }
   return { numbers, links: planStoryLinks(stories, numbers), notes };

@@ -2,6 +2,7 @@
 // and it only adds links (R-FACTORY-005).
 
 import type { CloseReason, FactoryHost } from "../shared/host.ts";
+import { specMessage } from "../shared/messages.ts";
 import { BLOCKER_STATE_TEXT, blockerState } from "../shared/relationships.ts";
 import type { BlockedBy } from "./blocked-by.ts";
 
@@ -56,26 +57,33 @@ export function planStoryLinks(stories: readonly { readonly blockedBy: BlockedBy
   ]);
 }
 
-const CLOSED_AS: Readonly<Record<CloseReason, string>> = {
-  completed: "completed",
-  not_planned: "not planned",
-  duplicate: "a duplicate",
-  other: "with no known reason",
-};
+/** Returns how a closed Blocker closed, as a phrase that follows "it closed". */
+function closedAs(reason: CloseReason): string {
+  switch (reason) {
+    case "completed":
+      return specMessage("links.closed.completed");
+    case "not_planned":
+      return specMessage("links.closed.notPlanned");
+    case "duplicate":
+      return specMessage("links.closed.duplicate");
+    case "other":
+      return specMessage("links.closed.other");
+  }
+}
 
 /** Returns why a link is skipped, or undefined when it may be written. Only a declared link is checked. Throws when the Blocker read fails. */
 async function skipReason(host: FactoryHost, link: Link): Promise<string | undefined> {
   if (!link.declared) return undefined;
-  if (link.blocker === link.issue) return "an issue can't wait for itself";
+  if (link.blocker === link.issue) return specMessage("links.self");
   const blocker = await host.issues.find(link.blocker);
-  if (blocker === undefined) return `#${link.blocker} isn't an issue in this repository`;
+  if (blocker === undefined) return specMessage("links.missing", { blocker: link.blocker });
   switch (blockerState(blocker)) {
     case "open":
       return undefined;
     case "cleared":
-      return `#${link.blocker} closed as completed, so it's already ${BLOCKER_STATE_TEXT.cleared}`;
+      return specMessage("links.cleared", { blocker: link.blocker, state: BLOCKER_STATE_TEXT.cleared });
     case "broken":
-      return `#${link.blocker} is a ${BLOCKER_STATE_TEXT.broken}: it closed ${blocker.closeReason === "other" ? "" : "as "}${CLOSED_AS[blocker.closeReason ?? "other"]}`;
+      return specMessage("links.broken", { blocker: link.blocker, state: BLOCKER_STATE_TEXT.broken, how: closedAs(blocker.closeReason ?? "other") });
   }
 }
 
@@ -94,14 +102,14 @@ export async function writeLinks(host: FactoryHost, links: readonly Link[]): Pro
     try {
       const reason = await skipReason(host, link);
       if (reason !== undefined) {
-        notes.push(`#${link.issue} waits for #${link.blocker}: skipped, because ${reason}.`);
+        notes.push(specMessage("links.skipped", { issue: link.issue, blocker: link.blocker, reason }));
         continue;
       }
       const existing = await host.issues.blockedBy(link.issue);
       if (existing.some((blocker) => blocker.state !== "unreadable" && blocker.number === link.blocker)) continue;
       await host.issues.addBlockedBy(link.issue, link.blocker);
     } catch (error) {
-      notes.push(`#${link.issue} waits for #${link.blocker}: failed to write: ${error instanceof Error ? error.message : String(error)}.`);
+      notes.push(specMessage("links.failed", { issue: link.issue, blocker: link.blocker, reason: error instanceof Error ? error.message : String(error) }));
     }
   }
   return notes;

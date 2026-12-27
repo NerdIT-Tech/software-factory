@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it, mock } from "node:test";
+import { fileURLToPath } from "node:url";
 import { splitNote } from "../spec/apply-comment.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { applyEvent } from "../shared/issue.ts";
@@ -1535,5 +1538,42 @@ describe("a usage limit in the spec flow", () => {
       assert.deepEqual(host.issue(number).comments, []);
       assert.deepEqual(host.takeDispatches(), []);
     }
+  });
+});
+
+describe("the spec message catalog", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const catalog = Object.keys(JSON.parse(readFileSync(join(root, "spec", "messages.json"), "utf8")) as Record<string, string>);
+  const sources = readdirSync(join(root, "spec"))
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+    .map((name) => readFileSync(join(root, "spec", name), "utf8"));
+  /** The first argument of each `specMessage` call, up to its top-level comma or closing parenthesis. */
+  const firstArguments = (source: string): string[] =>
+    [...source.matchAll(/specMessage\(/g)].map((call) => {
+      let depth = 0;
+      const start = call.index + call[0].length;
+      for (let at = start; at < source.length; at++) {
+        const char = source[at];
+        if (char === "(") depth++;
+        if (char === ")" && depth-- === 0) return source.slice(start, at);
+        if (char === "," && depth === 0) return source.slice(start, at);
+      }
+      return source.slice(start);
+    });
+  /** The keys that the spec code asks for: each dotted string literal in the first argument of a `specMessage` call. */
+  const asked = sources.flatMap(firstArguments).flatMap((argument) => [...argument.matchAll(/"([A-Za-z]+(?:\.[A-Za-z]+)+)"/g)].map((literal) => literal[1] ?? ""));
+
+  it("holds no key that the spec code doesn't use", () => {
+    assert.deepEqual(
+      catalog.filter((key) => !asked.includes(key)),
+      [],
+    );
+  });
+
+  it("lacks no key that the spec code asks for", () => {
+    assert.deepEqual(
+      asked.filter((key) => !catalog.includes(key)),
+      [],
+    );
   });
 });

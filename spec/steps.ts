@@ -5,6 +5,7 @@
 import { join } from "node:path";
 import type { RepoConfig } from "../shared/config.ts";
 import { formatIssue, type Issue } from "../shared/issue.ts";
+import { specMessage } from "../shared/messages.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { agenticStep, deterministicStep } from "../shared/step.ts";
@@ -106,9 +107,9 @@ export interface CheckedSpecs extends WithSpecContext {
   readonly problems: readonly string[];
 }
 
-/** The label that tells one spec from the others in a problem message. Empty when there is only one spec. */
-function specLabel(count: number, index: number): string {
-  return count === 1 ? "" : `spec ${index + 1}: `;
+/** Prefixes `problem` with the spec it belongs to. A run with one spec needs no prefix. */
+function labelled(count: number, index: number, problem: string): string {
+  return count === 1 ? problem : specMessage("steps.prefixed", { position: index + 1, problem });
 }
 
 /** The Issue type names that the config's `commitTypes` and `spec.templates` rules key on (R-FACTORY-004). */
@@ -154,7 +155,7 @@ export const runSpecifier = agenticStep("run-specifier", async (input: Specifier
 /** Returns each `<spec>` block inside the specifier's `<specs>` output, with the Dependencies it declares. */
 export const parseOutput = deterministicStep("parse-output", (input: SpecifierOutput): ParsedSpecs => {
   const { blocks, problems } = parseSpecBlocks(input.output);
-  return { context: input.context, specs: blocks, problems: blocks.length === 0 ? ["the output has no <spec> block inside <specs>"] : problems };
+  return { context: input.context, specs: blocks, problems: blocks.length === 0 ? [specMessage("steps.noSpecBlock")] : problems };
 });
 
 /** Checks each spec against the template and the repository's rules. */
@@ -167,10 +168,10 @@ export const validateSpecs = deterministicStep("validate-specs", async (input: P
     const stories = storyTemplate === undefined || spec.stories.length === 0 ? undefined : { stories: spec.stories, template: storyTemplate, parent: template.name };
     const problems = await specProblems(spec.text, template.required, config, host.git.revision("HEAD"), stories);
     if (spec.issueType !== undefined && !issueTypeNames(config).includes(spec.issueType)) {
-      problems.push(`the type attribute names "${spec.issueType}", which no key of commitTypes or spec.templates names`);
+      problems.push(specMessage("steps.unknownType", { type: spec.issueType }));
     }
     if (index > 0 && spec.issueType !== undefined) {
-      problems.push("the type attribute belongs on the first spec tag only");
+      problems.push(specMessage("steps.typeFirst"));
     }
     drafts.push({ ...spec, problems });
   }
@@ -182,12 +183,11 @@ export const assignScopes = deterministicStep("assign-scopes", (input: CheckedSp
   const problems = [...input.problems];
   const specs: ScopedSpec[] = [];
   for (const [index, draft] of input.drafts.entries()) {
-    const label = specLabel(input.drafts.length, index);
-    problems.push(...draft.problems.map((problem) => `${label}${problem}`));
+    problems.push(...draft.problems.map((problem) => labelled(input.drafts.length, index, problem)));
     const scoped = input.context.config.prScope(filesOf(draft.text));
     if ("scope" in scoped) {
       if (specs.some((spec) => spec.scope === scoped.scope)) {
-        problems.push(`${label}another spec already targets the scope ${scoped.scope}; write one spec per scope`);
+        problems.push(labelled(input.drafts.length, index, specMessage("steps.sharedScope", { scope: scoped.scope })));
       }
       specs.push({ text: draft.text, scope: scoped.scope, blockedBy: draft.blockedBy, stories: draft.stories, ...(draft.issueType === undefined ? {} : { issueType: draft.issueType }) });
     }
