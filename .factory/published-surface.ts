@@ -67,7 +67,7 @@ export const doorText = (): string =>
 export const breakingText = (): string =>
   `A change to the published surface (${surfaceLabels().join("; ")}) changes what adopting repositories see. Only a removal, a rename, or an incompatible change is breaking; a compatible addition is not.`;
 
-/** The check couldn't decide: the sources don't compile. The rule counts this as one-way. */
+/** The check couldn't decide: the sources don't compile, or they import a file in `node_modules`. The rule counts this as one-way. */
 class CheckFailed extends Error {}
 
 /** The module that re-exports the compared exports, so one compilation sees them all. */
@@ -89,6 +89,7 @@ async function writeSources(reader: RevisionReader, dir: string): Promise<string
   const queue = ts.preProcessFile(entry, true, true).importedFiles.map((imported) => posix.normalize(imported.fileName));
   for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
     if (written.has(path) || path.startsWith("..")) continue;
+    if (path.split("/").includes("node_modules")) throw new CheckFailed(`a source imports a file in node_modules: ${path}`);
     written.add(path);
     const text = await reader.readFile(path);
     if (text === undefined) continue;
@@ -101,10 +102,9 @@ async function writeSources(reader: RevisionReader, dir: string): Promise<string
   return [...written];
 }
 
-/** Compiles type declarations for the files in `dir` with the base's compiler settings, and fails on any error. */
-function emitDeclarations(dir: string, files: readonly string[], tsconfig: string): string {
+/** Compiles type declarations for the files in `dir` into `outDir` with the base's compiler settings, and fails on any error. */
+function emitDeclarations(dir: string, files: readonly string[], outDir: string, tsconfig: string): string {
   const parsed = ts.parseJsonConfigFileContent({ ...(ts.parseConfigFileTextToJson("tsconfig.json", tsconfig).config as object), include: undefined, files }, ts.sys, dir);
-  const outDir = join(dir, "out");
   const program = ts.createProgram(parsed.fileNames, {
     ...parsed.options,
     noEmit: false,
@@ -125,12 +125,16 @@ function emitDeclarations(dir: string, files: readonly string[], tsconfig: strin
 /** The declarations of every compared export, and the types that they reach, by name, without comments. */
 async function declarationsAt(reader: RevisionReader, tsconfig: string): Promise<Map<string, string>> {
   const dir = mkdtempSync(join(tmpdir(), "published-surface-"));
+  // The revision's files go in their own directory, beside the link to the job's
+  // dependencies, so that no path in a pull request can write through the link.
+  const sources = join(dir, "sources");
   try {
+    mkdirSync(sources);
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "published-surface", version: "0.0.0", type: "module" }));
     // The base's dependencies, so a type from a package resolves.
     symlinkSync(join(process.cwd(), "node_modules"), join(dir, "node_modules"), "dir");
-    const files = await writeSources(reader, dir);
-    const entry = emitDeclarations(dir, files, tsconfig);
+    const files = await writeSources(reader, sources);
+    const entry = emitDeclarations(sources, files, join(dir, "out"), tsconfig);
     const rollup = join(dir, "rollup.d.ts");
     const config = ExtractorConfig.prepare({
       configObject: {
@@ -153,7 +157,7 @@ async function declarationsAt(reader: RevisionReader, tsconfig: string): Promise
   }
 }
 
-/** Splits a declaration file into its statements by declared name, and prints each without comments. */
+/** Splits a declaration file into its statements by declared name, and prints each without comments. Declarations that share a name, such as overloads, are joined. */
 function declarationsByName(source: string): Map<string, string> {
   const file = ts.createSourceFile("rollup.d.ts", source, ts.ScriptTarget.Latest, true);
   const printer = ts.createPrinter({ removeComments: true });
@@ -163,7 +167,7 @@ function declarationsByName(source: string): Map<string, string> {
       ? statement.declarationList.declarations.map((declaration) => declaration.name.getText(file))
       : [(statement as { name?: ts.Node }).name?.getText(file) ?? statement.getText(file)];
     const text = printer.printNode(ts.EmitHint.Unspecified, statement, file);
-    for (const name of names) byName.set(name, text);
+    for (const name of names) byName.set(name, [byName.get(name), text].filter((part) => part !== undefined).join("\n"));
   }
   return byName;
 }
