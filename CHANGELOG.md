@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.9](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.8...v0.4.9) (2026-12-27)
+
+
+### Bug Fixes
+
+* **shared:** keep multi-byte text intact in command output ([#311](https://github.com/NerdIT-Tech/software-factory/issues/311)) ([9858763](https://github.com/NerdIT-Tech/software-factory/commit/9858763181bb112d1498c41f87a2101c089d9e57))
+
 ## [0.4.8](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.7...v0.4.8) (2026-12-27)
 
 
