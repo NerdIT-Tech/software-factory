@@ -7,15 +7,20 @@
 // SDK's own HTTP handling, and a false match would park an issue for hours
 // without spending an attempt.
 
-// The messages below come from the Claude Code CLI's usage-limit output as of
-// late 2026. If the CLI rewords them, a real limit reads as a failure, so
-// re-check these patterns against the CLI output when you upgrade it.
+// The messages below come from the usage-limit text in the program file of
+// Claude Code CLI version 2.1.337, the version that `package.json` pins. The
+// CLI builds the limit messages as `You've hit your <limit name>` and adds
+// model names over time, so the pattern matches a short name and not a list.
+// If the CLI rewords the messages, a real limit reads as a failure, so re-check
+// these patterns against the CLI output when you upgrade it.
 
 const START = String.raw`^[ \t]*(?:<reason>[ \t]*)?(?:error:[ \t]*)?`;
 const MESSAGES: readonly string[] = [
   String.raw`(?:claude ai )?usage limit reached`,
   String.raw`\d+-hour limit reached`,
-  String.raw`you(?:'|\u2019)ve hit your (?:usage |session |weekly )?limit`,
+  String.raw`you(?:'|\u2019)ve (?:hit|reached) your (?:[\w-]+ ){0,3}limit`,
+  String.raw`you(?:'|\u2019)re out of (?:extra usage|usage credits)`,
+  String.raw`your org(?:anization)? is out of usage`,
   String.raw`credit balance is too low`,
 ];
 const PATTERNS: readonly RegExp[] = MESSAGES.map((message) => new RegExp(START + message, "im"));
