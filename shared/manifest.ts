@@ -100,7 +100,7 @@ export const MANIFEST = {
   },
   "implement:claim": {
     env: { OUT_DIR: requiredInput() },
-    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable, GITHUB_STEP_SUMMARY: optionalRunnerVariable },
     outputs: ["picked", "branch"],
     reads: {},
     writes: { "issue.json": optionalWrite },
@@ -136,7 +136,7 @@ export const MANIFEST = {
   },
   "implement:next": {
     env: {},
-    runner: { GITHUB_OUTPUT: optionalRunnerVariable },
+    runner: { GITHUB_OUTPUT: optionalRunnerVariable, GITHUB_STEP_SUMMARY: optionalRunnerVariable },
     outputs: ["queued"],
     reads: {},
     writes: {},

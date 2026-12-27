@@ -26,3 +26,13 @@ export function setOutput(name: string, value: string, env: NodeJS.ProcessEnv = 
   }
   appendFileSync(file, `${name}=${value}\n`);
 }
+
+/** Appends a line to the job summary. Without GITHUB_STEP_SUMMARY, prints the line. */
+export function appendSummary(line: string, env: NodeJS.ProcessEnv = process.env): void {
+  const file = env["GITHUB_STEP_SUMMARY"];
+  if (file === undefined || file === "") {
+    console.log(line);
+    return;
+  }
+  appendFileSync(file, `${line}\n`);
+}

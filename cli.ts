@@ -14,20 +14,22 @@ import { join } from "node:path";
 import { addressAgent, addressPrepare, addressPublish, ADDRESS_REF, type AddressInput } from "./address-review/jobs.ts";
 import { compareShadow } from "./closeout/compare.ts";
 import { closeout } from "./closeout/jobs.ts";
-import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover, type ClaimedIssue, type RunResult } from "./implement/jobs.ts";
+import { implementAgent, implementClaim, implementNextRun, implementPublish, implementRecover, type ClaimedIssue, type RunResult } from "./implement/jobs.ts";
+import type { WaitingIssue } from "./implement/queue.ts";
 import { settleParents } from "./implement/settle.ts";
 import { reviewAgent, reviewPrepare, reviewPublish, type PrInfo } from "./pr-review/jobs.ts";
 import { ReviewSchema } from "./pr-review/review-output.ts";
-import { requireEnv, setOutput } from "./shared/env.ts";
+import { appendSummary, requireEnv, setOutput } from "./shared/env.ts";
 import type { RepoConfig } from "./shared/config.ts";
 import { gh, git } from "./shared/gh.ts";
-import type { FactoryHost } from "./shared/host.ts";
+import type { FactoryHost, LinkedIssue } from "./shared/host.ts";
 import { AGENT_EMAIL, AGENT_NAME } from "./shared/identity.ts";
 import type { Issue } from "./shared/issue.ts";
 import { isFlow, startsFlow } from "./shared/lifecycle.ts";
 import { effectiveEnv, jobNames, MANIFEST, SHARED_RUNNER, type Form, type JobDef } from "./shared/manifest.ts";
 import { loadConfig } from "./shared/load-config.ts";
 import { realHost } from "./shared/real-host.ts";
+import { isInRepository } from "./shared/relationships.ts";
 import { wake } from "./shared/wake.ts";
 import { specAgent, specApply, specBlocked, specFetch, type SpecResult } from "./spec/jobs.ts";
 
@@ -44,6 +46,8 @@ export interface Io<D extends JobDef> {
   optionalEnv(name: Names<D["env"], false>): string | undefined;
   runner(name: Names<D["runner"], true>): string;
   setOutput(name: D["outputs"][number], value: string): void;
+  /** Appends a line to the job summary, or prints it when the runner names no summary file. */
+  appendSummary(line: string): void;
   /** The directory of the files; for a job that fetches them from another run. */
   dir(): string;
   path(file: (keyof D["reads"] | keyof D["writes"]) & string): string;
@@ -116,6 +120,10 @@ export function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
       declared("the output", name, def.outputs.includes(name));
       setOutput(name, value, env);
     },
+    appendSummary(line) {
+      declared("the runner variable", "GITHUB_STEP_SUMMARY", "GITHUB_STEP_SUMMARY" in def.runner);
+      appendSummary(line, env);
+    },
     dir,
     path: anyFile,
     exists: (name) => existsSync(readable(name)),
@@ -128,6 +136,17 @@ export function createIo(def: JobDef, env: NodeJS.ProcessEnv): Io<JobDef> {
       writeFileSync(writable(name), value);
     },
   };
+}
+
+/** Names an issue by number, with its repository when it isn't this one: a bare number would link to the wrong issue. */
+const refOf = (host: FactoryHost, issue: LinkedIssue): string => (isInRepository(host, issue) ? `#${issue.number}` : `${issue.repository}#${issue.number}`);
+
+/** Writes one summary line for each Waiting issue that the queue skipped. The Blockers merge a Story's own and its Parent's. */
+function summarizeWaiting(io: { appendSummary(line: string): void }, host: FactoryHost, waiting: readonly WaitingIssue[]): void {
+  for (const entry of waiting) {
+    const parent = entry.parent === undefined ? "" : ` Its Parent is ${refOf(host, entry.parent)}.`;
+    io.appendSummary(`Skipped #${entry.number}: it waits for ${listOf(entry.blockers.map((blocker) => refOf(host, blocker)))}.${parent}`);
+  }
 }
 
 type Def<K extends JobName> = (typeof MANIFEST)[K];
@@ -177,6 +196,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 
   async "implement:claim"(io, { host, config }) {
     const result = await implementClaim(host, config);
+    summarizeWaiting(io, host, result.waiting);
     if (result.picked) io.writeJson("issue.json", result.issue);
     io.setOutput("picked", result.picked ? String(result.issue.number) : "");
     io.setOutput("branch", result.picked ? result.branch : "");
@@ -208,7 +228,9 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "implement:next"(io, { host, config }) {
-    io.setOutput("queued", String(await implementNext(host, config)));
+    const result = await implementNextRun(host, config);
+    summarizeWaiting(io, host, result.waiting);
+    io.setOutput("queued", String(result.count));
   },
 
   async "review:prepare"(io, { host, config }) {
