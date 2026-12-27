@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RevisionReader } from "../contract.ts";
-import { AREAS, config, FALLBACK_AREA, HUB_AREAS, MINOR_AREAS } from "./config.ts";
+import { AREAS, config, FALLBACK_AREA } from "./config.ts";
 import { publishedSurface } from "./published-surface.ts";
 
 const empty: RevisionReader = { readFile: async () => undefined, list: async () => [] };
@@ -70,32 +70,34 @@ describe("prScope", () => {
 describe("the spec rules", () => {
   const rules = config.promptContext.specRules;
   /** The areas and paths as the prompt states them, read back from the text. */
-  const stated = [...rules.matchAll(/`([a-z]+)` \(([^)]+)\)/g)].map(([, area = "", paths = ""]) => [area, [...paths.matchAll(/`([^`]+)`/g)].map(([, path = ""]) => path)] as const);
+  const stated = [...rules.matchAll(/`([a-z]+)` \(([^)]+)\)/g)].map(([, scope = "", paths = ""]) => ({ scope, paths: [...paths.matchAll(/`([^`]+)`/g)].map(([, path = ""]) => path) }));
   /** A path that an entry of the table matches. */
   const sample = (entry: string) => (entry.endsWith("/") ? `${entry}x.ts` : entry.replace("*", "x"));
-  const pathIn = (area: string) => (area === FALLBACK_AREA ? "test/x.test.ts" : sample(AREAS.find(([name]) => name === area)?.[1][0] ?? ""));
+  const pathIn = (scope: string) => sample(AREAS.find((area) => area.scope === scope)?.paths[0] ?? "test/x.test.ts");
+  const listed = AREAS.filter((area) => area !== FALLBACK_AREA);
+  const ranked = (rank: string) => AREAS.filter((area) => area.rank === rank).map((area) => area.scope);
 
   it("states every area with its paths", () => {
-    assert.deepEqual(stated, AREAS);
+    assert.deepEqual(stated, listed.map(({ scope, paths }) => ({ scope, paths })));
   });
 
-  for (const [area, paths] of AREAS) {
-    it(`gives each stated path of ${area} the scope ${area}`, () => {
-      for (const path of paths) assert.deepEqual(config.prScope([sample(path)]), { scope: area }, path);
+  for (const { scope, paths } of listed) {
+    it(`gives each stated path of ${scope} the scope ${scope}`, () => {
+      for (const path of paths) assert.deepEqual(config.prScope([sample(path)]), { scope }, path);
     });
   }
 
   it("states the fallback area, and gives it the paths that the text names", () => {
-    assert.match(rules, new RegExp(`Every other path, such as \`test/\` or \`.factory/\`, belongs to \`${FALLBACK_AREA}\``));
-    assert.deepEqual(config.prScope(["test/x.test.ts"]), { scope: FALLBACK_AREA });
-    assert.deepEqual(config.prScope([".factory/config.ts"]), { scope: FALLBACK_AREA });
+    assert.match(rules, new RegExp(`Every other path, such as \`test/\` or \`.factory/\`, belongs to \`${FALLBACK_AREA.scope}\``));
+    assert.deepEqual(config.prScope(["test/x.test.ts"]), { scope: FALLBACK_AREA.scope });
+    assert.deepEqual(config.prScope([".factory/config.ts"]), { scope: FALLBACK_AREA.scope });
   });
 
-  for (const minor of MINOR_AREAS) {
+  for (const minor of ranked("minor")) {
     it(`states that ${minor} gives way to any other area, as the check does`, () => {
       assert.ok(rules.includes(`\`${minor}\` gives way to any other area`));
-      for (const [area] of AREAS.filter(([name]) => !MINOR_AREAS.includes(name))) {
-        assert.deepEqual(config.prScope([pathIn(minor), pathIn(area)]), { scope: area });
+      for (const { scope } of AREAS.filter((area) => area.rank !== "minor")) {
+        assert.deepEqual(config.prScope([pathIn(minor), pathIn(scope)]), { scope });
       }
     });
   }
@@ -105,13 +107,18 @@ describe("the spec rules", () => {
     assert.deepEqual(config.prScope([pathIn("docs"), pathIn("deps")]), { scope: "deps" });
   });
 
-  for (const hub of HUB_AREAS) {
+  for (const hub of ranked("hub")) {
     it(`states that ${hub} gives way to one other area, as the check does`, () => {
       assert.ok(rules.includes(`\`${hub}\` gives way to one other area`));
       assert.deepEqual(config.prScope([pathIn(hub), pathIn("spec")]), { scope: "spec" });
       assert.ok("error" in config.prScope([pathIn(hub), pathIn("spec"), pathIn("cli")]));
     });
   }
+
+  it("ranks shared as the hub, and docs and deps as minor", () => {
+    assert.deepEqual(ranked("hub"), ["shared"]);
+    assert.deepEqual(ranked("minor"), ["docs", "deps"]);
+  });
 
   it("matches a top-level pattern only at the top level", () => {
     assert.deepEqual(config.prScope(["README.md"]), { scope: "docs" });

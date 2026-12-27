@@ -9,36 +9,49 @@
 import type { RepoConfig, ScopeResult } from "../contract.ts";
 import { breakingText, doorText, publishedSurface } from "./published-surface.ts";
 
-/** The area of every path that `AREAS` doesn't map: `test/`, the lockfile, and so on. */
-export const FALLBACK_AREA = "deps";
+/**
+ * How an area yields to the others in one change:
+ *
+ *   - `main`: never gives way, so two main areas are refused.
+ *   - `hub`: gives way to one other area, but not to two.
+ *   - `minor`: gives way to any other area. When only minor areas change, the last one listed wins.
+ */
+type Rank = "main" | "hub" | "minor";
 
-/** The minor areas: they give way to any other area in a change. When only minor areas change, the last one listed wins. */
-export const MINOR_AREAS: readonly string[] = ["docs", FALLBACK_AREA];
+interface Area {
+  /** The Conventional Commit scope of a change to this area. */
+  readonly scope: string;
+  /** A trailing `/` means every path under that directory, and `*` stands for any text in a top-level file name. */
+  readonly paths: readonly string[];
+  readonly rank: Rank;
+}
 
-/** The hub areas: they give way to one other area in a change, but not to two. */
-export const HUB_AREAS: readonly string[] = ["shared"];
+/** The area of every path that no other area lists: `test/`, the lockfile, and so on. */
+export const FALLBACK_AREA: Area = { scope: "deps", paths: [], rank: "minor" };
 
 /**
- * The areas of the base and the paths of each, listed once. `prScope` and
- * `specRulesText` both read this table, so the prompt can't drift from the
- * check. A trailing `/` means every path under that directory, and `*` stands
- * for any text in a top-level file name. The first match wins.
+ * The areas of the base, listed once. `prScope` and `specRulesText` both read
+ * this table, so the prompt can't drift from the check. The first match wins.
  */
-export const AREAS: readonly (readonly [area: string, paths: readonly string[]])[] = [
-  ["spec", ["spec/"]],
-  ["implement", ["implement/"]],
-  ["review", ["pr-review/"]],
-  ["address", ["address-review/"]],
-  ["closeout", ["closeout/"]],
-  ["setup", ["setup/"]],
-  ["prompts", ["prompts/"]],
-  ["shared", ["shared/"]],
-  ["cli", ["contract.ts", "testing.ts", "cli.ts", "run.ts", "bin/"]],
-  ["ci", [".github/", ".devcontainer/"]],
-  ["release", ["release-please*", ".release-please*"]],
-  ["skills", ["skills/", ".claude-plugin/"]],
-  ["docs", ["docs/", "*.md"]],
+export const AREAS: readonly Area[] = [
+  { scope: "spec", paths: ["spec/"], rank: "main" },
+  { scope: "implement", paths: ["implement/"], rank: "main" },
+  { scope: "review", paths: ["pr-review/"], rank: "main" },
+  { scope: "address", paths: ["address-review/"], rank: "main" },
+  { scope: "closeout", paths: ["closeout/"], rank: "main" },
+  { scope: "setup", paths: ["setup/"], rank: "main" },
+  { scope: "prompts", paths: ["prompts/"], rank: "main" },
+  { scope: "shared", paths: ["shared/"], rank: "hub" },
+  { scope: "cli", paths: ["contract.ts", "testing.ts", "cli.ts", "run.ts", "bin/"], rank: "main" },
+  { scope: "ci", paths: [".github/", ".devcontainer/"], rank: "main" },
+  { scope: "release", paths: ["release-please*", ".release-please*"], rank: "main" },
+  { scope: "skills", paths: ["skills/", ".claude-plugin/"], rank: "main" },
+  { scope: "docs", paths: ["docs/", "*.md"], rank: "minor" },
+  FALLBACK_AREA,
 ];
+
+/** The scopes of the areas with `rank`, in table order. */
+const scopesOf = (rank: Rank): string[] => AREAS.filter((area) => area.rank === rank).map((area) => area.scope);
 
 function matches(entry: string, path: string): boolean {
   if (entry.endsWith("/")) return path.startsWith(entry);
@@ -47,20 +60,21 @@ function matches(entry: string, path: string): boolean {
   return !path.includes("/") && path.startsWith(start) && path.endsWith(end);
 }
 
-function areaOf(path: string): string {
-  return AREAS.find(([, paths]) => paths.some((entry) => matches(entry, path)))?.[0] ?? FALLBACK_AREA;
+function areaOf(path: string): Area {
+  return AREAS.find((area) => area.paths.some((entry) => matches(entry, path))) ?? FALLBACK_AREA;
 }
 
 const code = (names: readonly string[]): string => names.map((name) => `\`${name}\``).join(", ");
 
 /** The text for `promptContext.specRules`: the rule that `prScope` applies to the paths in a Spec's `## Files` section. */
 function specRulesText(): string {
+  const listed = AREAS.filter((area) => area !== FALLBACK_AREA).map((area) => `\`${area.scope}\` (${code(area.paths)})`);
   return [
     "A Spec targets exactly one area of the base, and the paths in its `## Files` section decide which one.",
-    `These are the areas and their paths: ${AREAS.map(([area, paths]) => `\`${area}\` (${code(paths)})`).join("; ")}.`,
-    `Every other path, such as \`test/\` or \`.factory/\`, belongs to \`${FALLBACK_AREA}\`.`,
-    ...MINOR_AREAS.map((area, index) => `\`${area}\` gives way to any other area${index === 0 ? "" : ` except ${code(MINOR_AREAS.slice(0, index))}`}.`),
-    ...HUB_AREAS.map((area) => `\`${area}\` gives way to one other area, so a change to \`${area}\` and one job group takes the job group's scope.`),
+    `These are the areas and their paths: ${listed.join("; ")}.`,
+    `Every other path, such as \`test/\` or \`.factory/\`, belongs to \`${FALLBACK_AREA.scope}\`.`,
+    ...scopesOf("minor").map((scope, index, minors) => `\`${scope}\` gives way to any other area${index === 0 ? "" : ` except ${code(minors.slice(0, index))}`}.`),
+    ...scopesOf("hub").map((scope) => `\`${scope}\` gives way to one other area, so a change to \`${scope}\` and one job group takes the job group's scope.`),
     "Paths in two areas that don't give way need two Specs. No two Specs in one answer may target the same area.",
   ].join(" ");
 }
@@ -73,13 +87,14 @@ function specRulesText(): string {
  * scope; two job groups are still refused.
  */
 function prScope(paths: readonly string[]): ScopeResult {
-  const areas = new Set(paths.map(areaOf));
-  for (const minor of MINOR_AREAS) {
-    if (areas.size > 1) areas.delete(minor);
+  const scopes = new Set(paths.map((path) => areaOf(path).scope));
+  for (const minor of scopesOf("minor")) {
+    if (scopes.size > 1) scopes.delete(minor);
   }
-  const nonHubAreas = [...areas].filter((area) => !HUB_AREAS.includes(area));
-  if (nonHubAreas.length <= 1) return { scope: nonHubAreas[0] ?? [...areas][0] ?? "docs" };
-  return { error: `the change spans several areas: ${[...nonHubAreas].sort().join(", ")}` };
+  const hubs = scopesOf("hub");
+  const nonHubs = [...scopes].filter((scope) => !hubs.includes(scope));
+  if (nonHubs.length <= 1) return { scope: nonHubs[0] ?? [...scopes][0] ?? "docs" };
+  return { error: `the change spans several areas: ${[...nonHubs].sort().join(", ")}` };
 }
 
 export const config: RepoConfig = {
