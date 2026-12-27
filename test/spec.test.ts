@@ -1292,8 +1292,9 @@ describe("specApply when a person edits the issue during the run", () => {
     host.issue(number).labels = [];
     const before = { issue: snapshot(host, number), decoy: snapshot(host, decoy), count: host.issueStore.size };
 
-    await applyLogged(host, { issue, result });
+    const lines = await applyLogged(host, { issue, result });
 
+    assert.deepEqual(lines, [`Skipping: issue #${number} is at stage Untracked.`]);
     await assertWroteNothing(host, number, decoy, before);
     assert.equal(host.parentStore.size, 0);
   });
