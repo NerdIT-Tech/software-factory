@@ -39,6 +39,7 @@ export const AREAS: readonly Area[] = [
   { scope: "review", paths: ["pr-review/"], rank: "main" },
   { scope: "address", paths: ["address-review/"], rank: "main" },
   { scope: "closeout", paths: ["closeout/"], rank: "main" },
+  { scope: "retrospective", paths: ["retrospective/"], rank: "main" },
   { scope: "setup", paths: ["setup/"], rank: "main" },
   { scope: "prompts", paths: ["prompts/"], rank: "main" },
   { scope: "shared", paths: ["shared/"], rank: "hub" },
