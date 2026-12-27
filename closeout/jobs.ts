@@ -29,9 +29,11 @@ export async function closeout(host: FactoryHost, input: { readonly prNumber: nu
   if (stageOf(issue.labels) !== "PrOpen") {
     return `issue #${issueNumber} is at stage ${stageOf(issue.labels)}`;
   }
+  // Render the comment first, so a broken catalog fails before the issue moves.
+  const comment = input.merged ? undefined : closeoutMessage("comment.closed", { pr: input.prNumber });
   await applyEvent(host, issueNumber, input.merged ? "pr-merged" : "pr-closed");
-  if (!input.merged) {
-    await host.issues.comment(issueNumber, closeoutMessage("comment.closed", { pr: input.prNumber }));
+  if (comment !== undefined) {
+    await host.issues.comment(issueNumber, comment);
   }
   return `issue #${issueNumber} closed out`;
 }

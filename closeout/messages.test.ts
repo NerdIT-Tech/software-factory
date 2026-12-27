@@ -22,7 +22,7 @@ describe("the closeout comment", () => {
 
 describe("the closeout message catalog", () => {
   const directory = dirname(fileURLToPath(import.meta.url));
-  const catalog = (): string[] => Object.keys(JSON.parse(readFileSync(join(directory, "messages.json"), "utf8")) as Record<string, string>);
+  const catalog = Object.keys(JSON.parse(readFileSync(join(directory, "messages.json"), "utf8")) as Record<string, string>);
   /** The keys that the closeout code asks for: the string literal that starts each `closeoutMessage` call. */
   const asked = readdirSync(directory)
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
@@ -31,15 +31,14 @@ describe("the closeout message catalog", () => {
 
   it("holds no key that the closeout code doesn't use", () => {
     assert.deepEqual(
-      catalog().filter((key) => !asked.includes(key)),
+      catalog.filter((key) => !asked.includes(key)),
       [],
     );
   });
 
   it("lacks no key that the closeout code asks for", () => {
-    const keys = catalog();
     assert.deepEqual(
-      asked.filter((key) => !keys.includes(key)),
+      asked.filter((key) => !catalog.includes(key)),
       [],
     );
   });
