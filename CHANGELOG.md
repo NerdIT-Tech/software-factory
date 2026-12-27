@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.10...v0.5.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** `testing.ts` exports only the Test support. In the tests of your Repository config, stop using any member of `FakeHost` that its type no longer has, such as the `fail*` switches. Issue and pull request records are read-only, except a pull request's `checks`: pass `author` to `addPr` instead of assigning it. `addIssue` no longer takes `comments`, `state`, or `closeReason`. `addPr` no longer takes `labels`, `draft`, or `headRepository`. `commit` no longer takes an author. `runReview` and `runImplement` no longer take options. Replace raw scripted replies with `specifierReply`, `implementerReply`, `reviewerReply`, and `addresserReply`, because the raw formats can change in any release.
+
+### Features
+
+* **cli:** add the implement:settle command ([#322](https://github.com/NerdIT-Tech/software-factory/issues/322)) ([71516a7](https://github.com/NerdIT-Tech/software-factory/commit/71516a794351354d32c48a360e834c243bc61a1b))
+* **cli:** publish only the Test support from testing.ts ([#315](https://github.com/NerdIT-Tech/software-factory/issues/315)) ([df87655](https://github.com/NerdIT-Tech/software-factory/commit/df8765531f10e5d0711264124b758ad5480f5ef4))
+* **spec:** park an issue when the specifier hits a usage limit ([#318](https://github.com/NerdIT-Tech/software-factory/issues/318)) ([dd00f47](https://github.com/NerdIT-Tech/software-factory/commit/dd00f471ac6a9bad02e3a1daba3d9c3bab5d9113))
+
+
+### Bug Fixes
+
+* **shared:** recognize every usage-limit message of CLI 2.1.337 ([#320](https://github.com/NerdIT-Tech/software-factory/issues/320)) ([fa63e3b](https://github.com/NerdIT-Tech/software-factory/commit/fa63e3b6430209cd877f4562f5e1ab2ed425a56e))
+
 ## [0.4.10](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.9...v0.4.10) (2026-12-27)
 
 
