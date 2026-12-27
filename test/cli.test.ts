@@ -7,12 +7,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createIo, runJob } from "../cli.ts";
 import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
 import { effectiveEnv, jobNames, MANIFEST, SHARED_ENV } from "../shared/manifest.ts";
+import { specBaseMarker, STORY_MARKER } from "../shared/relationships.ts";
 import { recordShadow } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig } from "./fixture-config.ts";
@@ -218,5 +219,34 @@ describe("the closeout job", () => {
     await closeoutJob(host, pr, branch);
     assert.equal(recordsOn(host, pr).length, 1);
     assert.deepEqual(host.issue(issue).labels, []);
+  });
+});
+
+describe("the settle job", () => {
+  /** Runs the job entry the way the command does, and returns what it printed. */
+  async function settleJob(host: FakeHost): Promise<string> {
+    const lines: string[] = [];
+    const log = mock.method(console, "log", (...args: unknown[]) => void lines.push(args.join(" ")));
+    try {
+      await runJob("implement:settle", createIo(MANIFEST["implement:settle"], {}), { host, config: fixtureConfig });
+    } finally {
+      log.mock.restore();
+    }
+    return lines.join("\n");
+  }
+
+  it("closes a Parent whose Story closed as completed and logs it, and a second run changes nothing", async () => {
+    const host = new FakeHost();
+    const spec = `${specBaseMarker("abc1234")}\n## Problem statement\nx\n`;
+    const parent = host.addIssue({ title: "The Parent", body: spec, labels: [LABELS.candidate] });
+    const story = host.addIssue({ title: "The Story", body: `${STORY_MARKER}\n${spec}`, state: "closed", closeReason: "completed" });
+    host.parentStore.set(story, parent);
+
+    assert.match(await settleJob(host), new RegExp(`#${parent} closed`));
+    assert.equal(host.issue(parent).state, "closed");
+
+    const settled = JSON.stringify([...host.issueStore.values()]);
+    assert.equal(await settleJob(host), "no Parent to settle");
+    assert.equal(JSON.stringify([...host.issueStore.values()]), settled);
   });
 });
