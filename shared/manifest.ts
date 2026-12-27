@@ -207,6 +207,15 @@ export const MANIFEST = {
     credential: "default",
     permissions: { contents: "read", issues: "write" },
   },
+  wake: {
+    env: {},
+    runner: {},
+    outputs: [],
+    reads: {},
+    writes: {},
+    credential: "default",
+    permissions: { contents: "read", issues: "write", actions: "write" },
+  },
   closeout: {
     env: { PR_NUMBER: requiredInput("positive-integer"), PR_BRANCH: requiredInput(), PR_MERGED: requiredInput() },
     runner: {},

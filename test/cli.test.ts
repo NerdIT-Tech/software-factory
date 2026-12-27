@@ -267,6 +267,25 @@ describe("the closeout job", () => {
   });
 });
 
+describe("the wake job", () => {
+  it("is in the manifest with the default credential and no model credential (R-FACTORY-003)", () => {
+    assert.equal(MANIFEST.wake.credential, "default");
+    assert.deepEqual(MANIFEST.wake.permissions, { contents: "read", issues: "write", actions: "write" });
+  });
+
+  it("wakes a Parked issue through the job entry", async () => {
+    const host = new FakeHost();
+    const issue = host.addIssue({ title: "x", body: "x", labels: [LABELS.implement, LABELS.waiting], comments: ["The implementer hit a usage limit. The issue is waiting for the limit to reset. The limit resets at 2000-01-01 00:00 UTC."] });
+    const log = mock.method(console, "log", () => undefined);
+    try {
+      await runJob("wake", createIo(MANIFEST.wake, {}), { host, config: fixtureConfig });
+    } finally {
+      log.mock.restore();
+    }
+    assert.deepEqual(host.issue(issue).labels, [LABELS.implement]);
+  });
+});
+
 describe("the settle job", () => {
   /** Runs the job entry the way the command does, and returns what it printed. */
   async function settleJob(host: FakeHost): Promise<string> {
