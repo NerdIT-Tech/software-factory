@@ -1439,6 +1439,26 @@ describe("a usage limit in the spec flow", () => {
     const comment = host.issue(number).comments.at(-1) ?? "";
     assert.match(comment, /usage limit/);
     assert.doesNotMatch(comment, /UTC|\d{4}-\d{2}-\d{2}/);
+    assert.equal(comment, "The specifier hit a usage limit. The Spec request is waiting for the limit to reset.");
+  });
+
+  it("returns a limit result with no problems and the reset time as an ISO string", async () => {
+    const { host, number } = setup();
+    const { result } = await limitResult(host, number);
+    assert.deepEqual(result, { ok: false, problems: [], limit: { resetsAt: "2023-11-14T22:13:20.000Z" } });
+  });
+
+  it("returns a limit result with an empty limit when the message names no time", async () => {
+    const { host, number } = setup();
+    const { result } = await limitResult(host, number, HOST_ERROR("Claude AI usage limit reached"));
+    assert.deepEqual(result, { ok: false, problems: [], limit: {} });
+  });
+
+  it("writes the whole comment, with the reset time", async () => {
+    const { host, number } = setup();
+    const { issue, result } = await limitResult(host, number);
+    await specApply(host, { issue, result });
+    assert.deepEqual(host.issue(number).comments, ["The specifier hit a usage limit. The Spec request is waiting for the limit to reset. The limit resets at 2023-11-14 22:13 UTC."]);
   });
 
   it("adds the mark on a rerun after the label edit failed once following the comment", async () => {
