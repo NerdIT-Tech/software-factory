@@ -314,3 +314,133 @@ describe("the settle job", () => {
     assert.equal(JSON.stringify([...host.issueStore.values()]), settled);
   });
 });
+
+describe("the job summary of the claim and next jobs", () => {
+  const SPEC = "## Problem statement\nx\n\n## Files\n- pkg/widget/main.txt\n\n## Acceptance criteria\n- [ ] It works.\n";
+  const JOBS = ["implement:claim", "implement:next"] as const;
+
+  function queued(host: FakeHost, title: string): number {
+    return host.addIssue({ title, body: SPEC, labels: [LABELS.implement] });
+  }
+
+  async function blockerOf(host: FakeHost, number: number): Promise<number> {
+    const blocker = host.addIssue({ title: "The Blocker", body: "text" });
+    await host.issues.addBlockedBy(number, blocker);
+    return blocker;
+  }
+
+  /** Runs `job` through the dispatch. Returns the summary file's lines, the job outputs, and what the job printed. */
+  async function runWith(job: (typeof JOBS)[number], host: FakeHost, summary = true): Promise<{ summary: string[]; outputs: string; printed: string[] }> {
+    const dir = mkdtempSync(join(tmpdir(), "cli-summary-"));
+    const summaryFile = join(dir, "summary.md");
+    const outputFile = join(dir, "output");
+    const env = { OUT_DIR: join(dir, "out"), GITHUB_OUTPUT: outputFile, ...(summary ? { GITHUB_STEP_SUMMARY: summaryFile } : {}) };
+    const printed: string[] = [];
+    const log = mock.method(console, "log", (...args: unknown[]) => void printed.push(args.join(" ")));
+    try {
+      await runJob(job, createIo(MANIFEST[job], env), { host, config: fixtureConfig });
+    } finally {
+      log.mock.restore();
+    }
+    const lines = (file: string): string => (existsSync(file) ? readFileSync(file, "utf8") : "");
+    return { summary: lines(summaryFile).split("\n").filter((line) => line !== ""), outputs: lines(outputFile), printed };
+  }
+
+  it("declares GITHUB_STEP_SUMMARY as an optional runner variable in both jobs", () => {
+    for (const job of JOBS) assert.deepEqual(MANIFEST[job].runner["GITHUB_STEP_SUMMARY"], { required: false });
+  });
+
+  for (const job of JOBS) {
+    it(`${job} writes one line for each skipped Waiting issue, with its open Blockers`, async () => {
+      const host = new FakeHost();
+      const first = queued(host, "First");
+      const second = queued(host, "Second");
+      const firstBlockers = [await blockerOf(host, first), await blockerOf(host, first)];
+      const secondBlockers = [await blockerOf(host, second)];
+      const result = await runWith(job, host);
+      assert.equal(result.summary.length, 2);
+      for (const [line, issue, blockers] of [
+        [result.summary[0], first, firstBlockers],
+        [result.summary[1], second, secondBlockers],
+      ] as const) {
+        assert.ok(line?.includes(`#${issue}`), String(line));
+        for (const blocker of blockers) assert.ok(line?.includes(`#${blocker}`), String(line));
+      }
+    });
+
+    it(`${job} says that the issue waits for every open Blocker, not for one of them`, async () => {
+      const host = new FakeHost();
+      const waiting = queued(host, "Waits");
+      const [first, second, third] = [await blockerOf(host, waiting), await blockerOf(host, waiting), await blockerOf(host, waiting)];
+      assert.deepEqual((await runWith(job, host)).summary, [`- Skipped #${waiting}: it waits for #${first}, #${second} and #${third}.`]);
+    });
+
+    it(`${job} leaves the summary empty when no issue is skipped`, async () => {
+      const host = new FakeHost();
+      queued(host, "Free");
+      assert.deepEqual((await runWith(job, host)).summary, []);
+    });
+
+    it(`${job} names the Parent on the line of a Waiting Story`, async () => {
+      const host = new FakeHost();
+      const parent = host.addIssue({ title: "Parent", body: `${specBaseMarker("abc1234")}\n${SPEC}` });
+      const story = host.addIssue({ title: "Story", body: `${STORY_MARKER}\n${SPEC}`, labels: [LABELS.implement] });
+      await host.issues.addSubIssue(parent, story);
+      const blocker = await blockerOf(host, parent);
+      const { summary } = await runWith(job, host);
+      assert.equal(summary.length, 1);
+      assert.ok(summary[0]?.includes(`#${story}`));
+      assert.ok(summary[0]?.includes(`#${blocker}`));
+      assert.ok(summary[0]?.includes(`#${parent}`), String(summary[0]));
+    });
+
+    it(`${job} writes a Blocker in another repository as owner/name#12`, async () => {
+      const host = new FakeHost();
+      const waiting = queued(host, "Waits");
+      const original = host.issues.blockedBy.bind(host.issues);
+      host.issues.blockedBy = async (number: number) => (await original(number)).map((blocker) => ("repository" in blocker ? { ...blocker, repository: "other/place", number: 12 } : blocker));
+      await blockerOf(host, waiting);
+      const { summary } = await runWith(job, host);
+      assert.equal(summary.length, 1);
+      assert.ok(summary[0]?.includes("other/place#12"), String(summary[0]));
+      assert.ok(!/(^|[^\w/])#12\b/.test(summary[0] ?? ""), String(summary[0]));
+    });
+
+    it(`${job} prints the lines to the console and doesn't fail without GITHUB_STEP_SUMMARY`, async () => {
+      const host = new FakeHost();
+      const waiting = queued(host, "Waits");
+      const blocker = await blockerOf(host, waiting);
+      const { printed } = await runWith(job, host, false);
+      const line = printed.find((text) => text.includes(`#${waiting}`));
+      assert.ok(line?.includes(`#${blocker}`), printed.join("\n"));
+    });
+
+    it(`${job} changes no label, comment, or link of a Waiting issue`, async () => {
+      const host = new FakeHost();
+      const waiting = queued(host, "Waits");
+      await blockerOf(host, waiting);
+      const snapshot = (): string => JSON.stringify({ issue: host.issue(waiting), blockers: [...host.blockedByStore], parents: [...host.parentStore] });
+      const before = snapshot();
+      await runWith(job, host);
+      assert.equal(snapshot(), before);
+    });
+  }
+
+  it("keeps the picked and branch outputs of the claim job", async () => {
+    const host = new FakeHost();
+    const waiting = queued(host, "Waits");
+    await blockerOf(host, waiting);
+    assert.equal((await runWith("implement:claim", host)).outputs, "picked=\nbranch=\n");
+    const free = queued(host, "Free");
+    assert.equal((await runWith("implement:claim", host)).outputs, `picked=${free}\nbranch=${branchFor(free)}\n`);
+  });
+
+  it("keeps the queued output of the next job as the count", async () => {
+    const host = new FakeHost();
+    const waiting = queued(host, "Waits");
+    await blockerOf(host, waiting);
+    assert.equal((await runWith("implement:next", host)).outputs, "queued=0\n");
+    queued(host, "Free");
+    assert.equal((await runWith("implement:next", host)).outputs, "queued=1\n");
+  });
+});
