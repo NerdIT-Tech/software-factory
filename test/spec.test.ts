@@ -5,9 +5,11 @@ import { describe, it, mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import { splitNote } from "../spec/apply-comment.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
+import { specMessage } from "../shared/messages.ts";
 import { applyEvent } from "../shared/issue.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
 import { STORY_MARKER } from "../shared/relationships.ts";
+import { stripScopeSuffixes } from "../shared/scope-suffix.ts";
 import { specAgent, specApply, specBlocked, specFetch, type ScopedSpec, type SpecResult } from "../spec/jobs.ts";
 import type { Story } from "../spec/steps.ts";
 import { FakeHost } from "./fake-host.ts";
@@ -1574,6 +1576,14 @@ describe("the spec message catalog", () => {
     assert.deepEqual(
       asked.filter((key) => !catalog.includes(key)),
       [],
+    );
+  });
+
+  it("words a scoped title so that the scope suffix parser can read it back", () => {
+    const title = specMessage("title.scope", { title: "Speed up the widget", scope: "widget" });
+    assert.deepEqual(
+      stripScopeSuffixes(title, (scope) => scope === "widget"),
+      { title: "Speed up the widget", lastScope: "widget" },
     );
   });
 });
