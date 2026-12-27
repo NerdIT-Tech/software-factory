@@ -47,8 +47,9 @@ const requiredRunnerVariable = { required: true } as const;
 const NO_REPO = { contents: "read" } as const;
 
 /** Settings that every job shares: `main` reads them for every job. A job's own declaration wins. */
-const SHARED_ENV: Readonly<Record<string, EnvDecl>> = { FACTORY_APP_SLUG: optionalInput(), APP_TOKEN: optionalInput() };
-export const SHARED_RUNNER: Readonly<Record<string, { readonly required: boolean }>> = { GITHUB_REPOSITORY: requiredRunnerVariable };
+// The declarations keep the literal entries, so a new shared variable shows in the published surface (R-FACTORY-002).
+export const SHARED_ENV = { FACTORY_APP_SLUG: optionalInput(), APP_TOKEN: optionalInput() } as const satisfies Readonly<Record<string, EnvDecl>>;
+export const SHARED_RUNNER = { GITHUB_REPOSITORY: requiredRunnerVariable } as const satisfies Readonly<Record<string, { readonly required: boolean }>>;
 
 export const MANIFEST = {
   gate: {

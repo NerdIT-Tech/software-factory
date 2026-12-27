@@ -8,6 +8,9 @@ import { pathToFileURL } from "node:url";
 import type { RepoConfig } from "./config.ts";
 import { trustProblems } from "./trust.ts";
 
+/** Where the Repository config file lives, relative to the working directory. A literal, so that a change to it shows in the published surface (R-FACTORY-002). */
+export const CONFIG_PATH = ".factory/config.ts";
+
 /** Whether a config must have each `RepoConfig` field at the top level. It fails to compile if it leaves out a field of `RepoConfig`. */
 const FIELD_PRESENCE = {
   defaultBranch: "required",
@@ -29,7 +32,7 @@ const REQUIRED_FIELDS = Object.entries(FIELD_PRESENCE).flatMap(([field, presence
 
 /** Imports `<dir>/.factory/config.ts` and returns its `config` export. Throws an error that names the path when it can't. */
 export async function loadConfig(dir: string): Promise<RepoConfig> {
-  const path = join(dir, ".factory", "config.ts");
+  const path = join(dir, CONFIG_PATH);
   const fail = (reason: string): Error => new Error(`can't load the repository config from ${path}: ${reason}`);
   if (!existsSync(path)) throw fail("the file doesn't exist");
 

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createIo, runJob } from "../cli.ts";
 import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
-import { jobNames, MANIFEST } from "../shared/manifest.ts";
+import { effectiveEnv, jobNames, MANIFEST, SHARED_ENV } from "../shared/manifest.ts";
 import { recordShadow } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig } from "./fixture-config.ts";
@@ -100,6 +100,11 @@ describe("the manifest", () => {
   it("lists exactly its job names in the unknown-job error", () => {
     assert.deepEqual(listedJobs(run(RUN, ["no-such-job"])), jobNames());
     assert.deepEqual(listedJobs(run(BIN, ["no-such-job"])), jobNames());
+  });
+
+  it("gives every job the settings that all jobs share, and a job's own declaration wins", () => {
+    assert.deepEqual(Object.keys(effectiveEnv(MANIFEST.closeout)).sort(), [...Object.keys(SHARED_ENV), ...Object.keys(MANIFEST.closeout.env)].sort());
+    assert.equal(effectiveEnv(MANIFEST["review:prepare"])["FACTORY_APP_SLUG"]?.required, true);
   });
 
   it("fails a job without a required input and names the variable", () => {
