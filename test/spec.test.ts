@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { splitNote } from "../spec/apply-comment.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { plan, stageOf } from "../shared/lifecycle.ts";
@@ -1214,5 +1214,169 @@ describe("spec:blocked run again", () => {
         assert.equal(host.issue(number).comments.length, 2);
       });
     }
+  });
+});
+
+describe("specApply when a person edits the issue during the run", () => {
+  const EDIT = "A person's edit made during the run.";
+
+  /** The fixture issue and its decoy: a second issue with the body `it is slow`, at the same stage. */
+  function decoySetup(): { host: FakeHost; number: number; decoy: number } {
+    const { host, number } = setup();
+    const decoy = host.addIssue({ title: "Make the gadget fast", body: "it is slow", labels: [LABELS.spec] });
+    return { host, number, decoy };
+  }
+
+  const snapshot = (host: FakeHost, number: number) => ({ ...host.issue(number), labels: [...host.issue(number).labels], comments: [...host.issue(number).comments] });
+
+  /** Runs the fetch and agent jobs on the issue, and returns what the apply job gets. */
+  async function agentRun(host: FakeHost, number: number, output: () => string) {
+    host.script("specifier", output);
+    const fetched = await specFetch(host, { issueNumber: number });
+    assert.ok(fetched.go);
+    const result = await specAgent(host, config, { issue: fetched.issue, relatedIssues: fetched.relatedIssues, runDir: "/run/spec" });
+    return { issue: fetched.issue, result };
+  }
+
+  /** Runs `specApply` and returns the lines that it wrote to the run log. */
+  async function applyLogged(host: FakeHost, input: Parameters<typeof specApply>[1]): Promise<string[]> {
+    const lines: string[] = [];
+    const log = mock.method(console, "log", (...args: unknown[]) => void lines.push(args.join(" ")));
+    try {
+      await specApply(host, input);
+    } finally {
+      log.mock.restore();
+    }
+    return lines;
+  }
+
+  const SPLIT = specs(["", GOOD], ["", GADGET]);
+
+  /** What a skipped run must leave alone: the issue, the issue count, the dispatches, and the decoy. */
+  async function assertWroteNothing(host: FakeHost, number: number, decoy: number, before: { issue: ReturnType<typeof snapshot>; decoy: ReturnType<typeof snapshot>; count: number }) {
+    assert.deepEqual(snapshot(host, number), before.issue);
+    assert.deepEqual(snapshot(host, decoy), before.decoy);
+    assert.equal(host.issueStore.size, before.count);
+    assert.deepEqual(host.dispatches, []);
+    assert.deepEqual(host.blockedByStore.size, 0);
+  }
+
+  const takenOut = [
+    ["Untracked, because a person removed agent: spec", []],
+    ["Queued, because a person moved the issue", [LABELS.implement]],
+  ] as const;
+
+  for (const [name, labels] of takenOut) {
+    it(`writes nothing, and logs one line, when the issue moved to ${name}`, async () => {
+      const { host, number, decoy } = decoySetup();
+      host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+      const { issue, result } = await agentRun(host, number, SPLIT);
+      host.issue(number).labels = [...labels];
+      host.issue(number).body = EDIT;
+      const before = { issue: snapshot(host, number), decoy: snapshot(host, decoy), count: host.issueStore.size };
+
+      const lines = await applyLogged(host, { issue, result });
+
+      assert.equal(host.issue(number).body, EDIT);
+      assert.deepEqual(lines, [`Skipping: issue #${number} is at stage ${stageOf(labels)}.`]);
+      await assertWroteNothing(host, number, decoy, before);
+    });
+  }
+
+  it("writes nothing when a result with an extra Spec and a Story arrives after the issue left the spec stage", async () => {
+    const { host, number, decoy } = decoySetup();
+    const story: Story = { title: "A Story", text: "## User story\nAs a user, I want it.\n\n## Acceptance criteria\n- [ ] It works.", blockedBy: { specIndexes: [], issues: [] } };
+    const scoped = (text: string, scope: string): ScopedSpec => ({ text, scope, blockedBy: { specIndexes: [], issues: [] }, stories: [story] });
+    const result: SpecResult = { ok: true, problems: [], specs: [scoped(GOOD, "widget"), scoped(GADGET, "gadget")] };
+    const issue = await host.issues.view(number);
+    host.issue(number).labels = [];
+    const before = { issue: snapshot(host, number), decoy: snapshot(host, decoy), count: host.issueStore.size };
+
+    await applyLogged(host, { issue, result });
+
+    await assertWroteNothing(host, number, decoy, before);
+    assert.equal(host.parentStore.size, 0);
+  });
+
+  it("writes no comment, dispatch, or label change for a failed result at Untracked", async () => {
+    const { host, number, decoy } = decoySetup();
+    host.issue(number).labels = [];
+    const before = { issue: snapshot(host, number), decoy: snapshot(host, decoy), count: host.issueStore.size };
+
+    const lines = await applyLogged(host, { issue: await host.issues.view(number), result: { ok: false, problems: ["the specifier failed"] } });
+
+    assert.deepEqual(lines, [`Skipping: issue #${number} is at stage Untracked.`]);
+    await assertWroteNothing(host, number, decoy, before);
+  });
+
+  it("writes nothing for a failed result at Specced", async () => {
+    const { host, number, decoy } = decoySetup();
+    host.issue(number).labels = [LABELS.candidate];
+    const before = { issue: snapshot(host, number), decoy: snapshot(host, decoy), count: host.issueStore.size };
+
+    await applyLogged(host, { issue: await host.issues.view(number), result: { ok: false, problems: ["the specifier failed"] } });
+
+    await assertWroteNothing(host, number, decoy, before);
+  });
+
+  it("still retries a failed result once through a dispatch at NeedsSpec", async () => {
+    const { host, number, decoy } = decoySetup();
+    const before = snapshot(host, decoy);
+
+    await specApply(host, { issue: await host.issues.view(number), result: { ok: false, problems: ["the specifier failed"] } });
+
+    assert.equal(stageOf(host.issue(number).labels), "Respeccing");
+    assert.equal(host.issue(number).comments.length, 1);
+    assert.equal(host.dispatches.length, 1);
+    assert.deepEqual(snapshot(host, decoy), before);
+  });
+
+  it("keeps a note that a person edited during the run, at NeedsSpec", async () => {
+    const { host, number, decoy } = decoySetup();
+    const { issue, result } = await agentRun(host, number, reply(GOOD));
+    host.issue(number).body = "the edited note";
+    const before = snapshot(host, decoy);
+
+    await specApply(host, { issue, result });
+
+    const body = host.issue(number).body;
+    assert.equal(stageOf(host.issue(number).labels), "Specced");
+    assert.match(body, /<details>\n<summary>[^<]+<\/summary>\n\nthe edited note\n\n<\/details>$/);
+    assert.doesNotMatch(body, /it is slow/);
+    assert.deepEqual(snapshot(host, decoy), before);
+  });
+
+  it("keeps a note that a person edited during the run, at Respeccing", async () => {
+    const { host, number, decoy } = decoySetup();
+    host.issue(number).labels = [LABELS.spec, LABELS.recovered];
+    const { issue, result } = await agentRun(host, number, reply(GOOD));
+    host.issue(number).body = "the edited note";
+    const before = snapshot(host, decoy);
+
+    await specApply(host, { issue, result });
+
+    assert.match(host.issue(number).body, /\n\nthe edited note\n\n<\/details>$/);
+    assert.doesNotMatch(host.issue(number).body, /it is slow/);
+    assert.deepEqual(snapshot(host, decoy), before);
+  });
+
+  it("keeps a person's edit to the Spec when the apply step runs again at Specced", async () => {
+    const { host, number, decoy } = decoySetup();
+    host.baseTree = { "pkg/widget/main.txt": "v1", "pkg/gadget/main.txt": "v1" };
+    const { issue, result } = await agentRun(host, number, SPLIT);
+    await specApply(host, { issue, result });
+    const first = { labels: [...host.issue(number).labels].sort(), links: [...host.blockedByStore], comments: host.issue(number).comments.length, count: host.issueStore.size };
+    host.issue(number).body = `${EDIT}\n\n${host.issue(number).body}`;
+    const edited = host.issue(number).body;
+    const before = snapshot(host, decoy);
+
+    await specApply(host, { issue, result });
+
+    assert.equal(host.issue(number).body, edited);
+    assert.deepEqual([...host.issue(number).labels].sort(), first.labels);
+    assert.deepEqual([...host.blockedByStore], first.links);
+    assert.equal(host.issue(number).comments.length, first.comments);
+    assert.equal(host.issueStore.size, first.count);
+    assert.deepEqual(snapshot(host, decoy), before);
   });
 });
