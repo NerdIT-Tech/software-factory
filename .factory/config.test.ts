@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RevisionReader } from "../contract.ts";
 import { config } from "./config.ts";
+import { publishedSurface } from "./published-surface.ts";
 
 const empty: RevisionReader = { readFile: async () => undefined, list: async () => [] };
 
@@ -89,7 +90,7 @@ describe("the published-surface door rule", () => {
     assert.match(result.reason, /\.claude-plugin\/marketplace\.json/);
   });
 
-  it("leaves an internal change alone", async () => {
-    assert.equal(await verdict(["shared/gh.ts"]), undefined);
+  it("runs the published-surface rule from the single list", () => {
+    assert.deepEqual(config.doorRules, [publishedSurface]);
   });
 });
