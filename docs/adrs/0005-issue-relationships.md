@@ -35,3 +35,4 @@ These tests cover the rules so far:
 
 - Writing split and declared Blocker links in the spec stage (#69): `test/spec.test.ts` "blocked-by on <spec>", "the specifier's Related issues", and "the links that specApply writes (R-FACTORY-005)"; `shared/real-host.test.ts` "the real host's relationship reads".
 - Skipping Waiting issues and refusing Broken dependencies and Parents at claim (#71): `test/implement.test.ts` "the implement queue and issue relationships (R-FACTORY-005)".
+- Noting an issue's relationships in the review, and showing the reviewer a Story's Parent (#73): `test/review.test.ts` "the issue relationship note (R-FACTORY-005)" and `pr-review/context.test.ts` "closesIssue".

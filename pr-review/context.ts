@@ -10,6 +10,11 @@ export function specIssueNumber(body: string): number | undefined {
   return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 
+/** Reports whether `body` closes issue `number` with a closing keyword. "Refs" and "Part of" link an issue and close nothing on a merge. */
+export function closesIssue(body: string, number: number): boolean {
+  return [...body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi)].some((match) => Number(match[1]) === number);
+}
+
 /** Reports whether the factory's implementer opened a pull request from `branch`. */
 export function isAgentBranch(branch: string): boolean {
   return issueOfBranch(branch) !== undefined;

@@ -27,5 +27,10 @@
   "checks.unmet.cancelled": "The `{name}` check was cancelled, so its acceptance criterion is unmet: {link}",
   "checks.unreported": "No check from {workflows} reported in time, so its acceptance criterion is unmet.",
 
+  "note.waiting": "When this review ran, #{issue} was Waiting on {blockers}.",
+  "note.broken": "When this review ran, #{issue} had a Broken dependency: {blockers}.",
+  "note.parent": "When this review ran, #{issue} was a Parent. A merge would close it before its Stories.",
+  "note.unreadable": "a Blocker that the factory can't read",
+
   "fallback.inline": "Inline comments:"
 }
