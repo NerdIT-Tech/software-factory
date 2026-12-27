@@ -1,5 +1,5 @@
 ---
-id: R-FACTORY-NNN
+id: R-FACTORY-010
 applies_to: ["retrospective/**", "prompts/retrospector.md", "shared/markers.ts", "shared/run-*.ts", "shared/role.ts", "implement/settle.ts", ".github/workflows/factory-retrospective.yml", "test/retrospective*.test.ts"]
 status: accepted
 ---
