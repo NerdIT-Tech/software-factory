@@ -1,11 +1,24 @@
 # Implements one queued issue and opens a pull request. A person adds the
 # implement label after reviewing the spec. The factory dispatches this
-# workflow itself to retry and to work through the queue.
+# workflow itself to retry and to work through the queue. A closed issue starts
+# it too, because the issue can be the last Blocker of a queued one. The
+# schedule catches what fires no event here: a removed link, a Blocker that
+# closes in another repository, a close made with the default token, and a usage
+# limit that resets.
 #
-# One run goes at a time, repository-wide.
+# One run goes at a time, repository-wide. GitHub keeps one waiting run and
+# cancels the older one. Every run works from the labels, so the newer run does
+# the older one's work. A run for an unrelated label does no work, so when it
+# cancels a waiting run, the next event or the schedule picks the work up.
 #
 # Jobs and their credentials:
-#   gate, claim  read issues and mark one picked, with the default token.
+#   gate         decides whether the flow runs, with a read-only default token.
+#   settle       closes each Parent whose Stories are done, with the default token.
+#   wake         restarts each Parked issue whose usage limit has reset, with the
+#                default token. It runs only on the schedule. An issue whose
+#                limit names no reset time restarts on every wake, so a wake in
+#                each run would restart it without end.
+#   claim        reads issues and marks one picked, with the default token.
 #   agent        runs the implementer with CLAUDE_CODE_OAUTH_TOKEN and read-only
 #                workflow permissions. It holds no other secret, and its
 #                checkout holds no credentials, so it can't push.
@@ -17,11 +30,18 @@
 # Every job runs one job of run.ts. Label names live in
 # shared/labels.ts, and label edits live in
 # shared/lifecycle.ts. This file names neither.
+#
+# A skipped or failed job skips every job after it, even when the jobs between
+# them succeed. A run skips `wake` unless the schedule started it, and one bad
+# issue in `settle` or `wake` must not stop the queue. Each job after them
+# therefore starts its condition with `!cancelled()` or `always()`.
 name: factory-implement
 
 on:
   issues:
-    types: [labeled]
+    types: [labeled, closed]
+  schedule:
+    - cron: "17 */3 * * *"  # every three hours, off the busy start of the hour
   workflow_dispatch:
 
 permissions: {}
@@ -60,12 +80,72 @@ jobs:
           FLOW: implement
           EVENT_NAME: ${{ github.event_name }}
           EVENT_LABEL: ${{ github.event.label.name }}
+          EVENT_ACTION: ${{ github.event.action }}
         run: node_modules/.bin/tsx run.ts gate
+
+  settle:
+    name: Close finished Parents
+    needs: gate
+    if: ${{ needs.gate.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read  # checkout
+      issues: write  # close a Parent and comment
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Close each Parent whose Stories are done
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node_modules/.bin/tsx run.ts implement:settle
+
+  wake:
+    name: Restart Parked issues
+    needs: gate
+    if: ${{ needs.gate.outputs.go == 'true' && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read  # checkout
+      issues: write  # remove the Parked mark
+      actions: write  # dispatch the spec workflow
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Restart each issue whose usage limit has reset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node_modules/.bin/tsx run.ts wake
 
   claim:
     name: Pick an issue
-    needs: gate
-    if: ${{ needs.gate.outputs.go == 'true' }}
+    needs: [gate, settle, wake]
+    if: ${{ !cancelled() && needs.gate.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -108,7 +188,7 @@ jobs:
   agent:
     name: Implement the issue
     needs: claim
-    if: ${{ needs.claim.outputs.picked != '' }}
+    if: ${{ !cancelled() && needs.claim.result == 'success' && needs.claim.outputs.picked != '' }}
     runs-on: ubuntu-latest
     environment: factory-agent
     timeout-minutes: 60
