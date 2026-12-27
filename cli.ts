@@ -28,6 +28,7 @@ import { isFlow, startsFlow } from "./shared/lifecycle.ts";
 import { effectiveEnv, jobNames, MANIFEST, SHARED_RUNNER, type Form, type JobDef } from "./shared/manifest.ts";
 import { loadConfig } from "./shared/load-config.ts";
 import { realHost } from "./shared/real-host.ts";
+import { wake } from "./shared/wake.ts";
 import { specAgent, specApply, specBlocked, specFetch, type SpecResult } from "./spec/jobs.ts";
 
 type Context = { host: FactoryHost; config: RepoConfig };
@@ -280,6 +281,10 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
 
   async "implement:settle"(_io, { host }) {
     console.log(await settleParents(host));
+  },
+
+  async wake(_io, { host }) {
+    await wake(host, new Date());
   },
 
   async closeout(io, { host, config }) {

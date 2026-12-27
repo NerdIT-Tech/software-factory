@@ -8,7 +8,7 @@
 // The stage of an issue always derives from its labels (see stageOf). Label and
 // stage names, and this table, match the other factories that share this base.
 // The implement flow and the spec flow report `limit-hit`. `clearWaiting` in issue.ts reports
-// `limit-cleared`, and no job calls it yet. Rows for flows this factory leaves
+// `limit-cleared`, and the `wake` job calls it. Rows for flows this factory leaves
 // out (drift) stay for that reason, though no job here reports their events.
 
 import { LABELS } from "./labels.ts";
