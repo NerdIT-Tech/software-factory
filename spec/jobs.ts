@@ -98,16 +98,26 @@ export async function specAgent(host: FactoryHost, config: RepoConfig, input: { 
 export async function specApply(host: FactoryHost, input: { readonly issue: Issue; readonly result: SpecResult; readonly specBase?: string }): Promise<void> {
   const { issue, result } = input;
   const [first, ...others] = result.specs ?? [];
-  if (!result.ok || first === undefined) {
-    await failSpec(host, issue.number, result.problems);
+  // Read before the first write: the issue the caller passed predates the run, and a person may have edited it since.
+  const current = await host.issues.view(issue.number);
+  const stage = stageOf(current.labels);
+  // A person decided about an issue at any other stage, so the job writes nothing, not even for a failed result.
+  // At Specced, a failed result needs no retry either, because a person already has a Spec.
+  if (stage !== "NeedsSpec" && stage !== "Respeccing" && stage !== "Specced") {
+    console.log(`Skipping: issue #${issue.number} is at stage ${stage}.`);
     return;
   }
-  // Read again: the issue the caller passed may predate an earlier run's label edits.
-  const current = await host.issues.view(issue.number);
-  // A run that repeats on the same result finds the issue already Specced.
-  const repeated = stageOf(current.labels) === "Specced";
-  await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(issue.body), input.specBase));
+  if (!result.ok || first === undefined) {
+    if (stage !== "Specced") {
+      await failSpec(host, issue.number, result.problems);
+    }
+    return;
+  }
+  // A run that repeats on the same result finds the issue already Specced, and a person may have edited its Spec since.
+  const repeated = stage === "Specced";
   if (!repeated) {
+    // The body write must stay before the label edit: a run that stops between them finds the body written, and a rerun at Specced then skips this write.
+    await host.issues.setBody(issue.number, composeBody(first.text, originalNoteOf(current.body), input.specBase));
     await applyEvent(host, issue.number, "spec-finished");
   }
   // The config lists no scopes, so a scope is known from the run's Specs or from the issue's own scope labels.
