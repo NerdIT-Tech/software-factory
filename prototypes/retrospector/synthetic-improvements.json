@@ -1,0 +1,4 @@
+[
+  {"target":"base","state":"open","title":"A retry after a usage limit fails again before the limit resets","url":"https://github.com/NerdIT-Tech/software-factory/issues/9001","body":"SYNTHETIC, for the prototype.\n\nThe factory retries a failed run at once. When the run failed on a usage limit, the retry hits the same limit and the issue goes to Blocked.\n\n## What to change\n\nWait for the reset time before the retry."},
+  {"target":"base","state":"closed as not planned","title":"Let the reviewer approve a pull request with only nits","url":"https://github.com/NerdIT-Tech/software-factory/issues/9002","body":"SYNTHETIC, for the prototype.\n\nA review that holds only nits still waits for a person."}
+]
