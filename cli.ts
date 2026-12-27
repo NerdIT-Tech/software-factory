@@ -138,7 +138,8 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   gate(io) {
     const flow = io.env("FLOW");
     if (!isFlow(flow)) throw new Error(`FLOW must be spec or implement, not "${flow}"`);
-    io.setOutput("go", String(startsFlow(flow, io.env("EVENT_NAME"), io.optionalEnv("EVENT_LABEL"))));
+    const go = startsFlow(flow, io.env("EVENT_NAME"), io.optionalEnv("EVENT_LABEL"), io.optionalEnv("EVENT_ACTION"));
+    io.setOutput("go", String(go));
   },
 
   identity(io) {
