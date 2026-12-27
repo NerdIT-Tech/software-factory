@@ -56,6 +56,34 @@ _Avoid_: requirements, boundary
 The set and order of sections that a Spec has. A rule in the Repository config picks the template from the Candidate's Issue type. A bug gets a shorter template than other changes. A Spec with Stories also uses the Story template, which defines the sections of each Story. The Parent keeps only the sections that its Stories share.
 _Avoid_: spec format, spec schema
 
+**Behavior criterion**:
+An acceptance criterion that states one expected behavior: the situation, the action, and the result that a user sees. The other acceptance criteria are checks, such as a command that must pass.
+_Avoid_: scenario, requirement
+
+**Test layer**:
+One of three kinds of test, set by whose view the test takes: behavior, integration, or unit. A case belongs to the highest layer that can observe it reliably, in that order. A tool, a speed, or a directory doesn't decide the layer.
+_Avoid_: test type, test level, tier (reserve it for the Repository config's path tiers)
+
+**Behavior test**:
+A test that checks a result that a user of the repository can see, in that user's terms.
+_Avoid_: acceptance test, end-to-end test, feature test
+
+**Integration test**:
+A test that checks that several of a repository's own parts work together, at a seam that a user doesn't see.
+_Avoid_: system test, end-to-end test
+
+**Unit test**:
+A test that checks one module through its own interface.
+_Avoid_: small test
+
+**Test author**:
+The run that writes the behavior and integration tests before the code exists.
+_Avoid_: tester, QA
+
+**Code author**:
+The run that writes the production code and its unit tests, test-first.
+_Avoid_: coder, developer
+
 **Issue type**:
 GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
 _Avoid_: kind, category
