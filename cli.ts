@@ -69,7 +69,8 @@ function checkForm(name: string, value: string, form: Form): void {
 
 /** Checks every declared input, in declaration order, before the job calls GitHub. */
 function validateInputs(def: JobDef, env: NodeJS.ProcessEnv): void {
-  for (const [name, decl] of Object.entries({ ...SHARED_RUNNER, ...def.runner })) {
+  const runner: Readonly<Record<string, { readonly required: boolean }>> = { ...SHARED_RUNNER, ...def.runner };
+  for (const [name, decl] of Object.entries(runner)) {
     if (decl.required) requireEnv(name, env);
   }
   for (const [name, decl] of Object.entries(effectiveEnv(def))) {

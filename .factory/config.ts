@@ -6,15 +6,8 @@
 // The base is also the first adopter of itself: it changes the code that other
 // repositories install, so a change to its published surface is a one-way door.
 
-import type { DoorRule, RepoConfig, ScopeResult } from "../contract.ts";
-
-/** The base's published surface: the entry points, the command, the package manifest, the prompts, the Skills, and the plugin marketplace. */
-const PUBLISHED_SURFACE: readonly RegExp[] = [/^contract\.ts$/, /^testing\.ts$/, /^bin\//, /^package\.json$/, /^prompts\//, /^skills\//, /^\.claude-plugin\//];
-
-const publishedSurface: DoorRule = ({ paths }) => {
-  const touched = paths.find((path) => PUBLISHED_SURFACE.some((pattern) => pattern.test(path)));
-  return touched === undefined ? undefined : { door: "one-way", reason: `it changes the published surface in ${touched}` };
-};
+import type { RepoConfig, ScopeResult } from "../contract.ts";
+import { breakingText, doorText, publishedSurface } from "./published-surface.ts";
 
 /** The area of every path that `AREAS` doesn't map: `test/`, the lockfile, and so on. */
 const FALLBACK_AREA = "deps";
@@ -92,9 +85,8 @@ export const config: RepoConfig = {
       "Read `AGENTS.md`, `GLOSSARY.md`, and every ADR that `AGENTS.md` says binds and whose `applies_to` glob matches a path that you change. Cite the rule `id` (for example, `R-FACTORY-001`) wherever a rule decides something.",
     testing:
       "Run `npm run typecheck` and `npm test`. Flow tests use the fake host from `testing.ts` and the fixture config in `test/fixture-config.ts`; they never call GitHub or a model.",
-    breaking:
-      "A change to `contract.ts`, `testing.ts`, the `software-factory` command, the package manifest, or a role prompt changes what adopting repositories see. Removing or renaming an export or a command is breaking.",
-    door: "A change to the published surface (`contract.ts`, `testing.ts`, `bin/`, `package.json`, `prompts/`, `skills/`, or `.claude-plugin/`) is one-way, because adopting repositories pin a release tag and read it. A change to a protected path in the human-review tier is also one-way.",
+    breaking: breakingText(),
+    door: doorText(),
     specRules:
       "A Spec targets exactly one area of the base: spec, implement, review, address, closeout, setup, prompts, skills, shared, cli, ci, release, or docs. `docs` and `deps` give way to any one area. `shared` gives way to one other area, so a change to `shared/` and one job group takes the job group's scope.",
   },

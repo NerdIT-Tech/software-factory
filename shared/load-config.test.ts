@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
-import { loadConfig } from "./load-config.ts";
+import { CONFIG_PATH, loadConfig } from "./load-config.ts";
 
 const fixtureConfig = JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "test", "fixture-config.ts")).href);
 
@@ -22,7 +22,7 @@ afterEach(() => {
 /** Writes `.factory/config.ts` under the temporary directory and returns its path. */
 const write = (source: string): string => {
   mkdirSync(join(cwd, ".factory"), { recursive: true });
-  const path = join(cwd, ".factory", "config.ts");
+  const path = join(cwd, CONFIG_PATH);
   writeFileSync(path, source);
   return path;
 };

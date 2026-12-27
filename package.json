@@ -37,6 +37,7 @@
     "reports-dir": "node_modules/.cache/coverage"
   },
   "devDependencies": {
+    "@microsoft/api-extractor": "^7.61.2",
     "@stryker-mutator/api": "^10.2.0",
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/tap-runner": "^10.2.0",
