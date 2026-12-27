@@ -3,6 +3,7 @@
 // It checks the sibling references of Specs. The apply job writes the links
 // and checks the `#N` issues (R-FACTORY-005).
 
+import { specMessage } from "../shared/messages.ts";
 import { maskCode } from "./markdown-code.ts";
 
 /** The Dependencies that one Spec declares with `blocked-by`. */
@@ -30,7 +31,6 @@ export interface SpecBlock {
 }
 
 const NONE: BlockedBy = { specIndexes: [], issues: [] };
-const USAGE = 'write sibling positions and #N issues separated by spaces, such as <spec blocked-by="1 #42">';
 
 /** Reads the tokens of one `blocked-by` value. `who` names the owner of the attribute in a problem. */
 function readBlockedBy(declared: string, who: string): BlockedBy | string {
@@ -41,7 +41,7 @@ function readBlockedBy(declared: string, who: string): BlockedBy | string {
   for (const token of tokens) {
     const reference = /^(#?)([1-9][0-9]*)$/.exec(token);
     if (reference === null) {
-      return `${who} has a malformed blocked-by attribute: "${token}" is neither a position nor an #N issue; ${USAGE}`;
+      return specMessage("blockedBy.malformedToken", { who, token, usage: specMessage("blockedBy.usage") });
     }
     const value = Number(reference[2]);
     const list = reference[1] === "#" ? issues : specIndexes;
@@ -65,13 +65,13 @@ function readAttributes(attributes: string, position: number): { blockedBy: Bloc
     const match = pairs.exec(rest);
     const name = match?.[1];
     if (match === null || name === undefined || (name !== "type" && name !== "blocked-by") || seen.has(name)) {
-      return `spec ${position} has a malformed <spec> tag: the only attributes it may have are blocked-by and type, each once, such as <spec type="Bug" blocked-by="1">; ${USAGE}`;
+      return specMessage("blockedBy.malformedSpecTag", { position, usage: specMessage("blockedBy.usage") });
     }
     seen.add(name);
     if (name === "type") {
       issueType = (match[2] ?? "").trim();
     } else {
-      const read = readBlockedBy(match[2] ?? "", `spec ${position}`);
+      const read = readBlockedBy(match[2] ?? "", specMessage("ref.spec", { position }));
       if (typeof read === "string") return read;
       blockedBy = read;
     }
@@ -92,7 +92,7 @@ function readStoryAttributes(attributes: string, who: string): { title: string; 
     const match = pairs.exec(rest);
     const name = match?.[1];
     if (match === null || name === undefined || (name !== "title" && name !== "blocked-by") || seen.has(name)) {
-      return `${who} has a malformed <story> tag: it needs a title attribute and may have a blocked-by attribute, each once; ${USAGE}`;
+      return specMessage("blockedBy.malformedStoryTag", { who, usage: specMessage("blockedBy.usage") });
     }
     seen.add(name);
     if (name === "title") {
@@ -148,21 +148,21 @@ function findCycle(edges: readonly (readonly number[])[]): number[] | undefined 
  */
 export function siblingProblems(items: readonly { readonly blockedBy: BlockedBy }[], kind: "spec" | "story"): string[] {
   const problems: string[] = [];
-  const container = kind === "spec" ? "the output" : "the spec";
-  const plural = kind === "spec" ? "specs" : "stories";
   const edges = items.map((item, index) => {
     const position = index + 1;
     return item.blockedBy.specIndexes.filter((target) => {
       if (target >= items.length) {
-        problems.push(`${kind} ${position} names ${kind} ${target + 1} in blocked-by, but ${container} has only ${items.length} ${items.length === 1 ? kind : plural}`);
+        const one = items.length === 1;
+        const values = { position, target: target + 1, count: items.length };
+        problems.push(specMessage(kind === "spec" ? (one ? "sibling.range.spec.one" : "sibling.range.spec.many") : one ? "sibling.range.story.one" : "sibling.range.story.many", values));
         return false;
       }
       if (target === index) {
-        problems.push(`${kind} ${position} names itself in blocked-by; a ${kind} can't wait for itself`);
+        problems.push(specMessage(kind === "spec" ? "sibling.self.spec" : "sibling.self.story", { position }));
         return false;
       }
       if (kind === "spec" && index === 0) {
-        problems.push(`spec 1 names spec ${target + 1} in blocked-by, which makes a cycle: each extra spec already waits for spec 1`);
+        problems.push(specMessage("sibling.first", { target: target + 1 }));
         return false;
       }
       return true;
@@ -170,7 +170,8 @@ export function siblingProblems(items: readonly { readonly blockedBy: BlockedBy 
   });
   const cycle = findCycle(edges);
   if (cycle !== undefined) {
-    problems.push(`${plural} ${cycle.slice(0, -1).map((index) => index + 1).join(", ")} wait for each other in blocked-by (${cycle.map((index) => `${kind} ${index + 1}`).join(" → ")}); remove one of those links`);
+    const path = cycle.map((index) => specMessage(kind === "spec" ? "ref.spec" : "ref.story", { position: index + 1 })).join(" → ");
+    problems.push(specMessage(kind === "spec" ? "sibling.cycle.spec" : "sibling.cycle.story", { positions: cycle.slice(0, -1).map((index) => index + 1).join(", "), path }));
   }
   return problems;
 }
@@ -189,7 +190,7 @@ function cutStories(text: string, masked: string, position: number): { text: str
   let kept = "";
   let from = 0;
   for (const match of masked.matchAll(STORY)) {
-    const who = `spec ${position} story ${stories.length + 1}`;
+    const who = specMessage("ref.storyOfSpec", { spec: position, story: stories.length + 1 });
     const [whole, , body = ""] = match;
     const bodyStart = match.index + whole.length - body.length - "</story>".length;
     const header = readStoryAttributes(text.slice(match.index + "<story".length, bodyStart - ">".length), who);

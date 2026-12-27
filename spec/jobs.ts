@@ -14,6 +14,7 @@ import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf, type Stage } from "../shared/lifecycle.ts";
+import { specMessage } from "../shared/messages.ts";
 import { moveOnce } from "../shared/move.ts";
 import { storiesOf } from "../shared/relationships.ts";
 import { stripScopeSuffixes } from "../shared/scope-suffix.ts";
@@ -56,10 +57,8 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
   const moved = await storiesMovedOn(host, issue.number);
   if (moved.length > 0) {
     await applyEvent(host, issue.number, "stopped");
-    await host.issues.comment(
-      issue.number,
-      `The specifier didn't run, because a new spec would rewrite work that is under way. These Stories have moved on from Specced:\n\n${moved.map((story) => `- #${story.number} ${JSON.stringify(story.title)}: ${story.stage}`).join("\n")}\n\nA person decides what happens next.`,
-    );
+    const list = moved.map((story) => `- ${specMessage("fetch.story", { number: story.number, title: JSON.stringify(story.title), stage: story.stage })}`).join("\n");
+    await host.issues.comment(issue.number, `${specMessage("fetch.moved")}\n\n${list}\n\n${specMessage("fetch.decide")}`);
     return { go: false, reason: `issue #${issue.number} has Stories that have moved on: ${moved.map((story) => `#${story.number}`).join(", ")}` };
   }
   return { go: true, issue, relatedIssues: await readRelatedIssues(host, issue) };
@@ -160,7 +159,7 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
   const parents: { number: number; title: string; spec: ScopedSpec }[] = [{ number: issue.number, title: parentTitle, spec: first }];
   for (const spec of others) {
     const found = openCandidates.find((other) => other.labels.includes(scopeLabel(spec.scope)) && isSplitFrom(issue.number, other.body));
-    const title = `${stripScopeSuffixes(current.title, knownScopes).title} (${spec.scope})`;
+    const title = specMessage("title.scope", { title: stripScopeSuffixes(current.title, knownScopes).title, scope: spec.scope });
     const number =
       found?.number ??
       (await host.issues.create({
@@ -196,12 +195,12 @@ export async function specApply(host: FactoryHost, input: { readonly issue: Issu
 async function syncTitle(host: FactoryHost, issue: Issue, scope: string, known: (scope: string) => boolean, notes: string[]): Promise<string> {
   const { title: stripped, lastScope } = stripScopeSuffixes(issue.title, known);
   if (lastScope === undefined || lastScope === scope) return issue.title;
-  const title = `${stripped} (${scope})`;
+  const title = specMessage("title.scope", { title: stripped, scope });
   try {
     await host.issues.setTitle(issue.number, title);
     return title;
   } catch (error) {
-    notes.push(`#${issue.number}: its title stays ${JSON.stringify(issue.title)}, because the title edit failed: ${error instanceof Error ? error.message : String(error)}.`);
+    notes.push(specMessage("title.failed", { issue: issue.number, title: JSON.stringify(issue.title), reason: error instanceof Error ? error.message : String(error) }));
     return issue.title;
   }
 }
@@ -218,7 +217,7 @@ async function syncScopeLabel(host: FactoryHost, issue: Issue, scope: string): P
 
 /** The blocked job: the agent job failed or was cancelled, so no result exists. */
 export async function specBlocked(host: FactoryHost, input: { readonly issueNumber: number; readonly runUrl: string }): Promise<void> {
-  const reasons = [`The workflow run stopped before the specifier finished: ${input.runUrl}`];
+  const reasons = [specMessage("blocked.stopped", { runUrl: input.runUrl })];
   await moveOnce(host, {
     number: input.issueNumber,
     event: "spec-failed",
@@ -235,14 +234,14 @@ function utc(time: Date): string {
 /** The comment for a usage limit: the request waits, and the limit spends no attempt. */
 function limitComment(limit: UsageLimit): string {
   const resets = limit.resetsAt === undefined ? undefined : new Date(limit.resetsAt);
-  const time = resets === undefined || Number.isNaN(resets.getTime()) ? "" : ` The limit resets at ${utc(resets)}.`;
-  return `The specifier hit a usage limit. The Spec request is waiting for the limit to reset.${time}`;
+  const time = resets === undefined || Number.isNaN(resets.getTime()) ? [] : [specMessage("limit.resets", { time: utc(resets) })];
+  return [specMessage("limit.hit"), ...time].join(" ");
 }
 
 /** The comment for a failed spec run: the first failure retries once, and the second hands the issue to a person. */
 function failureComment(to: Stage, reasons: readonly string[]): string {
   const list = reasons.map((reason) => `- ${reason}`).join("\n");
-  return to === "Respeccing" ? `The specifier failed, so the factory retries once.\n\n${list}` : `The specifier failed twice, so a person must decide what happens next.\n\n${list}`;
+  return `${specMessage(to === "Respeccing" ? "failure.retry" : "failure.blocked")}\n\n${list}`;
 }
 
 /**
