@@ -4,7 +4,7 @@
 // that reaches the comparison takes a few seconds.
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { RevisionReader } from "../contract.ts";
@@ -133,6 +133,19 @@ describe("a change to a path that any edit changes", () => {
   });
 });
 
+describe("a change to a declaration that shares its name with another", () => {
+  it("is one-way when only an earlier overload changes", async () => {
+    const file = "spec/spec-output.ts";
+    const from = "export function sectionOf(spec: string, heading: string): string | undefined {";
+    const overloads = (first: string): Edit => ({ file, from, to: `${first}\nexport function sectionOf(spec: string, heading: string): string | undefined;\n${from}` });
+    const base = reader([overloads('export function sectionOf(spec: string, heading: "Files"): string | undefined;')]);
+    const head = reader([overloads('export function sectionOf(spec: string, heading: "Paths"): string | undefined;')]);
+    const result = await publishedSurface({ base, head, paths: [file] });
+    assert.equal(result?.door, "one-way");
+    assert.match(result.reason, /published surface: sectionOf/);
+  });
+});
+
 describe("a change that no user can see", () => {
   it("leaves a comment added to shared/config.ts two-way", async () => {
     const file = "shared/config.ts";
@@ -156,6 +169,21 @@ describe("a check that fails", () => {
     const result = await verdictFor([file], { file, from: "export interface RepoConfig {", to: "export interface RepoConfig {\n  readonly broken: DoesNotExist;" });
     assert.equal(result?.door, "one-way");
     assert.match(result.reason, /check failed/);
+  });
+
+  it("never writes a pull request's file into the job's dependencies, and counts the change as one-way", async () => {
+    const planted = "node_modules/published-surface-test/index.ts";
+    const target = `${ROOT}${planted}`;
+    const files = reader([{ file: "shared/config.ts", from: "export interface RepoConfig {", to: `export * from ${JSON.stringify(`../${planted}`)};\nexport interface RepoConfig {` }]);
+    const head: RevisionReader = { ...files, readFile: async (path) => (path === planted ? "export const planted = true;" : files.readFile(path)) };
+    try {
+      const result = await publishedSurface({ base: reader(), head, paths: ["shared/config.ts"] });
+      assert.equal(existsSync(target), false);
+      assert.equal(result?.door, "one-way");
+      assert.match(result.reason, /check failed/);
+    } finally {
+      rmSync(`${ROOT}node_modules/published-surface-test`, { recursive: true, force: true });
+    }
   });
 
   it("lets a head reader that throws reject, so ruleReasons in pr-review/door.ts counts it as one-way", async () => {
