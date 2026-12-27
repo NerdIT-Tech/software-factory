@@ -27,10 +27,18 @@ export interface ScopedSpec {
   readonly stories: readonly Story[];
 }
 
+/** A usage limit that stopped the specifier. The result travels between jobs as JSON, so the time is an ISO string. */
+export interface UsageLimit {
+  /** When the limit resets, as an ISO string. Absent when the message names no time. */
+  readonly resetsAt?: string;
+}
+
 /** What the agent job returns: the problems found, and the specs when there are none. */
 export interface SpecResult {
   readonly ok: boolean;
   readonly problems: readonly string[];
+  /** Set when the specifier hit a usage limit. The result is not a failed run, and `problems` is empty. */
+  readonly limit?: UsageLimit;
   /** The specs, one per scope, when the agent produced usable ones. The first one replaces the issue. */
   readonly specs?: readonly ScopedSpec[];
 }
