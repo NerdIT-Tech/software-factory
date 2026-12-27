@@ -14,7 +14,9 @@ export default {
   testRunner: "tap",
   tap: {
     // These globs leave out the test that spawns the CLI, as the coverage command does.
-    testFiles: ["**/!(cli).test.ts", ".factory/**/*.test.ts"],
+    // They also leave out the published-surface test. It compiles the source files and compares
+    // their types, which fails on the code that Stryker rewrites. It tests no policy module.
+    testFiles: ["**/!(cli).test.ts", ".factory/**/!(published-surface).test.ts"],
     nodeArgs: ["--import", "tsx", "--test-reporter=tap"],
   },
   // Local worktrees, scratch files, and secrets don't belong in the sandbox.

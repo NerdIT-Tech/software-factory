@@ -84,8 +84,11 @@ describe("the mutation command", () => {
     assert.deepEqual(paths.filter((path) => !path.endsWith(".test.ts")), []);
   });
 
-  it("runs the same test files as the coverage command", () => {
-    assert.deepEqual(filesMatching(stryker.tap.testFiles), testFilesOf("coverage"));
+  it("runs the same test files as the coverage command, except the test that compiles the source files", () => {
+    // Stryker rewrites the source files, so their types no longer compile or compare.
+    const compiles = ".factory/published-surface.test.ts";
+    assert.ok(testFilesOf("coverage").includes(compiles));
+    assert.deepEqual(filesMatching(stryker.tap.testFiles), testFilesOf("coverage").filter((path) => path !== compiles));
   });
 
   it("fails below a 65% mutation score", () => {
