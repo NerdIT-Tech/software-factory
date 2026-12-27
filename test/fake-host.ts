@@ -13,6 +13,7 @@ import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
 import type { RoleName } from "../shared/role.ts";
 import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
+import type { FakeHost as PublishedFakeHost } from "../testing.ts";
 
 /** How `gh issue view` spells the factory's login in a comment's `author.login`. */
 const FACTORY_AUTHOR = "github-actions";
@@ -87,7 +88,11 @@ export type AgentHandler = (request: AgentRequest, host: FakeHost) => AgentReply
 const REPOSITORY = "owner/repo";
 const APP_SLUG = "factory-app";
 
-export class FakeHost implements FactoryHost {
+/**
+ * The whole fake host, which only the base's own tests import. testing.ts
+ * publishes part of it: an Adopter sees the members of `PublishedFakeHost`.
+ */
+export class FakeHost implements FactoryHost, PublishedFakeHost {
   readonly repository = REPOSITORY;
   readonly appSlug = APP_SLUG;
   readonly issueStore = new Map<number, FakeIssue>();
@@ -124,7 +129,7 @@ export class FakeHost implements FactoryHost {
   addIssue(input: {
     title: string;
     body: string;
-    labels?: string[];
+    labels?: readonly string[];
     issueType?: string | undefined;
     comments?: string[];
     state?: IssueState;
