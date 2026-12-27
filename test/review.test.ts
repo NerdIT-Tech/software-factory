@@ -478,3 +478,134 @@ describe("publishing a review", () => {
     assert.match(host.pr(pr).reviews[0]?.body ?? "", /Door: two-way/);
   });
 });
+
+describe("the text that the review posts", () => {
+  type Finding = { file: string; line: number; severity: "must" | "should" | "nit"; body: string; rule: string };
+  type Spec = { kind: "missing" | "scope-creep" | "wrong"; body: string; file?: string; line?: number };
+
+  /** Posts a review for a change that touches `files`, and returns the host and the pull request. */
+  async function post(options: { door?: Door; reason?: string; standards?: Finding[]; spec?: Spec[]; specSource?: string; checks?: "none" | "pass" | "fail" | "cancel" | "pending" | "silent"; files?: Record<string, string>; rejectInline?: boolean }) {
+    const host = new FakeHost();
+    host.rejectInlineComments = options.rejectInline ?? false;
+    const pr = agentPr(host, options.files ?? { "pkg/widget/main.txt": "v2" });
+    const bucket = options.checks ?? "pass";
+    host.pr(pr).checks = bucket === "silent" ? [] : [{ name: "widget (unit)", workflow: "ci", bucket: bucket === "none" ? "pass" : bucket, link: "https://example.invalid/c/1" }];
+    host.script("reviewer", () => ({
+      summary: "Looks fine.",
+      door: { kind: options.door ?? "two-way", reason: options.reason ?? "" },
+      standards: options.standards ?? [],
+      spec: options.spec ?? [],
+      specSource: options.specSource ?? "issue #1",
+    }));
+    await runReview(host, config, pr);
+    return { host, pr };
+  }
+
+  /** The review body that a person reads: the hidden marker lines are left out. */
+  function read(host: FakeHost, pr: number): string {
+    return (host.pr(pr).reviews[0]?.body ?? "")
+      .split("\n")
+      .filter((line) => !line.startsWith("<!--"))
+      .join("\n")
+      .trim();
+  }
+
+  const finding = (line: number, body: string, severity: Finding["severity"] = "should"): Finding => ({ file: "pkg/widget/main.txt", line, severity, body, rule: "RULES.md" });
+  const TWO_WAY = "**Door: two-way.** You can reverse this change later.";
+  const ONE_WAY = "**Door: one-way.** A person decides this change, and the addresser won't edit it.";
+  const NOTE = "The reviewer judged this change two-way. The rules above raised the door to one-way, so the door above applies.";
+
+  it("words a two-way review with no findings", async () => {
+    const { host, pr } = await post({});
+    assert.equal(read(host, pr), `${TWO_WAY}\n\nLooks fine.\n\n## Standards\n\nNo findings.\n\n## Spec\n\nSource: issue #1. No findings.`);
+  });
+
+  it("words a one-way review with the reviewer's reason", async () => {
+    const { host, pr } = await post({ door: "one-way", reason: "It changes a default." });
+    assert.equal(read(host, pr), `${ONE_WAY}\n- the reviewer judged it one-way: It changes a default.\n\nLooks fine.\n\n## Standards\n\nNo findings.\n\n## Spec\n\nSource: issue #1. No findings.`);
+  });
+
+  it("words the reasons and the note when the rules raise a door that the reviewer judged two-way", async () => {
+    const { host, pr } = await post({ files: { "config/settings.txt": "x" } });
+    assert.equal(
+      read(host, pr),
+      `${ONE_WAY}\n- it touches paths that need human review: config/settings.txt\n\n${NOTE}\n\nLooks fine.\n\n## Standards\n\nNo findings.\n\n## Spec\n\nSource: issue #1. No findings.`,
+    );
+  });
+
+  it("counts one standards finding in the singular and many in the plural", async () => {
+    const one = await post({ standards: [finding(1, "Fix one.")] });
+    assert.match(read(one.host, one.pr), /## Standards\n\n1 finding\.\n\n## Spec/);
+    const many = await post({ standards: [finding(1, "Fix one."), finding(1, "Fix two.", "nit")] });
+    assert.match(read(many.host, many.pr), /## Standards\n\n2 findings\.\n\n## Spec/);
+  });
+
+  it("lists a standards finding outside the diff in the body", async () => {
+    const { host, pr } = await post({ standards: [finding(99, "Fix far away.", "must")] });
+    assert.equal(
+      read(host, pr),
+      `${TWO_WAY}\n\nLooks fine.\n\n## Standards\n\n1 finding.\n\nFindings on lines outside the diff:\n\n- \`pkg/widget/main.txt:99\` **must** (RULES.md): Fix far away.\n\n## Spec\n\nSource: issue #1. No findings.`,
+    );
+    assert.deepEqual(host.pr(pr).reviews[0]?.comments, []);
+  });
+
+  it("says that the spec axis didn't run when there is no spec", async () => {
+    const { host, pr } = await post({ specSource: "none" });
+    assert.match(read(host, pr), /## Spec\n\nSource: none\. No spec was available, so this axis didn't run\.$/);
+  });
+
+  it("counts spec findings shown inline in the singular and the plural", async () => {
+    const one = await post({ spec: [{ kind: "missing", body: "Not done.", file: "pkg/widget/main.txt", line: 1 }] });
+    assert.match(read(one.host, one.pr), /## Spec\n\nSource: issue #1\. 1 finding, shown inline\.$/);
+    const many = await post({
+      spec: [
+        { kind: "missing", body: "Not done.", file: "pkg/widget/main.txt", line: 1 },
+        { kind: "wrong", body: "Done wrong.", file: "pkg/widget/main.txt", line: 1 },
+      ],
+    });
+    assert.match(read(many.host, many.pr), /## Spec\n\nSource: issue #1\. 2 findings, shown inline\.$/);
+  });
+
+  it("lists spec findings that have no visible line in the body", async () => {
+    const { host, pr } = await post({
+      spec: [
+        { kind: "scope-creep", body: "Extra work." },
+        { kind: "wrong", body: "Done wrong.", file: "pkg/widget/main.txt", line: 99 },
+      ],
+    });
+    assert.match(read(host, pr), /## Spec\n\nSource: issue #1\.\n\n- \*\*scope-creep\*\*: Extra work\.\n- \*\*wrong\*\*: Done wrong\.$/);
+  });
+
+  const UNMET = [
+    ["pending", "didn't finish in time"],
+    ["fail", "failed"],
+    ["cancel", "was cancelled"],
+  ] as const;
+  for (const [bucket, what] of UNMET) {
+    it(`words the finding for a check that ${what}`, async () => {
+      const { host, pr } = await post({ checks: bucket });
+      assert.match(read(host, pr), new RegExp(`## Spec\\n\\nSource: issue #1\\.\\n\\n- \\*\\*missing\\*\\*: The \`widget \\(unit\\)\` check ${what}, so its acceptance criterion is unmet: https://example\\.invalid/c/1$`));
+    });
+  }
+
+  it("words the finding for a check that never reported", async () => {
+    const { host, pr } = await post({ checks: "silent" });
+    assert.match(read(host, pr), /## Spec\n\nSource: issue #1\.\n\n- \*\*missing\*\*: No check from `ci` reported in time, so its acceptance criterion is unmet\.$/);
+  });
+
+  it("posts a finding that holds placeholder-shaped text as written", async () => {
+    const { host, pr } = await post({
+      standards: [finding(1, "Rename {rule} and {severity}."), finding(99, "Rename {rule} here.")],
+      spec: [{ kind: "missing", body: "Add {kind} and {file}." }],
+    });
+    assert.match(read(host, pr), /- `pkg\/widget\/main\.txt:99` \*\*should\*\* \(RULES\.md\): Rename \{rule\} here\./);
+    assert.match(read(host, pr), /- \*\*missing\*\*: Add \{kind\} and \{file\}\./);
+    assert.equal(host.pr(pr).reviews[0]?.comments[0]?.body, "**should** (RULES.md): Rename {rule} and {severity}.");
+  });
+
+  it("puts the inline comments in the body when GitHub rejects them", async () => {
+    const { host, pr } = await post({ rejectInline: true, standards: [finding(1, "Fix one.")], spec: [{ kind: "wrong", body: "Done wrong.", file: "pkg/widget/main.txt", line: 1 }] });
+    const body = read(host, pr);
+    assert.match(body, /\n\nInline comments:\n\n- `pkg\/widget\/main\.txt:1` \*\*should\*\* \(RULES\.md\): Fix one\.\n- `pkg\/widget\/main\.txt:1` \*\*wrong\*\*: Done wrong\.$/);
+  });
+});
