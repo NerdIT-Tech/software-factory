@@ -88,6 +88,10 @@ _Avoid_: tester, QA
 The implementer's run, which writes the production code and its unit tests, test-first. When no test author runs, it writes every test.
 _Avoid_: coder, developer
 
+**Test handoff**:
+What the test author gives the code author: the committed tests and stubs, and a list that ties each test to its criterion.
+_Avoid_: test contract, artifact
+
 **Issue type**:
 GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
 _Avoid_: kind, category
