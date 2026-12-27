@@ -37,7 +37,7 @@ The stable instructions for one Factory role. It names the role's inputs for one
 _Avoid_: prompt, stage contract (Stage is an issue's lifecycle position)
 
 **Skill**:
-A named, reusable body of know-how that an agent loads on demand, such as test-driven development or reviewing a change against standards. A person working locally and a Factory role load the same Skill at the same version. A Skill holds no data from one run. It is either a third-party Skill pinned to a version, or one that the Factory base owns.
+A named, reusable body of know-how that an agent loads on demand, such as test-driven development or reviewing a change against standards. A person working locally and a Factory role load the same Skill at the same version. A Skill holds no data from one run. It comes from one of three sources: a third-party Skill pinned to a version, one that the Factory base owns, or a config Skill, which a Repository config supplies from its own repository and grants to a named role. A config Skill adds to the base's Skills and never replaces one.
 _Avoid_: prompt (reserve for a role's prompt), plugin, tool
 
 **Candidate**:
