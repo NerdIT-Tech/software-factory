@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.8](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.7...v0.4.8) (2026-12-27)
+
+
+### Features
+
+* **shared:** make the door rule cover the whole published surface ([#307](https://github.com/NerdIT-Tech/software-factory/issues/307)) ([3ea229c](https://github.com/NerdIT-Tech/software-factory/commit/3ea229c3e12d9bfcf21bbbaed45e3e7e60f60d42))
+
+
+### Bug Fixes
+
+* **deps:** keep pull request files out of the door check's dependencies ([#310](https://github.com/NerdIT-Tech/software-factory/issues/310)) ([a46edb0](https://github.com/NerdIT-Tech/software-factory/commit/a46edb038611861afc72ea14d5fe278141d6721c))
+* **spec:** keep a person's edit when the spec stage ends during a specifier run ([#308](https://github.com/NerdIT-Tech/software-factory/issues/308)) ([41d55f6](https://github.com/NerdIT-Tech/software-factory/commit/41d55f64f63865dd0107d83a55a62a7e0711a87d))
+
 ## [0.4.7](https://github.com/NerdIT-Tech/software-factory/compare/v0.4.6...v0.4.7) (2026-12-27)
 
 
