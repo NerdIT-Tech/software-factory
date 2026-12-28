@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { branchFor } from "../shared/branch.ts";
 import { LABELS } from "../shared/labels.ts";
+import { STORY_MARKER } from "../shared/relationships.ts";
 import { FACTORY_LOGIN, readShadow } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
@@ -656,5 +657,171 @@ describe("the review message catalog", () => {
       entries.filter(([, text]) => labels.some((label) => text.includes(label))).map(([key]) => key),
       [],
     );
+  });
+});
+
+describe("the issue relationship note (R-FACTORY-005)", () => {
+  const SPEC_BODY = "<!-- spec-base: abc1234 -->\n## Acceptance criteria\n- [ ] fast";
+  const PARENT_SPEC = "<!-- spec-base: abc1234 -->\n## Problem statement\nThe Parent's shared plan.";
+  const STORY_SPEC = `${STORY_MARKER}\n${SPEC_BODY}`;
+
+  /** An agent pull request for `issue` whose body is `body`. */
+  function prFor(host: FakeHost, issue: number, body: string): number {
+    host.commit(branchFor(issue), "feat: build it", { "pkg/widget/main.txt": "v2" });
+    const pr = host.addPr({ title: "feat(widget): make it fast", body, branch: branchFor(issue), author: "factory-app" });
+    passingChecks(host, pr);
+    return pr;
+  }
+
+  /** A host with an open issue and an agent pull request that closes it. */
+  function setup(issueBody = SPEC_BODY) {
+    const host = new FakeHost();
+    const issue = host.addIssue({ title: "Make it fast", body: issueBody, labels: [LABELS.prOpen] });
+    const pr = prFor(host, issue, `Closes #${issue}.`);
+    host.script("reviewer", verdict("two-way"), verdict("two-way"));
+    return { host, issue, pr };
+  }
+
+  const body = (host: FakeHost, pr: number, index = 0) => host.pr(pr).reviews[index]?.body ?? "";
+
+  it("says that the issue is Waiting on each open Blocker, in the form that the Spec gives", async () => {
+    const { host, issue, pr } = setup();
+    const first = host.addIssue({ title: "Blocker", body: "x" });
+    const second = host.addIssue({ title: "Blocker", body: "x" });
+    host.blockedByStore.set(issue, [first, second]);
+    await runReview(host, config, pr);
+    assert.ok(body(host, pr).includes(`When this review ran, #${issue} was Waiting on #${first}, #${second}.`), body(host, pr));
+  });
+
+  it("names the open Blockers of a Story's Parent", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC });
+    const blocker = host.addIssue({ title: "Blocker", body: "x" });
+    const story = host.addIssue({ title: "Story", body: STORY_SPEC, labels: [LABELS.prOpen] });
+    host.parentStore.set(story, parent);
+    host.blockedByStore.set(parent, [blocker]);
+    const pr = prFor(host, story, `Closes #${story}.`);
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    assert.ok(body(host, pr).includes(`When this review ran, #${story} was Waiting on #${blocker}.`), body(host, pr));
+  });
+
+  it("names each Broken dependency, including a Blocker that the factory can't read", async () => {
+    const { host, issue, pr } = setup();
+    const dropped = host.addIssue({ title: "Dropped", body: "x", state: "closed", closeReason: "not_planned" });
+    host.blockedByStore.set(issue, [dropped]);
+    host.addUnreadableBlocker(issue);
+    await runReview(host, config, pr);
+    assert.ok(body(host, pr).includes(`When this review ran, #${issue} had a Broken dependency: #${dropped}, a Blocker that the factory can't read.`), body(host, pr));
+  });
+
+  it("writes a Blocker in another repository as owner/name#12 and one in this repository as #12", async () => {
+    const { host, issue, pr } = setup();
+    const local = host.addIssue({ title: "Local", body: "x" });
+    host.blockedByStore.set(issue, [local]);
+    const original = host.issues.blockedBy.bind(host.issues);
+    host.issues.blockedBy = async (number) => [
+      ...(await original(number)),
+      { repository: "other-owner/other-repo", number: 12, title: "Elsewhere", body: "x", state: "open", closeReason: undefined },
+    ];
+    await runReview(host, config, pr);
+    assert.ok(body(host, pr).includes(`#${issue} was Waiting on #${local}, other-owner/other-repo#12.`), body(host, pr));
+  });
+
+  describe("a Parent", () => {
+    /** A Parent with one Story, and a pull request whose body is `text(parent)`. */
+    function parentPr(text: (parent: number) => string) {
+      const host = new FakeHost();
+      const parent = host.addIssue({ title: "Parent", body: PARENT_SPEC, labels: [LABELS.prOpen] });
+      const story = host.addIssue({ title: "Story", body: STORY_SPEC });
+      host.parentStore.set(story, parent);
+      const pr = prFor(host, parent, text(parent));
+      host.script("reviewer", verdict("two-way"));
+      return { host, parent, pr };
+    }
+
+    for (const keyword of ["Closes", "Closes:", "Fixes", "Resolves"]) {
+      it(`says that a merge would close the Parent before its Stories when the body says "${keyword}"`, async () => {
+        const { host, parent, pr } = parentPr((number) => `${keyword} #${number}.`);
+        await runReview(host, config, pr);
+        assert.ok(body(host, pr).includes(`When this review ran, #${parent} was a Parent. A merge would close it before its Stories.`), body(host, pr));
+      });
+    }
+
+    for (const keyword of ["Refs", "Part of"]) {
+      it(`adds no Parent line when the body says "${keyword}"`, async () => {
+        const { host, pr } = parentPr((number) => `${keyword} #${number}.`);
+        await runReview(host, config, pr);
+        assert.doesNotMatch(body(host, pr), /was a Parent/);
+      });
+    }
+  });
+
+  it("adds no note for an issue with no relationship, or for a pull request that references no issue", async () => {
+    const { host, pr } = setup();
+    await runReview(host, config, pr);
+    assert.doesNotMatch(body(host, pr), /When this review ran/);
+    const bare = new FakeHost();
+    bare.commit("fix-widget", "fix: widget", { "pkg/widget/main.txt": "v2" });
+    const barePr = bare.addPr({ title: "fix(widget): widget", body: "", branch: "fix-widget" });
+    passingChecks(bare, barePr);
+    bare.script("reviewer", verdict("two-way"));
+    await runReview(bare, config, barePr);
+    assert.doesNotMatch(body(bare, barePr), /When this review ran/);
+  });
+
+  it("carries the note on the PrInfo that the prepare job returns", async () => {
+    const { host, issue, pr } = setup();
+    const blocker = host.addIssue({ title: "Blocker", body: "x" });
+    host.blockedByStore.set(issue, [blocker]);
+    const prepared = await reviewPrepare(host, config, { prNumber: pr });
+    assert.ok(prepared.go);
+    assert.deepEqual(prepared.info.relationshipNote, [`When this review ran, #${issue} was Waiting on #${blocker}.`]);
+  });
+
+  it("computes the note again on a follow-up review", async () => {
+    const { host, issue, pr } = setup();
+    await runReview(host, config, pr);
+    assert.doesNotMatch(body(host, pr, 0), /When this review ran/);
+    const blocker = host.addIssue({ title: "Blocker", body: "x" });
+    host.blockedByStore.set(issue, [blocker]);
+    await runReview(host, config, pr);
+    assert.ok(body(host, pr, 1).includes(`#${issue} was Waiting on #${blocker}.`), body(host, pr, 1));
+  });
+
+  it("adds no address round, no dispatch, and no label change when the review has no findings", async () => {
+    const { host, issue, pr } = setup();
+    const blocker = host.addIssue({ title: "Blocker", body: "x" });
+    host.blockedByStore.set(issue, [blocker]);
+    const plain = setup();
+    await runReview(host, config, pr);
+    await runReview(plain.host, config, plain.pr);
+    assert.deepEqual(host.takeDispatches(), []);
+    assert.deepEqual(host.pr(pr).labels, plain.host.pr(plain.pr).labels);
+    assert.deepEqual(host.issue(issue).labels, [LABELS.prOpen]);
+    const prepared = await reviewPrepare(host, config, { prNumber: pr });
+    assert.ok(prepared.go);
+    assert.equal(prepared.info.addressRounds, 0);
+  });
+
+  it("gives the reviewer a Story's Parent Spec and the other Stories", async () => {
+    const host = new FakeHost();
+    const parent = host.addIssue({ title: "The Parent", body: PARENT_SPEC });
+    const story = host.addIssue({ title: "This Story", body: STORY_SPEC, labels: [LABELS.prOpen] });
+    const sibling = host.addIssue({ title: "Sibling Story", body: STORY_SPEC });
+    for (const number of [story, sibling]) host.parentStore.set(number, parent);
+    const pr = prFor(host, story, `Closes #${story}.`);
+    host.script("reviewer", verdict("two-way"));
+    await runReview(host, config, pr);
+    const spec = host.agentCalls[0]?.workspace?.inputs["spec.md"] ?? "";
+    assert.ok(spec.includes("<parent>"), spec);
+    assert.ok(spec.includes("The Parent's shared plan."), spec);
+    assert.ok(spec.includes(`#${sibling} Sibling Story (open)`), spec);
+  });
+
+  it("fails the prepare job when a relationship read fails", async () => {
+    const { host, pr } = setup();
+    host.failRelationshipReads = true;
+    await assert.rejects(reviewPrepare(host, config, { prNumber: pr }), /relationship read failed/);
   });
 });

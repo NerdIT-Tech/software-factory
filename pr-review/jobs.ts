@@ -12,17 +12,18 @@ import { z } from "zod";
 import { actionableFindings } from "../address-review/actionable.ts";
 import { countRounds } from "../address-review/rounds.ts";
 import type { RepoConfig } from "../shared/config.ts";
-import type { FactoryHost } from "../shared/host.ts";
-import { formatIssue } from "../shared/issue.ts";
+import type { Blocker, FactoryHost } from "../shared/host.ts";
+import { implementContext } from "../shared/issue.ts";
 import { addressDecision } from "../shared/lifecycle.ts";
 import { readMarker, writeMarker } from "../shared/marker-comment.ts";
+import { isInRepository, relationshipState } from "../shared/relationships.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { FACTORY_LOGIN, recordShadow, shadowEntries } from "../shared/trust-shadow.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { formatChecks, waitForChecks, withCheckFindings, type ChecksSummary } from "./checks.ts";
 import { classifyDoor, ruleReasons } from "./door.ts";
-import { formatPr, isAgentBranch, shouldReview, specIssueNumber } from "./context.ts";
+import { closesIssue, formatPr, isAgentBranch, shouldReview, specIssueNumber } from "./context.ts";
 import { visibleLines } from "./diff.ts";
 import { applyNeedsHuman, applyReviewDoor, isOneWayNow } from "./labels.ts";
 import { reviewMessage } from "./messages.ts";
@@ -43,6 +44,8 @@ export interface PrInfo {
   readonly specSource: string;
   /** The reasons the repository's door rules gave for one-way. */
   readonly ruleReasons: readonly string[];
+  /** The lines that say how the issue relates to other work, as of the prepare job. Empty when there is nothing to say (R-FACTORY-005). */
+  readonly relationshipNote: readonly string[];
   readonly checks: ChecksSummary;
 }
 
@@ -52,6 +55,27 @@ export type PrepareResult = { readonly go: false; readonly reason: string } | { 
 export interface ReviewArtifact {
   readonly info: PrInfo;
   readonly review: Review;
+}
+
+/** Writes a Blocker as the review names it: `#12` in this repository, `owner/name#12` in another. */
+function blockerText(host: FactoryHost, blocker: Blocker): string {
+  if (blocker.state === "unreadable") return reviewMessage("note.unreadable");
+  return isInRepository(host, blocker) ? `#${blocker.number}` : `${blocker.repository}#${blocker.number}`;
+}
+
+/** Returns the note's lines for issue `number`, from the shared reading of its relationships (R-FACTORY-005). */
+async function relationshipNote(host: FactoryHost, number: number, body: string): Promise<string[]> {
+  const state = await relationshipState(host, number);
+  switch (state.kind) {
+    case "waiting":
+      return [reviewMessage("note.waiting", { issue: number, blockers: state.blockers.map((blocker) => blockerText(host, blocker)).join(", ") })];
+    case "broken":
+      return [reviewMessage("note.broken", { issue: number, blockers: state.blockers.map((blocker) => blockerText(host, blocker)).join(", ") })];
+    case "parent":
+      return closesIssue(body, number) ? [reviewMessage("note.parent", { issue: number })] : [];
+    default:
+      return [];
+  }
 }
 
 /** The prepare job. */
@@ -64,10 +88,12 @@ export async function reviewPrepare(host: FactoryHost, config: RepoConfig, input
   const reviews = await host.prs.reviewBodies(number);
   let specContext = "none";
   let specSource = "none";
+  let note: string[] = [];
   const issueNumber = specIssueNumber(view.body);
   if (issueNumber !== undefined) {
-    specContext = formatIssue(await host.issues.view(issueNumber), { commentsFrom: "factory" });
+    specContext = await implementContext(host, await host.issues.view(issueNumber));
     specSource = `issue #${issueNumber}`;
+    note = await relationshipNote(host, issueNumber, view.body);
   }
   const baseSha = await host.git.mergeBase(`origin/${view.baseRef}`, view.headSha);
   // The git diff, not GitHub's file list, because GitHub names only the new path of a rename.
@@ -91,6 +117,7 @@ export async function reviewPrepare(host: FactoryHost, config: RepoConfig, input
     specContext,
     specSource,
     ruleReasons: reasons,
+    relationshipNote: note,
     checks,
   };
   return { go: true, info, diff: await host.prs.diff(number) };
@@ -169,7 +196,7 @@ export async function reviewPublish(
   const posted = (await host.prs.reviews(info.number)).find((existing) => existing.author === FACTORY_LOGIN && existing.body.includes(marker));
   let reviewUrl = posted?.url;
   if (reviewUrl === undefined) {
-    const rendered = renderReview(review, door, visibleLines(input.diff), input.runId);
+    const rendered = renderReview(review, door, visibleLines(input.diff), input.runId, info.relationshipNote);
     reviewUrl = await host.prs.postReview(info.number, { commitId: info.headSha, body: rendered.body, comments: rendered.comments });
     if (reviewUrl === undefined) {
       // GitHub rejects the whole review when one inline comment misses the diff. Keep every finding in the body instead.

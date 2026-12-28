@@ -38,7 +38,7 @@ function isVisible(visible: ReadonlyMap<string, ReadonlySet<number>>, file: stri
   return file !== undefined && line !== undefined && (visible.get(file)?.has(line) ?? false);
 }
 
-export function renderReview(review: Review, door: ClassifiedDoor, visible: ReadonlyMap<string, ReadonlySet<number>>, runId: string): RenderedReview {
+export function renderReview(review: Review, door: ClassifiedDoor, visible: ReadonlyMap<string, ReadonlySet<number>>, runId: string, relationshipNote: readonly string[] = []): RenderedReview {
   const comments: InlineComment[] = [];
   const outside: string[] = [];
 
@@ -68,7 +68,7 @@ export function renderReview(review: Review, door: ClassifiedDoor, visible: Read
       ? reviewMessage("door.superseded")
       : undefined;
 
-  const sections = [REVIEW_MARKER, reviewRunMarker(runId), doorLine, ...(supersededNote === undefined ? [] : [supersededNote]), review.summary];
+  const sections = [REVIEW_MARKER, reviewRunMarker(runId), doorLine, ...(supersededNote === undefined ? [] : [supersededNote]), ...relationshipNote, review.summary];
   sections.push(reviewMessage(review.standards.length === 0 ? "standards.none" : review.standards.length === 1 ? "standards.one" : "standards.many", review.standards.length === 0 ? {} : { count: review.standards.length }));
   if (outside.length > 0) {
     sections.push(`${reviewMessage("standards.outside")}\n\n${outside.join("\n")}`);
