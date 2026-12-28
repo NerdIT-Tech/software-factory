@@ -29,7 +29,7 @@ A person who changes the Factory base in this repository.
 _Avoid_: owner, adopter
 
 **Factory role**:
-One kind of agent that the factory runs, such as the specifier, implementer, reviewer, or addresser. Each has a Role contract, a model, an effort level, and a spend limit.
+One kind of agent that the factory runs, such as the specifier, implementer, reviewer, addresser, or retrospector. Each has a Role contract, a model, an effort level, and a spend limit.
 _Avoid_: agent (reserve for the running process), persona
 
 **Role contract**:
@@ -161,7 +161,7 @@ A revert pull request whose net diff is the exact inverse of the original pull r
 _Avoid_: easy revert, fast revert
 
 **Flow**:
-One ordered run of the factory for one purpose: spec, implement, review, address, or closeout. A Flow is a sequence of Jobs, and its Slots mark where a Repository config may add Jobs.
+One ordered run of the factory for one purpose: spec, implement, review, address, closeout, or retrospective. A Flow is a sequence of Jobs, and its Slots mark where a Repository config may add Jobs.
 _Avoid_: pipeline, workflow (reserve it for a GitHub Actions workflow file and its workflow steps, defined under Agent step)
 
 **Job**:

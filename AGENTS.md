@@ -6,7 +6,7 @@ The Factory base: the software factory's jobs, shared code, prompts, and tests, 
 
 - `contract.ts`, `testing.ts` — the two public entry points. A Repository config imports from the base only through them.
 - `run.ts`, `cli.ts`, `bin/software-factory.mjs` — the `software-factory <job>` command.
-- `spec/`, `implement/`, `pr-review/`, `address-review/`, `closeout/`, `setup/` — one directory per job group.
+- `spec/`, `implement/`, `pr-review/`, `address-review/`, `closeout/`, `retrospective/`, `setup/` — one directory per job group.
 - `shared/` — code that the jobs share. Door labels live only in `shared/labels.ts` (R-FACTORY-002).
 - `prompts/<role>.md` — the Factory role prompts. `prompts/spec-templates/` holds the Spec templates.
 - `.factory/` — this repository's own Repository config.

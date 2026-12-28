@@ -120,6 +120,12 @@ describe("the spec rules", () => {
     assert.deepEqual(ranked("minor"), ["docs", "deps"]);
   });
 
+  it("gives retrospective/ the scope retrospective, and refuses it with another main area", () => {
+    assert.deepEqual(config.prScope(["retrospective/x.ts"]), { scope: "retrospective" });
+    assert.deepEqual(config.prScope(["retrospective/x.ts", "docs/x.md"]), { scope: "retrospective" });
+    assert.ok("error" in config.prScope(["retrospective/x.ts", "spec/x.ts"]));
+  });
+
   it("matches a top-level pattern only at the top level", () => {
     assert.deepEqual(config.prScope(["README.md"]), { scope: "docs" });
     assert.deepEqual(config.prScope([".factory/notes.md"]), { scope: "deps" });
