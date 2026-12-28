@@ -740,7 +740,7 @@ describe("the issue relationship note (R-FACTORY-005)", () => {
       return { host, parent, pr };
     }
 
-    for (const keyword of ["Closes", "Fixes", "Resolves"]) {
+    for (const keyword of ["Closes", "Closes:", "Fixes", "Resolves"]) {
       it(`says that a merge would close the Parent before its Stories when the body says "${keyword}"`, async () => {
         const { host, parent, pr } = parentPr((number) => `${keyword} #${number}.`);
         await runReview(host, config, pr);

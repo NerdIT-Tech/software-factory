@@ -4,15 +4,20 @@
 import { issueOfBranch } from "../shared/branch.ts";
 import { escapeFrameTags } from "../shared/frame.ts";
 
+/** A GitHub closing keyword. GitHub also accepts a colon after it, as in "Closes: #12". */
+const CLOSING_KEYWORD = String.raw`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?`;
+const ISSUE_LINK = new RegExp(String.raw`\b(?:${CLOSING_KEYWORD}|part of|refs?)\s+#(\d+)`, "i");
+const CLOSING_LINK = new RegExp(String.raw`\b${CLOSING_KEYWORD}\s+#(\d+)\b`, "gi");
+
 /** Returns the number of the issue that `body` says this pull request closes, fixes, or is part of. */
 export function specIssueNumber(body: string): number | undefined {
-  const match = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of|refs?)\s+#(\d+)/i.exec(body);
+  const match = ISSUE_LINK.exec(body);
   return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 
 /** Reports whether `body` closes issue `number` with a closing keyword. "Refs" and "Part of" link an issue and close nothing on a merge. */
 export function closesIssue(body: string, number: number): boolean {
-  return [...body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi)].some((match) => Number(match[1]) === number);
+  return [...body.matchAll(CLOSING_LINK)].some((match) => Number(match[1]) === number);
 }
 
 /** Reports whether the factory's implementer opened a pull request from `branch`. */
