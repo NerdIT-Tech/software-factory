@@ -20,6 +20,18 @@ _Avoid_: global config, defaults
 The `.factory/` directory in one repository, which holds that repository's settings for the Factory base: tiers, door rules, commands, and prompt context. It imports from the base only through the contract and testing entry points.
 _Avoid_: settings, factory config
 
+**Tracker**:
+The system that holds a repository's issues, such as GitHub Issues or Jira. A Repository config names exactly one Tracker, and every issue that the factory reads or writes for that repository lives in it. Pull requests, branches, checks, and workflows stay on GitHub whatever the Tracker is.
+_Avoid_: ticket system, issue tracker, backlog
+
+**Issue**:
+One item in the Tracker. A Candidate, a Spec, a Parent, and a Story are each an issue at a different point in its life.
+_Avoid_: ticket, work item, card
+
+**Issue reference**:
+The Tracker's identifier for one issue, such as `#12` on GitHub or `LAB-12` on Jira. The factory passes it through and never parses it. The Tracker also gives the text and the link that show it to a person.
+_Avoid_: issue number, issue key, issue id
+
 **Adopter**:
 A person who runs the factory on their own repository and writes its Repository config. An Adopter sees only the Published surface.
 _Avoid_: implementer (reserve for the Factory role), maintainer, customer
@@ -41,7 +53,7 @@ A named, reusable body of know-how that an agent loads on demand, such as test-d
 _Avoid_: prompt (reserve for a role's prompt), plugin, tool
 
 **Candidate**:
-A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec. The `agent: candidate` label doesn't mark a Candidate. It marks an issue whose Spec waits for a person to queue it.
+A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec. The candidate mark doesn't mark a Candidate. It marks an issue whose Spec waits for a person to queue it.
 _Avoid_: feature request, suggestion, ticket
 
 **Spec**:
@@ -93,7 +105,7 @@ What the test author gives the code author: the committed tests and stubs, and a
 _Avoid_: test contract, artifact
 
 **Issue type**:
-GitHub's own classification of an issue, such as Bug or Feature, which the organization defines. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label.
+The Tracker's own classification of an issue, such as Bug or Feature, which the Tracker's owner defines, not the factory. It picks the issue's Spec template and the Conventional Commit type of its pull request. It isn't a label. A Story whose Tracker gives it a fixed type of its own, such as a Jira Sub-task, takes its Parent's Issue type.
 _Avoid_: kind, category
 
 **ADR**:
@@ -109,15 +121,19 @@ The one value in an ADR's `status` field: `proposed`, `accepted`, `superseded`, 
 _Avoid_: stage, state, phase
 
 **Stage**:
-Where an issue is in the factory's lifecycle. The stage always follows from the issue's labels.
+Where an issue is in the factory's lifecycle. The Tracker records it and reports it, and the factory never sees how the Tracker stores it.
 _Avoid_: status (reserve it for ADR status), state, phase
+
+**Mark**:
+A fact about an issue that sits alongside its Stage and never changes it, such as Parked, the Story marker, a strength, or a Spec's scope. The Tracker records it, and the factory never sees how.
+_Avoid_: label, tag, flag
 
 **Blocked**:
 The stage of an issue that the factory won't move forward on its own, because the specifier or the implementer failed a second time, the agent stopped on purpose, or the issue's pull request closed without merging. A person decides what happens next, either by requesting a Spec or by queuing the issue. It isn't the same as Waiting, which comes from a Blocker that isn't cleared, either the issue's own or one that belongs to its Parent. A Parent also becomes Blocked when the factory refuses a request for a new Spec because at least one of its Stories is queued, in progress, or closed. The factory's comment names those Stories. Neither requesting a Spec nor queuing moves that Parent forward, and the Parent keeps its current Spec. A person finishes or closes each named Story. The Parent closes when every Story closes, as the Parent entry says.
 _Avoid_: stuck, failed
 
 **Parked**:
-The mark on an issue that a usage limit paused. The issue keeps its stage, and the factory skips it until the limit resets. Its label is `agent: waiting`, a name that the factories sharing this base use. The implementer's run parks an issue when it hits a usage limit, and `clearWaiting` in `shared/issue.ts` clears the mark.
+The mark on an issue that a usage limit paused. The issue keeps its stage, and the factory skips it until the limit resets. The implementer's run parks an issue when it hits a usage limit, and `clearWaiting` in `shared/issue.ts` clears the mark.
 _Avoid_: waiting (reserve for an issue with a Blocker that isn't cleared), paused
 
 **Door**:
@@ -191,11 +207,11 @@ _Avoid_: script, plain job
 ### Issue relationships
 
 **Dependency**:
-A link that says one issue can't start until another issue is done. It is GitHub's native "blocked by" link, whether the factory or a person adds it, in this repository or another one.
+A link that says one issue can't start until another issue is done. It is the Tracker's native "blocked by" link, whether the factory or a person adds it, in this repository's project or another one.
 _Avoid_: blocked (reserve for the Blocked stage), prerequisite, relates to
 
 **Blocker**:
-The issue that a Dependency waits on. Any issue can be a Blocker, including a Parent, an issue that the factory doesn't track, or an issue in another repository. A Blocker is cleared only when it closes as completed. Its stage doesn't matter.
+The issue that a Dependency waits on. Any issue can be a Blocker, including a Parent, an issue that the factory doesn't track, or an issue in another repository. A Blocker is cleared only when it closes as completed. Its stage doesn't matter. Each Tracker says what completed means: on GitHub it is the "completed" close reason, and on Jira it is a done status with a resolution that the Repository config counts as completed.
 _Avoid_: blocking issue, prerequisite
 
 **Broken dependency**:
@@ -203,19 +219,19 @@ A Dependency whose Blocker closed as not planned or as a duplicate, so the work 
 _Avoid_: cleared, resolved
 
 **Waiting**:
-The condition of an issue that has a Blocker that isn't cleared, either its own or one that belongs to its Parent. It changes no label and no stage. GitHub's own Blocked marker shows it. It isn't the `agent: waiting` label, which marks a Parked issue.
+The condition of an issue that has a Blocker that isn't cleared, either its own or one that belongs to its Parent. It changes no stage. The Tracker's own blocked marker shows it. It isn't the mark of a Parked issue.
 _Avoid_: blocked (reserve for the Blocked stage), pending, parked
 
 **Parent**:
 An issue whose body is a Spec from which `specApply` opened at least one Story. An issue whose Spec has no Stories isn't a Parent, and it is implemented directly. The work lives in the Stories, so no one ever implements a Parent directly. A Parent is done when every Story is closed, whatever the reason. Only an issue whose body is a Spec is a Parent. A sub-issue that isn't a Story, such as one that a person added, doesn't make an issue a Parent. A Parent doesn't set the order of its Stories. Only a Dependency does.
-_Avoid_: epic, umbrella, tracking issue
+_Avoid_: epic (a Jira Issue type, not a factory Parent), umbrella, tracking issue
 
 **Story**:
 A direct sub-issue that `specApply` opened from the Spec in an issue's body and that carries the Story marker. It holds one user story from that Spec and that story's acceptance criteria. That Spec holds only the sections that all its Stories share. Only one level counts, so a sub-issue of a Story is never a Story. The factory ignores every other sub-issue link. A Spec that has no Stories is implemented directly.
-_Avoid_: child, task, sub-task
+_Avoid_: child, task, sub-task, Jira Story (a Jira Issue type, not a factory Story)
 
 **Story marker**:
-A fixed marker that `specApply` writes into the body of each Story that it opens. The factory tells a Story from any other sub-issue only by this marker, so a sub-issue that a person adds never counts as a Story.
+A fixed mark that `specApply` puts on each Story that it opens. The Tracker stores it outside the body, where a person editing the body can't remove it. The factory tells a Story from any other sub-issue only by this mark, so a sub-issue that a person adds never counts as a Story.
 _Avoid_: story label, story tag
 
 ### Retrospectives
@@ -226,10 +242,10 @@ _Avoid_: retro, post-mortem, lessons learned
 
 **Keep**:
 A finding from a Retrospective about something that the factory did well and should go on doing. It is a record, not work, so it never becomes an issue.
-_Avoid_: strength (reserve for the `strength:` labels, which rate a Candidate), success
+_Avoid_: strength (reserve for the strength mark, which rates a Candidate), success
 
 **Improvement**:
-A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own. Its label is `agent: retro`.
+A finding from a Retrospective about something in the Factory base or a Repository config that should work differently. It becomes a Candidate, and a person decides whether to ask for a Spec. The factory never queues an Improvement on its own. It carries the retro mark.
 _Avoid_: change, action item, lesson
 
 **Grade**:
