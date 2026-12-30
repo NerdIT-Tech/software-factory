@@ -1,5 +1,5 @@
 ---
-id: R-FACTORY-NNN
+id: R-FACTORY-011
 applies_to: ["shared/host.ts", "shared/real-host.ts", "shared/issue.ts", "shared/lifecycle.ts", "shared/labels.ts", "shared/relationships.ts", "shared/ensure-labels.ts", "trackers/**", "spec/**", "implement/**", "closeout/**", "retrospective/**", "setup/**", "testing.ts", "contract.ts", ".factory/**"]
 status: accepted
 ---
