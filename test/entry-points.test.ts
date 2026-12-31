@@ -3,23 +3,17 @@
 // through them, so that renaming an internal file never breaks an adopter.
 
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { repositoryFiles } from "../scripts/tree.ts";
 
-const base = join(dirname(fileURLToPath(import.meta.url)), "..");
-const root = base;
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const factory = join(root, ".factory");
-const entryPoints = new Set([join(base, "contract.ts"), join(base, "testing.ts")]);
+const entryPoints = new Set([join(root, "contract.ts"), join(root, "testing.ts")]);
 
-function walk(directory: string): string[] {
-  return readdirSync(directory).flatMap((entry) => {
-    if (entry === "node_modules") return [];
-    const path = join(directory, entry);
-    return statSync(path).isDirectory() ? walk(path) : [path];
-  });
-}
+const sources = repositoryFiles(root).filter((path) => path.startsWith(".factory/") && path.endsWith(".ts"));
 
 /** Every module specifier that `source` imports, re-exports from, or loads dynamically. */
 function specifiersIn(source: string): string[] {
@@ -35,18 +29,16 @@ function isInternalToBase(target: string): boolean {
 
 describe(".factory/ imports from the base", () => {
   it("has source files to check", () => {
-    assert.ok(walk(factory).some((path) => path.endsWith(".ts")));
+    assert.ok(sources.length > 0);
   });
 
   it("only through contract.ts and testing.ts", () => {
-    const hits = walk(factory)
-      .filter((path) => path.endsWith(".ts"))
-      .flatMap((path) =>
-        specifiersIn(readFileSync(path, "utf8"))
-          .filter((specifier) => specifier.startsWith("."))
-          .filter((specifier) => isInternalToBase(resolve(dirname(path), specifier)))
-          .map((specifier) => `${relative(root, path)}: ${specifier}`),
-      );
+    const hits = sources.flatMap((path) =>
+      specifiersIn(readFileSync(join(root, path), "utf8"))
+        .filter((specifier) => specifier.startsWith("."))
+        .filter((specifier) => isInternalToBase(resolve(root, dirname(path), specifier)))
+        .map((specifier) => `${path}: ${specifier}`),
+    );
     assert.deepEqual(hits, []);
   });
 });
