@@ -3,12 +3,13 @@
 // no test runs Stryker or uses the network.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { git as gitIn } from "../test/git.ts";
 
 const BASE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GATES = ["mutation", "pins"] as const;
@@ -17,12 +18,7 @@ const MARKETPLACE = ".claude-plugin/marketplace.json";
 
 let repository: string;
 
-function git(...args: string[]): string {
-  return execFileSync("git", ["-C", repository, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
-  }).trim();
-}
+const git = (...args: string[]): string => gitIn(repository, ...args);
 
 function write(path: string, text: string): void {
   mkdirSync(dirname(join(repository, path)), { recursive: true });

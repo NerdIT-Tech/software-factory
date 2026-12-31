@@ -1,6 +1,8 @@
 // A small generator for property tests. A fixed seed makes every run check the
 // same inputs, so a failure repeats. The failure message shows the input.
 
+import { errorText } from "../shared/error-text.ts";
+
 const RUNS = 500;
 
 /** Characters for a path segment: every class that a pattern or its regular expression could treat in a special way. */
@@ -59,7 +61,7 @@ export function forAll<T>(seed: number, generate: (random: Random) => T, check: 
     try {
       check(input);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error);
       throw new Error(`run ${run} of seed ${seed} failed for ${JSON.stringify(input)}: ${reason}`, { cause: error });
     }
   }

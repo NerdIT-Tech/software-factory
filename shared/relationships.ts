@@ -82,8 +82,8 @@ export async function relationshipState(host: FactoryHost, number: number): Prom
   return parent === undefined ? { kind: "none" } : { kind: "story", parent };
 }
 
-/** Only one level counts: a Parent's body is a Spec, and a Story is never a Parent (R-FACTORY-005). */
-function canBeParent(body: string): boolean {
+/** Reports whether an issue with this body can have Stories. Only one level counts: a Parent's body is a Spec, and a Story is never a Parent (R-FACTORY-005). */
+export function canBeParent(body: string): boolean {
   return isSpecBody(body) && !hasStoryMarker(body);
 }
 

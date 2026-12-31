@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { DoorRule, DoorRuleInput, PathTiers } from "../shared/config.ts";
 import type { Door } from "../shared/lifecycle.ts";
 import { classifyDoor, ruleReasons, type DoorInput } from "./door.ts";
+import { forAll } from "../test/generate.ts";
 
 const TIERS: PathTiers = { neverEdit: [], humanReview: ["config/", "RULES.md"] };
 const OPEN_PATHS = ["src/a.ts", "docs/guide.md"];
@@ -139,44 +140,34 @@ describe("classifyDoor", () => {
   });
 });
 
-/** A small seeded generator (mulberry32), so a failing run reproduces from its seed. */
-function generator(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 describe("classifyDoor, for generated inputs", () => {
   const SEED = 20260214;
-  const RUNS = 500;
   const POOL = ["src/a.ts", "src/b.ts", "docs/guide.md", HUMAN_PATH, "config/other.json", "RULES.md", "README.md"];
-  const ONE_WAY: Door = "one-way";
-  const TWO_WAY: Door = "two-way";
+  const HUMAN_PATHS = [HUMAN_PATH, "config/other.json", "RULES.md"];
 
-  it(`never returns two-way when a cause holds, and returns two-way only with no reasons (seed ${SEED})`, () => {
-    const next = generator(SEED);
-    for (let run = 0; run < RUNS; run += 1) {
-      const paths = POOL.filter(() => next() < 0.3);
-      const reasons = Array.from({ length: Math.floor(next() * 3) }, (_, index) => `rule reason ${index}`);
-      const input: DoorInput = { ruleReasons: reasons, paths, tiers: TIERS, reviewerDoor: next() < 0.5 ? ONE_WAY : TWO_WAY, reviewerReason: "judged", wasOneWay: next() < 0.5 };
-      const humanReview = paths.some((path) => path === HUMAN_PATH || path === "config/other.json" || path === "RULES.md");
-      const cause = input.wasOneWay || reasons.length > 0 || humanReview || input.reviewerDoor === ONE_WAY;
-      const result = classifyDoor(input);
-      const where = `seed ${SEED}, run ${run}, input ${JSON.stringify(input)}`;
-      if (cause) {
-        assert.equal(result.door, ONE_WAY, `a cause holds, so the door must stay one-way (${where})`);
-        assert.ok(result.reasons.length > 0, `a one-way door needs a reason (${where})`);
-      } else {
-        assert.equal(result.door, TWO_WAY, `no cause holds (${where})`);
-        assert.deepEqual(result.reasons, [], `a two-way door has no reasons (${where})`);
-      }
-      if (input.wasOneWay) {
-        assert.equal(result.door, ONE_WAY, `an earlier one-way door must not be lowered (${where})`);
-      }
-    }
+  it("never returns two-way when a cause holds, and returns two-way only with no reasons", () => {
+    forAll(
+      SEED,
+      (random): DoorInput => ({
+        paths: POOL.filter(() => random.integer(0, 9) < 3),
+        ruleReasons: Array.from({ length: random.integer(0, 2) }, (_, index) => `rule reason ${index}`),
+        tiers: TIERS,
+        reviewerDoor: random.pick<Door>(["one-way", "two-way"]),
+        reviewerReason: "judged",
+        wasOneWay: random.pick([true, false]),
+      }),
+      (input) => {
+        const humanReview = input.paths.some((path) => HUMAN_PATHS.includes(path));
+        const cause = input.wasOneWay || input.ruleReasons.length > 0 || humanReview || input.reviewerDoor === "one-way";
+        const result = classifyDoor(input);
+        if (cause) {
+          assert.equal(result.door, "one-way", "a cause holds, so the door must stay one-way");
+          assert.ok(result.reasons.length > 0, "a one-way door needs a reason");
+        } else {
+          assert.equal(result.door, "two-way", "no cause holds");
+          assert.deepEqual(result.reasons, [], "a two-way door has no reasons");
+        }
+      },
+    );
   });
 });

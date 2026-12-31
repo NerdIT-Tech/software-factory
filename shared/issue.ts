@@ -4,8 +4,9 @@
 import { escapeFrameTags } from "./frame.ts";
 import type { FactoryHost } from "./host.ts";
 import { plan, stageOf, type IssueEvent, type Planned } from "./lifecycle.ts";
-import { FACTORY_LOGIN } from "./trust-shadow.ts";
-import { relationshipState, storiesOf } from "./relationships.ts";
+import { FACTORY_LOGIN } from "./identity.ts";
+import { storiesOf, type RelationshipState } from "./relationships.ts";
+import { isRecord } from "./record.ts";
 
 export interface Issue {
   readonly number: number;
@@ -23,10 +24,6 @@ export interface IssueComment {
   readonly body: string;
   /** The author's login as `gh issue view` spells it, or undefined when the account is gone. */
   readonly author: string | undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Validates one issue from `gh ... --json number,title,body,labels,issueType,createdAt,comments`. */
@@ -131,11 +128,10 @@ export function formatIssue(issue: Issue, { commentsFrom = "everyone" }: Comment
 /**
  * Builds the issue context for the implement stage: the issue as `formatIssue`
  * frames it and, for a Story whose Parent's body is a Spec, a `<parent>` tag
- * with the Parent's Spec and the other Stories. Throws when a read fails, so the
+ * with the Parent's Spec and the other Stories. `state` is the issue's relationship state. Throws when a read fails, so the
  * run fails instead of dropping the tag.
  */
-export async function implementContext(host: FactoryHost, issue: Issue): Promise<string> {
-  const state = await relationshipState(host, issue.number);
+export async function implementContext(host: FactoryHost, issue: Issue, state: RelationshipState): Promise<string> {
   const parent = "parent" in state ? state.parent : undefined;
   const text = formatIssue(issue, { commentsFrom: "factory" });
   if (parent === undefined) return text;

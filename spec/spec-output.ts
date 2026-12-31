@@ -3,7 +3,7 @@
 // names the rule that broke.
 
 import type { RepoConfig, RevisionReader } from "../shared/config.ts";
-import { specMessage } from "../shared/messages.ts";
+import { specMessage } from "./messages.ts";
 import { specBaseMarker } from "../shared/relationships.ts";
 import { maskCode } from "./markdown-code.ts";
 import { parentRequired, storyShapeProblems, type StoryCheck } from "./stories.ts";

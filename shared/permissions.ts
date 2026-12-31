@@ -7,7 +7,7 @@
 // separate job do that with a different credential.
 
 import type { PathTiers } from "./config.ts";
-import { WORKFLOWS_GLOB } from "./protected.ts";
+import { neverEditEntries } from "./protected.ts";
 
 export type Access = "read-only" | "edit";
 
@@ -33,7 +33,7 @@ const READ_ONLY_ALLOW = [
 
 /** Returns the Edit and Write deny rules for each never-edit entry. */
 function neverEditRules(tiers: PathTiers): string[] {
-  const entries = [WORKFLOWS_GLOB, ...tiers.neverEdit].map((entry) => (entry.endsWith("/") ? `${entry}**` : entry));
+  const entries = neverEditEntries(tiers).map((entry) => (entry.endsWith("/") ? `${entry}**` : entry));
   return [...new Set(entries)].flatMap((entry) => [`Edit(${entry})`, `Write(${entry})`]);
 }
 

@@ -16,7 +16,7 @@ import { LABELS } from "../shared/labels.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { runName } from "../shared/run-name.ts";
 import { agentRequest } from "../shared/runner.ts";
-import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
+import { isUneditedFactoryComment } from "../shared/identity.ts";
 import { COMPLETE } from "../implement/outcome.ts";
 import { withCheckFindings } from "../pr-review/checks.ts";
 import { applyHumanReview, applyNeedsHuman } from "../pr-review/labels.ts";
@@ -25,6 +25,7 @@ import { actionableFindings, formatFindings } from "./actionable.ts";
 import { addressMessage } from "./messages.ts";
 import { nextRoundTrailer } from "./rounds.ts";
 import { judgeAddress } from "./verdict.ts";
+import { errorText } from "../shared/error-text.ts";
 
 export interface AddressInput {
   readonly number: number;
@@ -97,13 +98,13 @@ export async function addressAgent(
     );
     return { stdout: run.stdout.slice(-MAX_STDOUT) };
   } catch (error) {
-    return { stdout: `<promise>DECLINED</promise><reason>${error instanceof Error ? error.message : String(error)}</reason>` };
+    return { stdout: `<promise>DECLINED</promise><reason>${errorText(error)}</reason>` };
   }
 }
 
 /** Reports whether the factory already posted an unedited comment that starts with `start` and ends with `end` (R-FACTORY-008). */
 async function postedBefore(host: FactoryHost, number: number, start: string, end = ""): Promise<boolean> {
-  return (await host.prs.comments(number)).some((comment) => comment.author === FACTORY_LOGIN && !comment.edited && comment.body.startsWith(start) && comment.body.trimEnd().endsWith(end));
+  return (await host.prs.comments(number)).some((comment) => isUneditedFactoryComment(comment) && comment.body.startsWith(start) && comment.body.trimEnd().endsWith(end));
 }
 
 /**

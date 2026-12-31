@@ -2,9 +2,10 @@
 // and it only adds links (R-FACTORY-005).
 
 import type { CloseReason, FactoryHost } from "../shared/host.ts";
-import { specMessage } from "../shared/messages.ts";
+import { specMessage } from "./messages.ts";
 import { BLOCKER_STATE_TEXT, blockerState } from "../shared/relationships.ts";
 import type { BlockedBy } from "./blocked-by.ts";
+import { errorText } from "../shared/error-text.ts";
 
 /**
  * One Dependency to add: `issue` waits for `blocker`. A declared link names an
@@ -109,7 +110,7 @@ export async function writeLinks(host: FactoryHost, links: readonly Link[]): Pro
       if (existing.some((blocker) => blocker.state !== "unreadable" && blocker.number === link.blocker)) continue;
       await host.issues.addBlockedBy(link.issue, link.blocker);
     } catch (error) {
-      notes.push(specMessage("links.failed", { issue: link.issue, blocker: link.blocker, reason: error instanceof Error ? error.message : String(error) }));
+      notes.push(specMessage("links.failed", { issue: link.issue, blocker: link.blocker, reason: errorText(error) }));
     }
   }
   return notes;

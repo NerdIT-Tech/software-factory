@@ -17,6 +17,7 @@ import { parse, parseDocument, isMap, isScalar, isSeq } from "yaml";
 import { CREDENTIAL_ENVIRONMENT, CREDENTIAL_VARIABLES, effectiveEnv, jobsRunBy, type Access, type JobDef, type Manifest } from "./manifest.ts";
 import { LABELS } from "./labels.ts";
 import { AGENT_CREDENTIAL } from "./role.ts";
+import { isRecord } from "./record.ts";
 
 export interface Violation {
   readonly file: string;
@@ -25,10 +26,6 @@ export interface Violation {
 }
 
 type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Returns the distinct names of the secrets that `text` references. */
 function secretsIn(text: string): string[] {
@@ -41,25 +38,22 @@ function secretsIn(text: string): string[] {
   return [...names].sort();
 }
 
+/** Returns each job of a workflow file with its name, or an empty list when the file declares none. */
+function jobEntries(source: string): [name: string, job: unknown][] {
+  return Object.entries(asRecord(asRecord(parse(source))["jobs"]));
+}
+
 /** Returns the names of the jobs that hold the agent credential. */
 export function agentJobsIn(source: string): string[] {
-  const document: unknown = parse(source);
-  if (!isRecord(document) || !isRecord(document["jobs"])) {
-    return [];
-  }
-  return Object.entries(document["jobs"])
+  return jobEntries(source)
     .filter(([, job]) => JSON.stringify(job).includes(AGENT_CREDENTIAL))
     .map(([name]) => name);
 }
 
 /** Checks rules 1 and 2 against one workflow file's source text. */
 export function checkAgentJobs(file: string, source: string): Violation[] {
-  const document: unknown = parse(source);
-  if (!isRecord(document) || !isRecord(document["jobs"])) {
-    return [];
-  }
   const violations: Violation[] = [];
-  for (const [name, job] of Object.entries(document["jobs"])) {
+  for (const [name, job] of jobEntries(source)) {
     const text = JSON.stringify(job);
     if (!text.includes(AGENT_CREDENTIAL)) {
       continue;
@@ -88,12 +82,8 @@ export function checkAgentJobs(file: string, source: string): Violation[] {
 
 /** Checks rule 3 against one workflow file's source text. */
 export function checkSecretEnvironments(file: string, source: string): Violation[] {
-  const document: unknown = parse(source);
-  if (!isRecord(document) || !isRecord(document["jobs"])) {
-    return [];
-  }
   const violations: Violation[] = [];
-  for (const [name, job] of Object.entries(document["jobs"])) {
+  for (const [name, job] of jobEntries(source)) {
     const secrets = secretsIn(JSON.stringify(job)).filter((secret) => secret !== "GITHUB_TOKEN");
     if (secrets.length > 0 && !(isRecord(job) && typeof job["environment"] === "string")) {
       violations.push({ file, job: name, message: `job reads ${secrets.join(", ")} without an environment` });

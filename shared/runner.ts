@@ -24,18 +24,12 @@ export interface RoleRun {
 }
 
 export function agentRequest(config: RepoConfig, run: RoleRun): AgentRequest {
-  const situation = run.situation ?? "default";
+  const { access, situation = "default", workspace, ...rest } = run;
   return {
-    role: run.role,
+    ...rest,
     situation,
     setting: settingFor(run.role, situation),
-    permissions: permissionsFor(run.access, config.tiers),
-    prompt: run.prompt,
-    name: run.name,
-    ...(run.completionSignals === undefined ? {} : { completionSignals: run.completionSignals }),
-    ...(run.idleTimeoutSeconds === undefined ? {} : { idleTimeoutSeconds: run.idleTimeoutSeconds }),
-    ...(run.cwd === undefined ? {} : { cwd: run.cwd }),
-    ...(run.addDirs === undefined ? {} : { addDirs: run.addDirs }),
-    ...(run.workspace === undefined ? {} : { workspace: { ...run.workspace, skills: contractSkills(run.role) } }),
+    permissions: permissionsFor(access, config.tiers),
+    ...(workspace === undefined ? {} : { workspace: { ...workspace, skills: contractSkills(run.role) } }),
   };
 }

@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { textFiles } from "./tree.ts";
+import { isMain } from "../shared/env.ts";
 
 const PLACEHOLDER_ID = "R-FACTORY-NNN";
 const PLACEHOLDER_NUMBER = "NNNN";
@@ -83,4 +84,4 @@ function main(): void {
   else console.log("Commit and push the changes.");
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (isMain(import.meta.url)) main();

@@ -3,8 +3,9 @@
 // writes one (R-FACTORY-005).
 
 import type { FactoryHost, LinkedIssue } from "../shared/host.ts";
-import { specMessage } from "../shared/messages.ts";
+import { specMessage } from "./messages.ts";
 import { storiesOf } from "../shared/relationships.ts";
+import { errorText } from "../shared/error-text.ts";
 
 /** The note at the start of each extra Spec's body that names the issue it split from. */
 export function splitNote(origin: number): string {
@@ -67,14 +68,14 @@ async function originNote(host: FactoryHost, input: SpecCommentInput): Promise<s
   try {
     blocking = (await host.issues.blocking(origin)).filter((other) => other.state === "open");
   } catch (error) {
-    failures.push(specMessage("comment.readFailure", { reason: error instanceof Error ? error.message : String(error) }));
+    failures.push(specMessage("comment.readFailure", { reason: errorText(error) }));
   }
   const dropped: number[] = [];
   for (const parent of input.parents) {
     try {
       dropped.push(...(await storiesOf(host, parent.number)).map((story) => story.number).filter((number) => !parent.stories.includes(number)));
     } catch (error) {
-      failures.push(specMessage("comment.storyReadFailure", { parent: parent.number, reason: error instanceof Error ? error.message : String(error) }));
+      failures.push(specMessage("comment.storyReadFailure", { parent: parent.number, reason: errorText(error) }));
     }
   }
   const stale = [...new Set([...openCandidates, ...(blocking ?? [])].filter(isSplit).map((other) => other.number))].filter((number) => !opened.includes(number));

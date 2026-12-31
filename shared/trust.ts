@@ -2,6 +2,7 @@
 // trust entry, the base's limits on one, and the function that reads a Rung.
 
 import type { RepoConfig } from "./config.ts";
+import { isRecord } from "./record.ts";
 
 /** The decision types that a Slice covers. */
 export type DecisionType = "merge-approval" | "auto-fix" | "door-classification";
@@ -57,10 +58,6 @@ function sliceName(slice: Slice): string {
 
 const DECISIONS: readonly string[] = ["merge-approval", "auto-fix", "door-classification"] satisfies readonly DecisionType[];
 const DOORS: readonly string[] = ["one-way", "two-way"] satisfies readonly SliceDoor[];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Returns the messages for one malformed entry, or an empty list when it is well formed. */
 function shapeProblems(entry: unknown, index: number): string[] {

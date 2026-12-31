@@ -4,11 +4,12 @@
 
 import type { FactoryHost } from "../shared/host.ts";
 import { LABELS, scopeLabel } from "../shared/labels.ts";
-import { specMessage } from "../shared/messages.ts";
+import { specMessage } from "./messages.ts";
 import { STORY_MARKER, specBaseMarker, storiesOf } from "../shared/relationships.ts";
 import { siblingProblems, type Story } from "./blocked-by.ts";
 import { planStoryLinks, type Link } from "./links.ts";
 import type { SpecTemplate } from "./spec-template.ts";
+import { errorText } from "../shared/error-text.ts";
 
 /** The only Spec template that may have Stories. */
 const STORY_PARENT_TEMPLATE = "full";
@@ -106,7 +107,7 @@ export async function openStories(host: FactoryHost, parent: StoryParent, storie
     try {
       await host.issues.addSubIssue(parent.number, number);
     } catch (error) {
-      notes.push(specMessage("stories.linkFailed", { number, parent: parent.number, reason: error instanceof Error ? error.message : String(error) }));
+      notes.push(specMessage("stories.linkFailed", { number, parent: parent.number, reason: errorText(error) }));
     }
   }
   return { numbers, links: planStoryLinks(stories, numbers), notes };

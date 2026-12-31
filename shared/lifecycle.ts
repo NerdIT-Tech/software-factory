@@ -225,17 +225,12 @@ export const MAX_ADDRESS_ROUNDS = 2;
 
 export type Door = "one-way" | "two-way";
 
-/** Returns the label edit that a review makes: set the door, and set or clear the human-review mark. */
-export function reviewEdit(labels: readonly string[], door: Door, humanReview: boolean): Edit {
-  const wanted = door === "one-way" ? L.doorOneWay : L.doorTwoWay;
-  const other = door === "one-way" ? L.doorTwoWay : L.doorOneWay;
-  const add: string[] = [];
-  const remove: string[] = [];
-  if (!labels.includes(wanted)) add.push(wanted);
-  if (labels.includes(other)) remove.push(other);
-  if (humanReview && !labels.includes(L.humanReview)) add.push(L.humanReview);
-  if (!humanReview && labels.includes(L.humanReview)) remove.push(L.humanReview);
-  return { add, remove };
+/** Returns the label edit that a review makes: set the door, and with it set or clear the human-review mark. */
+export function reviewEdit(labels: readonly string[], door: Door): Edit {
+  const oneWay = [L.doorOneWay, L.humanReview];
+  const twoWay = [L.doorTwoWay];
+  const [wanted, other] = door === "one-way" ? [oneWay, twoWay] : [twoWay, oneWay];
+  return { add: wanted.filter((label) => !labels.includes(label)), remove: other.filter((label) => labels.includes(label)) };
 }
 
 /** Returns the edit that hands a pull request to a human. */

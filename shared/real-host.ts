@@ -18,6 +18,7 @@ import { parseIssue } from "./issue.ts";
 import { summarizeTranscript, type RunSummary } from "./run-summary.ts";
 import { grantSkills, RUN_SETTING_SOURCES, type SkillGrant } from "./skills.ts";
 import { editArgs, type Edit } from "./lifecycle.ts";
+import { errorText } from "./error-text.ts";
 
 export interface RealHostOptions {
   /** "owner/name". */
@@ -500,7 +501,7 @@ export function writeRunSummary(request: AgentRequest, finished: FinishedRun | u
     mkdirSync(workspace.dir, { recursive: true });
     writeFileSync(join(workspace.dir, RUN_SUMMARY_FILE), `${JSON.stringify(summary, null, 2)}\n`);
   } catch (error) {
-    console.error(`couldn't write the run summary: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`couldn't write the run summary: ${errorText(error)}`);
   }
 }
 
@@ -539,6 +540,11 @@ export function realHost(options: RealHostOptions): FactoryHost {
   const issuePath = (number: number) => `repos/${repository}/issues/${number}`;
   const getIssue = async (number: number): Promise<Json> => asRecord(JSON.parse((await gh(["api", issuePath(number)])).stdout));
   const getList = async (path: string): Promise<unknown[]> => lines((await gh(["api", path, "--paginate", "--jq", ".[] | @json"])).stdout).map((line) => JSON.parse(line) as unknown);
+  /** The arguments of a GraphQL query about issue or pull request `number` in this repository. */
+  const graphqlArgs = (query: string, number: number, { paginate = false } = {}): string[] => {
+    const [owner = "", name = ""] = repository.split("/");
+    return ["api", "graphql", ...(paginate ? ["--paginate"] : []), "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+  };
   /** Links use the database id, not the number, and only within this repository. */
   const databaseId = async (number: number): Promise<number> => {
     const id = (await getIssue(number))["id"];
@@ -604,8 +610,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
         return foundIssueFrom(exitCode, stdout);
       },
       editHistory: async (number) => {
-        const [owner = "", name = ""] = repository.split("/");
-        const args = ["api", "graphql", "--paginate", "-f", `query=${EDIT_HISTORY_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        const args = graphqlArgs(EDIT_HISTORY_QUERY, number, { paginate: true });
         const pages = (await gh([...args, "--jq", ".data.repository.issue | {lastEditedAt, nodes: .timelineItems.nodes} | @json"])).stdout;
         return editHistoryFrom(lines(pages).map((line): unknown => JSON.parse(line)));
       },
@@ -674,23 +679,18 @@ export function realHost(options: RealHostOptions): FactoryHost {
         return result.exitCode === 0 ? postedReviewUrlFrom(result.stdout, `https://github.com/${repository}/pull/${number}`) : undefined;
       },
       comments: async (number) => {
-        const [owner = "", name = ""] = repository.split("/");
-        const args = ["api", "graphql", "--paginate", "-f", `query=${COMMENTS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        const args = graphqlArgs(COMMENTS_QUERY, number, { paginate: true });
         const nodes = (await gh([...args, "--jq", ".data.repository.pullRequest.comments.nodes[] | @json"])).stdout;
         return lines(nodes).map((line) => prCommentFrom(JSON.parse(line)));
       },
       times: async (number) => prTimesFrom(JSON.parse((await gh(["pr", "view", String(number), "--json", "closedAt,mergedAt,reviews"])).stdout)),
       decision: async (number) => {
-        const page = async (path: string) => lines((await gh(["api", `repos/${repository}/${path}`, "--paginate", "--jq", ".[] | @json"])).stdout).map((line): unknown => JSON.parse(line));
-        return prDecisionFrom(await page(`pulls/${number}/reviews`), await page(`issues/${number}/events`));
+        const reviews = await getList(`repos/${repository}/pulls/${number}/reviews`);
+        return prDecisionFrom(reviews, await getList(`${issuePath(number)}/events`));
       },
-      labelEvents: async (number) => {
-        const events = lines((await gh(["api", `repos/${repository}/issues/${number}/events`, "--paginate", "--jq", ".[] | @json"])).stdout).map((line): unknown => JSON.parse(line));
-        return labelEventsFrom(events);
-      },
+      labelEvents: async (number) => labelEventsFrom(await getList(`${issuePath(number)}/events`)),
       requiredChecks: async (number) => {
-        const [owner = "", name = ""] = repository.split("/");
-        const args = ["api", "graphql", "-f", `query=${REQUIRED_CHECKS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        const args = graphqlArgs(REQUIRED_CHECKS_QUERY, number);
         return requiredChecksFrom(JSON.parse((await gh(args)).stdout));
       },
       editLabels: (number, edit) => editIssueOrPr("pr", number, edit),
@@ -705,7 +705,7 @@ export function realHost(options: RealHostOptions): FactoryHost {
           await gh(["api", "graphql", "-f", `query=${MINIMIZE_COMMENT_MUTATION}`, "-f", `id=${id}`]);
         } catch (error) {
           // The error message holds the program's stderr, which tells a permission failure from a bad id.
-          console.warn(`could not collapse comment ${id} on pull request #${number}: ${error instanceof Error ? error.message : String(error)}`);
+          console.warn(`could not collapse comment ${id} on pull request #${number}: ${errorText(error)}`);
         }
       },
       openForBranch: async (branch) => {

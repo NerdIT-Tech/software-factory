@@ -23,10 +23,11 @@ import { agentRequest } from "../shared/runner.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { approvalOf, type Approval } from "./approval.ts";
 import { guardChanges } from "./guard.ts";
-import { ALL_SIGNALS, describeOutcome, eventFor, judge } from "./outcome.ts";
+import { ALL_SIGNALS, describeOutcome, eventFor, judge, type Outcome } from "./outcome.ts";
 import { commitTypeFor, prBody, prTitle } from "./pr-body.ts";
 import { claimQueue, type WaitingIssue } from "./queue.ts";
 import { refusalFor } from "./refuse.ts";
+import { errorText } from "../shared/error-text.ts";
 
 /** The claimed issue. `context` is the text of the implementer's `issue.md`. */
 export interface ClaimedIssue extends Issue {
@@ -58,7 +59,7 @@ export async function implementClaim(host: FactoryHost, config: RepoConfig): Pro
   // Read every text that the build uses before the edit history, so an edit after this read either blocks the
   // issue or doesn't reach the build. The agent job can't read it, because it holds no GitHub token. A failed
   // read throws before any label changes.
-  const context = await implementContext(host, issue);
+  const context = await implementContext(host, issue, first.state);
   const approval = await readApproval(host, issue.number, first.state);
   const refusal = refusalFor(
     {
@@ -91,7 +92,7 @@ async function readApproval(host: FactoryHost, number: number, state: Relationsh
     const parent = state.kind === "story" ? await host.issues.editHistory(state.parent.number) : undefined;
     return approvalOf(issue, parent);
   } catch (error) {
-    return { kind: "unreadable", cause: error instanceof Error ? error.message : String(error) };
+    return { kind: "unreadable", cause: errorText(error) };
   }
 }
 
@@ -124,7 +125,7 @@ export async function implementAgent(
     );
     return { commits: run.commits, stdout: run.stdout.slice(-MAX_STDOUT) };
   } catch (error) {
-    return { commits: 0, stdout: `<reason>${error instanceof Error ? error.message : String(error)}</reason>` };
+    return { commits: 0, stdout: `<reason>${errorText(error)}</reason>` };
   }
 }
 
@@ -140,30 +141,27 @@ export async function implementPublish(
 ): Promise<void> {
   const { issue, result } = input;
   const branch = branchFor(issue.number);
-  let outcome = judge(result.stdout, result.commits);
-  let humanReview = false;
-  let scope = "";
-  if (outcome.kind === "complete") {
-    const paths = await host.git.changedPaths(`origin/${config.defaultBranch}`, branch);
-    const guard = guardChanges(paths, config.tiers);
-    const scoped = config.prScope(paths);
-    if (guard.kind === "refuse") {
-      outcome = { kind: "stopped", signal: "SPEC_PROTECTED", reason: guard.reason };
-    } else if ("error" in scoped) {
-      await applyEvent(host, issue.number, "stopped");
-      await host.issues.comment(issue.number, `The factory didn't open a pull request: a pull request has one scope, but ${scoped.error}.\n\nRun: ${input.runUrl}`);
-      return;
-    } else {
-      humanReview = guard.humanReview;
-      scope = scoped.scope;
-    }
-  }
-  if (outcome.kind !== "complete") {
+  const reportStop = async (outcome: Outcome): Promise<void> => {
     const planned = await applyEvent(host, issue.number, eventFor(outcome));
     const next = planned.to === "Recovering" && outcome.kind !== "limit" ? " The factory retries once." : "";
     await host.issues.comment(issue.number, `${describeOutcome(outcome)}${next}\n\nRun: ${input.runUrl}`);
+  };
+  const outcome = judge(result.stdout, result.commits);
+  if (outcome.kind !== "complete") {
+    return reportStop(outcome);
+  }
+  const paths = await host.git.changedPaths(`origin/${config.defaultBranch}`, branch);
+  const guard = guardChanges(paths, config.tiers);
+  if (guard.kind === "refuse") {
+    return reportStop({ kind: "stopped", signal: "SPEC_PROTECTED", reason: guard.reason });
+  }
+  const scoped = config.prScope(paths);
+  if ("error" in scoped) {
+    await applyEvent(host, issue.number, "stopped");
+    await host.issues.comment(issue.number, `The factory didn't open a pull request: a pull request has one scope, but ${scoped.error}.\n\nRun: ${input.runUrl}`);
     return;
   }
+  const { scope } = scoped;
   const commitType = commitTypeFor(issue.issueType, config);
   if (commitType === undefined) {
     throw new Error(`issue #${issue.number} maps to no commit type, which the preflight check should have refused`);
@@ -171,12 +169,12 @@ export async function implementPublish(
   const scaffold = await config.scaffold({
     base: host.git.revision(`origin/${config.defaultBranch}`),
     head: host.git.revision(branch),
-    paths: await host.git.changedPaths(`origin/${config.defaultBranch}`, branch),
+    paths,
   });
   if (Object.keys(scaffold).length > 0) {
     await host.git.commitFiles(branch, `chore(${scope}): add ${Object.keys(scaffold).sort().join(", ")}`, scaffold);
   }
-  const review = humanReview ? "This change touches paths that need human review.\n\n" : "";
+  const review = guard.humanReview ? "This change touches paths that need human review.\n\n" : "";
   const skills = skippedSkillsNote(input.runSummary);
   await host.git.push(branch, branch);
   await host.prs.create({
@@ -228,15 +226,10 @@ export async function implementRecover(host: FactoryHost, input: { readonly issu
  * The next job: dispatches another run while issues remain that the claim job would pick or refuse.
  * Returns how many remain, and the Waiting issues that it skipped.
  */
-export async function implementNextRun(host: FactoryHost, config: RepoConfig): Promise<{ readonly count: number; readonly waiting: readonly WaitingIssue[] }> {
+export async function implementNext(host: FactoryHost, config: RepoConfig): Promise<{ readonly count: number; readonly waiting: readonly WaitingIssue[] }> {
   const queue = await claimQueue(host, await host.issues.list(LABELS.implement), config.priorityLabels);
   if (queue.actionable.length > 0) {
     await host.dispatch(WORKFLOW_FILES.implement, {});
   }
   return { count: queue.actionable.length, waiting: queue.waiting };
-}
-
-/** The next job for the command: returns how many issues remain that the claim job would pick or refuse. */
-export async function implementNext(host: FactoryHost, config: RepoConfig): Promise<number> {
-  return (await implementNextRun(host, config)).count;
 }

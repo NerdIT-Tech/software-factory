@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import type { RepoConfig } from "../shared/config.ts";
 import { formatIssue, type Issue } from "../shared/issue.ts";
-import { specMessage } from "../shared/messages.ts";
+import { specMessage } from "./messages.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
 import { agenticStep, deterministicStep } from "../shared/step.ts";

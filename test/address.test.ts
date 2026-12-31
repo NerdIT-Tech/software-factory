@@ -4,7 +4,7 @@ import { addressPublish, ADDRESS_REF, type AddressInput } from "../address-revie
 import { branchFor } from "../shared/branch.ts";
 import type { AgentRequest } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
-import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
+import { FACTORY_LOGIN } from "../shared/identity.ts";
 import { FakeHost } from "./fake-host.ts";
 import { fixtureConfig as config } from "./fixture-config.ts";
 import { runAddress, runReview } from "./harness.ts";

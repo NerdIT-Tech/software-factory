@@ -3,9 +3,10 @@ import { describe, it } from "node:test";
 import { compareShadow, readComparisons } from "../closeout/compare.ts";
 import { LABELS } from "../shared/labels.ts";
 import { writeMarker } from "../shared/marker-comment.ts";
-import { FACTORY_LOGIN, recordShadow, type ShadowPayload } from "../shared/trust-shadow.ts";
+import { recordShadow, type ShadowPayload } from "../shared/trust-shadow.ts";
 import { FakeHost, person } from "./fake-host.ts";
 import { fixtureConfig } from "./fixture-config.ts";
+import { FACTORY_LOGIN } from "../shared/identity.ts";
 
 const RECORD_PREFIX = "<!-- factory-compare:v1 ";
 

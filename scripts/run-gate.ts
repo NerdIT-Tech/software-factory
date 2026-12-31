@@ -6,6 +6,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { errorText } from "../shared/error-text.ts";
 
 const POLICY_MODULES_FILE = "policy-modules.json";
 
@@ -58,6 +59,6 @@ function main(gate: string): number {
 try {
   process.exitCode = main(process.argv[2] ?? "");
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(errorText(error));
   process.exitCode = 1;
 }

@@ -18,7 +18,7 @@ import { addressDecision } from "../shared/lifecycle.ts";
 import { readMarker, writeMarker } from "../shared/marker-comment.ts";
 import { loadPrompt, repoValues } from "../shared/prompt.ts";
 import { agentRequest } from "../shared/runner.ts";
-import { FACTORY_LOGIN, recordShadow, shadowEntries } from "../shared/trust-shadow.ts";
+import { recordShadow, shadowEntries } from "../shared/trust-shadow.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
 import { formatChecks, waitForChecks, withCheckFindings, type ChecksSummary } from "./checks.ts";
 import { classifyDoor, ruleReasons } from "./door.ts";
@@ -28,6 +28,7 @@ import { applyNeedsHuman, applyReviewDoor, isOneWayNow } from "./labels.ts";
 import { reviewMessage } from "./messages.ts";
 import { REVIEW_MARKER, renderReview, reviewRunMarker } from "./render.ts";
 import { ReviewSchema, type Review } from "./review-output.ts";
+import { FACTORY_LOGIN, isUneditedFactoryComment } from "../shared/identity.ts";
 
 export interface PrInfo {
   readonly number: number;
@@ -142,7 +143,7 @@ const DispatchRecordSchema = z.object({ runId: z.string() }).strict();
 /** Reports whether the factory already dispatched the addresser for `runId`. Only an unedited marker that the factory's login wrote counts (R-FACTORY-008). */
 async function dispatchRecorded(host: FactoryHost, number: number, runId: string): Promise<boolean> {
   return (await host.prs.comments(number)).some((comment) => {
-    if (comment.author !== FACTORY_LOGIN || comment.edited) return false;
+    if (!isUneditedFactoryComment(comment)) return false;
     const record = DispatchRecordSchema.safeParse(readMarker(DISPATCH_PREFIX, comment.body));
     return record.success && record.data.runId === runId;
   });

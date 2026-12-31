@@ -12,7 +12,7 @@ import { AGENT_EMAIL } from "../shared/identity.ts";
 import type { Issue } from "../shared/issue.ts";
 import type { Edit } from "../shared/lifecycle.ts";
 import type { RoleName } from "../shared/role.ts";
-import { FACTORY_LOGIN } from "../shared/trust-shadow.ts";
+import { FACTORY_LOGIN } from "../shared/identity.ts";
 import type { FakeHost as PublishedFakeHost } from "../testing.ts";
 
 /** How `gh issue view` spells the factory's login in a comment's `author.login`. */

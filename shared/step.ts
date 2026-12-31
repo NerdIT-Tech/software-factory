@@ -6,6 +6,7 @@
 // A step that throws makes the group throw a StepError that names the step.
 
 import type { FactoryHost } from "./host.ts";
+import { errorText } from "./error-text.ts";
 
 /** What a deterministic step sees of the host: everything except the model runner. */
 type DeterministicHost = Omit<FactoryHost, "agent">;
@@ -37,7 +38,7 @@ export class StepError extends Error {
   readonly step: string;
   readonly group: string;
   constructor(group: string, step: string, cause: unknown) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorText(cause);
     super(`step "${step}" of ${group} failed: ${reason}`, { cause });
     this.name = "StepError";
     this.group = group;
