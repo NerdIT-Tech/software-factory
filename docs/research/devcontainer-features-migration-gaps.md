@@ -6,6 +6,7 @@ This page reports facts. It doesn't decide how to migrate, which [How devcontain
 
 - **Compared:** `devcontainer-features` at [`45ff8a0`](https://github.com/NerdIT-Tech/devcontainer-features/commit/45ff8a0e72c4fc961fe149e3248bf6e23181b478), the head of `main`, with this repository at [`v0.5.1`](https://github.com/NerdIT-Tech/software-factory/commit/8aa6c6ecc18ea8b593d0fb478be5daf09b261660), the latest release on 2026-12-31. The 0.5.2 release pull request (#382) is open and isn't covered.
 - **Method:** the tests ran in a scratch clone. Nothing in `devcontainer-features` changed.
+- **Issue numbers:** #382, #406, #408, and #414 are in this repository. Every other number is in `devcontainer-features`.
 
 ## Short answer
 
@@ -78,7 +79,7 @@ The implement Flow ran on the fake host with the unmodified config, and then wit
 | `Feature` | `enhancement` | `feat` | `feat` |
 | None | `bug` | `feat` | `feat` |
 
-`defaultCommitType` is `feat`, which hides the mismatch. A wrong type matters after a merge, because release-please reads it: the changelog lists a bug fix released as `feat` as a feature. For a Feature at version 1.0.0 or later, the release is also a minor version instead of a patch.
+`defaultCommitType` is `feat`, which hides the mismatch. A wrong type matters after a merge, because release-please reads it: the changelog lists a bug fix released as `feat` as a feature. Every Feature is below 1.0.0 today, so both types still give a patch release. From 1.0.0, `feat` gives a minor release instead.
 
 `setup/issue-types.ts` in the base [reports a key that no Issue type matches](https://github.com/NerdIT-Tech/software-factory/blob/8aa6c6ecc18ea8b593d0fb478be5daf09b261660/setup/issue-types.ts#L58), but only the setup wizard runs it.
 
@@ -121,7 +122,7 @@ The base lists `typescript` and `@types/node` as development dependencies, so an
 
 One change is missing: the issue number in the pull request title.
 
-The base was extracted from commit `63031e7` on 2026-12-06. Since then, one commit changed `.sandcastle/`: [`b492f9c`](https://github.com/NerdIT-Tech/devcontainer-features/commit/b492f9c4759703e232b33f544267e11a7f5c29ab) (#121) on 2026-12-28. It changed `implement/pr-body.ts`, `implement/jobs.ts`, and `test/implement.test.ts`, so that [`prTitle`](https://github.com/NerdIT-Tech/devcontainer-features/blob/45ff8a0e72c4fc961fe149e3248bf6e23181b478/.sandcastle/implement/pr-body.ts#L24) writes `type(scope): #123 subject`. [The base's `prTitle`](https://github.com/NerdIT-Tech/software-factory/blob/8aa6c6ecc18ea8b593d0fb478be5daf09b261660/implement/pr-body.ts#L25) takes no issue number, and no commit in this repository's history adds one.
+The base was extracted from commit `63031e7` on 2026-12-06. Since then, one commit changed `.sandcastle/`: [`b492f9c`](https://github.com/NerdIT-Tech/devcontainer-features/commit/b492f9c4759703e232b33f544267e11a7f5c29ab) (pull request 121 there) on 2026-12-28. It changed `implement/pr-body.ts`, `implement/jobs.ts`, and `test/implement.test.ts`, so that [`prTitle`](https://github.com/NerdIT-Tech/devcontainer-features/blob/45ff8a0e72c4fc961fe149e3248bf6e23181b478/.sandcastle/implement/pr-body.ts#L24) writes `type(scope): #123 subject`. [The base's `prTitle`](https://github.com/NerdIT-Tech/software-factory/blob/8aa6c6ecc18ea8b593d0fb478be5daf09b261660/implement/pr-body.ts#L25) takes no issue number, and no commit in this repository's history adds one.
 
 A comparison with this repository's extraction commit `d1bda5f` shows no other lost code. The remaining differences are path changes for the new root, the lockfile, the package manifest, and `repo-agnostic.test.ts`, which the extraction rewrote on purpose. Compared with `v0.1.0`, the result is the same.
 
