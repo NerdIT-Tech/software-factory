@@ -1,6 +1,6 @@
 ---
 id: R-FACTORY-011
-applies_to: ["shared/host.ts", "shared/real-host.ts", "shared/issue.ts", "shared/lifecycle.ts", "shared/labels.ts", "shared/relationships.ts", "shared/ensure-labels.ts", "shared/manifest.ts", "shared/runner.ts", "trackers/**", "spec/**", "implement/**", "closeout/**", "pr-review/**", ".github/workflows/**", "workflows/**", "setup/**", "testing.ts", "contract.ts", ".factory/**"]
+applies_to: ["shared/host.ts", "shared/real-host.ts", "shared/issue.ts", "shared/lifecycle.ts", "shared/labels.ts", "shared/relationships.ts", "shared/ensure-labels.ts", "shared/manifest.ts", "shared/runner.ts", "trackers/**", "spec/**", "implement/**", "closeout/**", "pr-review/**", ".github/workflows/**", "setup/**", "testing.ts", "contract.ts", ".factory/**"]
 status: accepted
 ---
 
@@ -18,10 +18,12 @@ MUST: Give each Job's entry point an Issue reference, or nothing for a sweep. Th
 MUST: Give the Tracker credential only to Deterministic jobs. An Agent step never holds it, and it gets issue data only through its input files (R-FACTORY-006).
 MUST: In Jira, open each Story as a Sub-task of its Parent. The factory reads a Story's Issue type from its Parent, because a Jira Sub-task always has the Sub-task type.
 MUST: In Jira, treat a Blocker as completed only when its status is in the done category and the Repository config lists its resolution as completed (`Done` by default). The `Duplicate` resolution means duplicate. Any other resolution means not planned.
-MUST NOT: Declare an `on:` event in a reusable workflow that the package ships. How a Job starts belongs to the Adopter.
+MUST NOT: Declare any trigger except `workflow_call` in a reusable workflow that the package ships. How a Job starts belongs to the Adopter.
 MUST NOT: Publish the Tracker interface. Only the in-memory Tracker in Test support and the Repository config's Tracker options join the Published surface.
 MUST NOT: Ship the Jira adapter before R-FACTORY-004 and R-FACTORY-005 are replaced with rules that name the Tracker, not GitHub. Until then, GitHub is the only Tracker, and both ADRs hold as written.
 SHOULD: Implement every method of the interface in every adapter. Split the interface by capability only when a third Tracker lacks one.
+
+Exception: this ADR lands before its code. A rule that today's code doesn't meet binds that code from the change that carries the rule out, which the Verify section names. Until then, the code keeps its current behavior, such as the Story marker in the issue body and `Closes #N` in a pull request body, and a change that leaves that behavior in place isn't a finding. New code follows every rule that it can meet without that change.
 
 ## Why
 
@@ -43,8 +45,21 @@ The factory reached GitHub issues through `FactoryHost.issues` and treated GitHu
 
 ## Verify
 
-This ADR lands before its code, so `main` doesn't meet every rule yet. A finding covers only a line that a change touches (R-FACTORY-007), so each change that touches issue code moves that code behind the Tracker. Each Task in the [Tracker work](https://github.com/NerdIT-Tech/software-factory/issues/389) adds its tests and names them here. The change that moves the last issue call behind the Tracker adds an `rg` check for label names and `gh issue` calls outside `trackers/`.
-
     npm test
 
-No tests cover the rules so far.
+`test/adrs.test.ts` checks this ADR's form. One rule has a test today: `test/workflows.test.ts` "keep every agent job in the repository to one secret and no write permission" fails when an agent job holds a Tracker credential.
+
+Each of these Tasks in the [Tracker work](https://github.com/NerdIT-Tech/software-factory/issues/389) carries out a rule, adds its tests, and replaces its line here with their names:
+
+- Issues only through the Tracker interface: [#390](https://github.com/NerdIT-Tech/software-factory/issues/390) adds the interface and the in-memory Tracker, and [#392](https://github.com/NerdIT-Tech/software-factory/issues/392) moves the issue calls. [#401](https://github.com/NerdIT-Tech/software-factory/issues/401) adds an `rg` check to this section for label names and `gh issue` calls outside `trackers/`.
+- One Tracker for each Repository config: [#398](https://github.com/NerdIT-Tech/software-factory/issues/398).
+- Stages and Marks instead of labels, and a move that names the Stage that the issue leaves: [#391](https://github.com/NerdIT-Tech/software-factory/issues/391) and [#392](https://github.com/NerdIT-Tech/software-factory/issues/392).
+- Opaque Issue references: [#393](https://github.com/NerdIT-Tech/software-factory/issues/393).
+- Marks outside the issue body: [#394](https://github.com/NerdIT-Tech/software-factory/issues/394).
+- The facts that the approval rule needs: [#392](https://github.com/NerdIT-Tech/software-factory/issues/392) for GitHub and [#403](https://github.com/NerdIT-Tech/software-factory/issues/403) for Jira.
+- Closing the issue in the closeout job: [#395](https://github.com/NerdIT-Tech/software-factory/issues/395).
+- Jobs that reread the Stage: [#396](https://github.com/NerdIT-Tech/software-factory/issues/396).
+- No trigger except `workflow_call`: [#397](https://github.com/NerdIT-Tech/software-factory/issues/397).
+- Stories and completed Blockers in Jira: [#404](https://github.com/NerdIT-Tech/software-factory/issues/404).
+
+Review covers the rest: that the Tracker interface stays private, that the Jira adapter waits for the replacements of R-FACTORY-004 and R-FACTORY-005, and that every adapter implements every method.
