@@ -2,8 +2,8 @@
 // shared/workflow-rules.ts.
 
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -22,20 +22,12 @@ import {
   type StepViolation,
 } from "../shared/workflow-rules.ts";
 import { WORKFLOW_FILES } from "../shared/workflows.ts";
+import { repositoryFiles } from "../scripts/tree.ts";
 
-const base = join(dirname(fileURLToPath(import.meta.url)), "..");
-const root = base;
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const directory = join(root, ".github", "workflows");
 const checkWorkflow = (file: string, source: string) => checkAgainstManifest(file, source, MANIFEST);
 const read = (name: string): string => readFileSync(join(directory, name), "utf8");
-
-function walk(path: string): string[] {
-  return readdirSync(path).flatMap((entry) => {
-    if (entry === "node_modules") return [];
-    const child = join(path, entry);
-    return statSync(child).isDirectory() ? walk(child) : [child];
-  });
-}
 
 // The workflows that run an agent or mint the push token follow from the manifest's credentials.
 const flowsWith = (credential: string): string[] =>
@@ -78,10 +70,8 @@ describe("the factory workflows", () => {
 
 describe("label spelling", () => {
   it("appears only in labels.ts, tests, and docs", () => {
-    const files = [...walk(base), ...Object.values(WORKFLOW_FILES).map((name) => join(directory, name))].filter(
-      (path) => !/(^|\/)labels\.ts$/.test(path) && !/\.test\.ts$/.test(path) && !/\.md$/.test(path),
-    );
-    const offenders = files.flatMap((path) => labelLiteralsIn(readFileSync(path, "utf8")).map((label) => `${relative(root, path)}: ${label}`));
+    const files = repositoryFiles(root).filter((path) => !/(^|\/)labels\.ts$/.test(path) && !/\.test\.ts$/.test(path) && !/\.md$/.test(path));
+    const offenders = files.flatMap((path) => labelLiteralsIn(readFileSync(join(root, path), "utf8")).map((label) => `${path}: ${label}`));
     assert.deepEqual(offenders, []);
   });
 });
