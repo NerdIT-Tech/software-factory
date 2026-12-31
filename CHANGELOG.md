@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/NerdIT-Tech/software-factory/compare/v0.5.1...v0.5.2) (2026-12-31)
+
+
+### Features
+
+* **cli:** name skipped Waiting issues in the job summary ([#378](https://github.com/NerdIT-Tech/software-factory/issues/378)) ([904da7b](https://github.com/NerdIT-Tech/software-factory/commit/904da7bff9bd54f751d555ffc28d50b8e1379576))
+
 ## [0.5.1](https://github.com/NerdIT-Tech/software-factory/compare/v0.5.0...v0.5.1) (2026-12-27)
 
 
