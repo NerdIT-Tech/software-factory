@@ -53,7 +53,7 @@ A named, reusable body of know-how that an agent loads on demand, such as test-d
 _Avoid_: prompt (reserve for a role's prompt), plugin, tool
 
 **Candidate**:
-A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec. The candidate mark doesn't mark a Candidate. It marks an issue whose Spec waits for a person to queue it.
+A short issue that describes a change someone wants. It is a note, not a Spec, and a person decides whether to ask for a Spec. Despite its name, the candidate mark records that an issue's Spec is ready and waits for a person to queue it. A Candidate without a Spec doesn't carry it.
 _Avoid_: feature request, suggestion, ticket
 
 **Spec**:
@@ -125,7 +125,7 @@ Where an issue is in the factory's lifecycle. The Tracker records it and reports
 _Avoid_: status (reserve it for ADR status), state, phase
 
 **Mark**:
-A fact about an issue that sits alongside its Stage and never changes it, such as Parked, the Story marker, a strength, or a Spec's scope. The Tracker records it, and the factory never sees how.
+A fact about an issue that sits alongside its Stage and never changes it, such as Parked, the Story marker, the candidate mark, the retro mark, a strength, or a Spec's scope. The Tracker records it, and the factory never sees how.
 _Avoid_: label, tag, flag
 
 **Blocked**:

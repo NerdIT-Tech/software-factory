@@ -1,6 +1,6 @@
 ---
 id: R-FACTORY-011
-applies_to: ["shared/host.ts", "shared/real-host.ts", "shared/issue.ts", "shared/lifecycle.ts", "shared/labels.ts", "shared/relationships.ts", "shared/ensure-labels.ts", "trackers/**", "spec/**", "implement/**", "closeout/**", "retrospective/**", "setup/**", "testing.ts", "contract.ts", ".factory/**"]
+applies_to: ["shared/host.ts", "shared/real-host.ts", "shared/issue.ts", "shared/lifecycle.ts", "shared/labels.ts", "shared/relationships.ts", "shared/ensure-labels.ts", "shared/manifest.ts", "shared/runner.ts", "trackers/**", "spec/**", "implement/**", "closeout/**", "pr-review/**", ".github/workflows/**", "workflows/**", "setup/**", "testing.ts", "contract.ts", ".factory/**"]
 status: accepted
 ---
 
@@ -12,14 +12,15 @@ MUST: Let the Tracker record and report each issue's Stage and Marks. Outside an
 MUST: Move an issue by naming the Stage that it expects the issue to leave. The Tracker refuses the move when the issue is no longer in that Stage.
 MUST: Treat an Issue reference as opaque. Never parse it, and ask the Tracker for the text and the link that show it to a person.
 MUST: Keep the Story marker and every other Mark out of the issue body, so that editing the body never changes what the factory decides.
-MUST: Let the Tracker report the last time a person queued an issue and when its body and title last changed. The factory keeps the rule that decides approval. On Jira, every account except the factory's own counts as a person.
+MUST: Let the Tracker report the last time a person queued an issue and when its body and title last changed. The adapter decides which accounts count as a person, and the factory keeps the rule that decides approval.
 MUST: Close the issue in the closeout job when its pull request merges, whatever the Tracker. A pull request body references its issue and never closes it.
 MUST: Give each Job's entry point an Issue reference, or nothing for a sweep. The Job reads the Stage again before it acts, and it changes nothing when the issue isn't in a Stage that it handles.
 MUST: Give the Tracker credential only to Deterministic jobs. An Agent step never holds it, and it gets issue data only through its input files (R-FACTORY-006).
-MUST: In Jira, open each Story as a Sub-task of its Parent, and give the Story its Parent's Issue type.
+MUST: In Jira, open each Story as a Sub-task of its Parent. The factory reads a Story's Issue type from its Parent, because a Jira Sub-task always has the Sub-task type.
 MUST: In Jira, treat a Blocker as completed only when its status is in the done category and the Repository config lists its resolution as completed (`Done` by default). The `Duplicate` resolution means duplicate. Any other resolution means not planned.
 MUST NOT: Declare an `on:` event in a reusable workflow that the package ships. How a Job starts belongs to the Adopter.
 MUST NOT: Publish the Tracker interface. Only the in-memory Tracker in Test support and the Repository config's Tracker options join the Published surface.
+MUST NOT: Ship the Jira adapter before R-FACTORY-004 and R-FACTORY-005 are replaced with rules that name the Tracker, not GitHub. Until then, GitHub is the only Tracker, and both ADRs hold as written.
 SHOULD: Implement every method of the interface in every adapter. Split the interface by capability only when a third Tracker lacks one.
 
 ## Why
@@ -37,11 +38,13 @@ The factory reached GitHub issues through `FactoryHost.issues` and treated GitHu
 - **The credential stays away from the model.** Agent steps already get issue data through input files (R-FACTORY-005, R-FACTORY-006).
 - **Jira Sub-tasks for Stories.** A Sub-task works under any Parent type and allows only one level, which matches the Story rule. Converting the Parent to an Epic would change a type that a person chose.
 - **Completed means a resolution that the Repository config lists.** Counting any done status would quietly clear a Blocker that was closed as Won't Do.
+- **GitHub first.** R-FACTORY-004 and R-FACTORY-005 name GitHub. They stay true while GitHub is the only Tracker, so the Jira adapter waits for their replacements and no two binding rules disagree.
 - **A private interface.** Publishing it would make every change to it a one-way Door. Two adapters must show that the interface is stable before Adopters can write their own.
 
 ## Verify
 
-The `rg` command catches only a label name from `LABELS`, or a `gh issue` call, outside `trackers/` and the tests. It doesn't catch a Tracker field reached any other way. Tests cover the rest: the in-memory Tracker runs every Flow, and each adapter's contract tests check its mappings.
+This ADR lands before its code, so `main` doesn't meet every rule yet. A finding covers only a line that a change touches (R-FACTORY-007), so each change that touches issue code moves that code behind the Tracker. Each Task in the [Tracker work](https://github.com/NerdIT-Tech/software-factory/issues/389) adds its tests and names them here. The change that moves the last issue call behind the Tracker adds an `rg` check for label names and `gh issue` calls outside `trackers/`.
 
-    rg -n 'LABELS\.|gh issue' shared spec implement closeout retrospective setup --glob '!**/*.test.ts' --glob '!shared/labels.ts' && echo "FAIL: a Tracker detail outside trackers/"
     npm test
+
+No tests cover the rules so far.
