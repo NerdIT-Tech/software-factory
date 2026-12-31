@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RepoConfig } from "./config.ts";
 import { trustProblems } from "./trust.ts";
+import { errorText } from "./error-text.ts";
 
 /** Where the Repository config file lives, relative to the working directory. A literal, so that a change to it shows in the published surface (R-FACTORY-002). */
 export const CONFIG_PATH = ".factory/config.ts";
@@ -40,7 +41,7 @@ export async function loadConfig(dir: string): Promise<RepoConfig> {
   try {
     loaded = (await import(pathToFileURL(path).href)) as Record<string, unknown>;
   } catch (error) {
-    throw fail(`importing it failed: ${error instanceof Error ? error.message : String(error)}`);
+    throw fail(`importing it failed: ${errorText(error)}`);
   }
 
   const config = loaded["config"];

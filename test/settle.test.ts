@@ -151,6 +151,18 @@ describe("the settle job", () => {
 
     await assert.rejects(settleParents(host), /relationship read failed/);
   });
+
+  it("reads no relationship of a Candidate or Blocked issue that can't be a Parent", async () => {
+    const host = new FakeHost();
+    host.addIssue({ title: "No Spec", body: "x", labels: [LABELS.candidate] });
+    host.addIssue({ title: "A Story", body: `${STORY_MARKER}\n${SPEC}`, labels: [LABELS.candidate, LABELS.blocked] });
+    host.failRelationshipReads = true;
+    const before = observe(host);
+
+    await settleParents(host);
+
+    assert.equal(observe(host), before);
+  });
 });
 
 describe("the parent events", () => {

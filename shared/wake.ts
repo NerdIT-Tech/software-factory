@@ -10,11 +10,11 @@ import { clearWaiting, isFactoryComment, type Issue } from "./issue.ts";
 import { LABELS } from "./labels.ts";
 import { stageOf } from "./lifecycle.ts";
 import { WORKFLOW_FILES } from "./workflows.ts";
+import { errorText } from "./error-text.ts";
+import { RESET_TIME } from "./reset-time.ts";
 
 /** The comments that the spec flow and the implement flow write when a usage limit parks an issue. */
 const LIMIT_COMMENT = /^The (?:specifier|implementer) hit a usage limit\./;
-/** The sentence that the comments end with when the CLI named a time that the factory could read. */
-const RESET_TIME = /The limit resets at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\./;
 /** The comment drops the seconds, so the time counts as passed one minute after the time that it names. */
 const GRACE_MS = 60_000;
 
@@ -56,7 +56,7 @@ export async function wake(host: FactoryHost, now: Date): Promise<void> {
       await restart(host, issue);
       console.log(`Woke #${issue.number}.`);
     } catch (error) {
-      failed.push(`#${issue.number} (${error instanceof Error ? error.message : String(error)})`);
+      failed.push(`#${issue.number} (${errorText(error)})`);
     }
   }
   if (failed.length > 0) throw new Error(`wake failed for ${failed.join(", ")}`);

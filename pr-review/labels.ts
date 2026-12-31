@@ -19,7 +19,7 @@ export async function isOneWayNow(host: FactoryHost, number: number): Promise<bo
 export async function applyReviewDoor(host: FactoryHost, number: number, door: Door): Promise<Door> {
   const labels = (await host.prs.view(number)).labels;
   const final: Door = door === "one-way" || labels.includes(LABELS.doorOneWay) ? "one-way" : "two-way";
-  const edit = reviewEdit(labels, final, final === "one-way");
+  const edit = reviewEdit(labels, final);
   if (edit.add.length > 0 || edit.remove.length > 0) {
     await host.prs.editLabels(number, edit);
   }

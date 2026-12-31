@@ -5,7 +5,7 @@ import type { CloseReason, FactoryHost, LinkedIssue } from "../shared/host.ts";
 import { applyEvent } from "../shared/issue.ts";
 import { LABELS } from "../shared/labels.ts";
 import { plan, type IssueEvent } from "../shared/lifecycle.ts";
-import { relationshipState } from "../shared/relationships.ts";
+import { canBeParent, relationshipState } from "../shared/relationships.ts";
 
 const CLOSE_TEXT: Readonly<Record<CloseReason, string>> = {
   completed: "completed",
@@ -21,7 +21,10 @@ const CLOSE_TEXT: Readonly<Record<CloseReason, string>> = {
 export async function settleParents(host: FactoryHost): Promise<string> {
   const numbers = new Set<number>();
   for (const label of [LABELS.candidate, LABELS.blocked]) {
-    for (const issue of await host.issues.list(label)) numbers.add(issue.number);
+    for (const issue of await host.issues.list(label)) {
+      // Most issues can't be a Parent, so skip them before the reads that each issue costs.
+      if (canBeParent(issue.body)) numbers.add(issue.number);
+    }
   }
   const settled: string[] = [];
   for (const number of [...numbers].sort((a, b) => a - b)) {

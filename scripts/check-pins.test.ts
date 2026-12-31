@@ -1,7 +1,7 @@
 // Tests the check-pins command against local git repositories, so no test calls the network (R-FACTORY-006).
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,18 +9,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fetchPinned, hashSkillFolder, type FetchPinned, type Marketplace } from "../shared/skills.ts";
 import { checkPins } from "./check-pins.ts";
+import { git } from "../test/git.ts";
 
 const BASE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ZEROS = "0".repeat(40);
 
 let root: string;
-
-function git(directory: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", directory, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
-  }).trim();
-}
 
 /** Writes each Skill folder in a new local repository, commits it, and returns the repository and its commit. */
 function repository(name: string, skills: Record<string, string>): { url: string; path: string; sha: string } {

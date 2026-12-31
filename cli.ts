@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { addressAgent, addressPrepare, addressPublish, ADDRESS_REF, type AddressInput } from "./address-review/jobs.ts";
 import { compareShadow } from "./closeout/compare.ts";
 import { closeout } from "./closeout/jobs.ts";
-import { implementAgent, implementClaim, implementNextRun, implementPublish, implementRecover, type ClaimedIssue, type RunResult } from "./implement/jobs.ts";
+import { implementAgent, implementClaim, implementNext, implementPublish, implementRecover, type ClaimedIssue, type RunResult } from "./implement/jobs.ts";
 import type { WaitingIssue } from "./implement/queue.ts";
 import { settleParents } from "./implement/settle.ts";
 import { reviewAgent, reviewPrepare, reviewPublish, type PrInfo } from "./pr-review/jobs.ts";
@@ -231,7 +231,7 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
   },
 
   async "implement:next"(io, { host, config }) {
-    const result = await implementNextRun(host, config);
+    const result = await implementNext(host, config);
     summarizeWaiting(io, host, result.waiting);
     io.setOutput("queued", String(result.count));
   },

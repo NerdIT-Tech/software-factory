@@ -4,9 +4,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { contractSkills, PROMPT_ARGS, type PromptName } from "../shared/prompt.ts";
 import { fetchPinned, hashSkillFolder, MARKETPLACE_PATH, MissingSkillError, parseSkillRef, readMarketplace, skillDirectory, type FetchPinned, type Marketplace } from "../shared/skills.ts";
+import { isMain } from "../shared/env.ts";
+import { errorText } from "../shared/error-text.ts";
 
 export interface PinFailure {
   readonly plugin: string;
@@ -64,10 +65,6 @@ export async function checkPins(input: CheckPinsInput): Promise<PinFailure[]> {
   return failures;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Every Skill that a Role contract grants. */
 function grantedSkills(): string[] {
   const names = Object.keys(PROMPT_ARGS) as PromptName[];
@@ -86,4 +83,4 @@ async function main(): Promise<void> {
   console.log("Every pin matches its stored content hash.");
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) await main();
+if (isMain(import.meta.url)) await main();

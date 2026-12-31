@@ -3,16 +3,14 @@
 // issue; one closed without merging blocks its issue for a person. Any other pull
 // request has no issue to move.
 
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { issueOfBranch } from "../shared/branch.ts";
 import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent } from "../shared/issue.ts";
 import { stageOf } from "../shared/lifecycle.ts";
-import { loadMessages, type Message } from "../shared/messages.ts";
+import { lazyMessages } from "../shared/messages.ts";
 
-/** Renders the entries of `closeout/messages.json`, the text that the closeout job posts. The file loads on use. */
-const closeoutMessage: Message = (key, values) => loadMessages(join(dirname(fileURLToPath(import.meta.url)), "messages.json"))(key, values);
+/** Renders the entries of `closeout/messages.json`, the text that the closeout job posts. The file loads on first use. */
+const closeoutMessage = lazyMessages(import.meta.url);
 
 /** Moves the pull request's issue off the pr-open stage. Returns what it did, for the log. */
 export async function closeout(host: FactoryHost, input: { readonly prNumber: number; readonly branch: string; readonly merged: boolean }): Promise<string> {

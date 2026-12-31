@@ -14,7 +14,7 @@ import type { FactoryHost } from "../shared/host.ts";
 import { applyEvent, type Issue } from "../shared/issue.ts";
 import { isScopeLabel, LABELS, scopeLabel } from "../shared/labels.ts";
 import { stageOf, type Stage } from "../shared/lifecycle.ts";
-import { specMessage } from "../shared/messages.ts";
+import { specMessage } from "./messages.ts";
 import { moveOnce } from "../shared/move.ts";
 import { storiesOf } from "../shared/relationships.ts";
 import { stripScopeSuffixes } from "../shared/scope-suffix.ts";
@@ -27,6 +27,8 @@ import { readRelatedIssues } from "./related-issues.ts";
 import { composeBody, originalNoteOf } from "./spec-output.ts";
 import { openStories } from "./stories.ts";
 import { assignScopes, buildPrompt, parseOutput, runSpecifier, selectTemplate, validateSpecs, type ScopedSpec, type SpecResult, type UsageLimit } from "./steps.ts";
+import { errorText } from "../shared/error-text.ts";
+import { utc } from "../shared/reset-time.ts";
 
 export type { ScopedSpec, SpecResult };
 
@@ -66,14 +68,14 @@ export async function specFetch(host: FactoryHost, input: { readonly issueNumber
 
 /** Returns each Story of the issue that is closed or at a stage other than Specced, with that stage. Throws when a read fails. */
 async function storiesMovedOn(host: FactoryHost, number: number): Promise<{ number: number; title: string; stage: string }[]> {
-  const moved: { number: number; title: string; stage: string }[] = [];
-  for (const story of await storiesOf(host, number)) {
-    const stage = story.state === "closed" ? "closed" : stageOf((await host.issues.view(story.number)).labels);
-    if (stage !== "Specced") {
-      moved.push({ number: story.number, title: story.title, stage });
-    }
-  }
-  return moved;
+  const stories = await Promise.all(
+    (await storiesOf(host, number)).map(async (story) => ({
+      number: story.number,
+      title: story.title,
+      stage: story.state === "closed" ? "closed" : stageOf((await host.issues.view(story.number)).labels),
+    })),
+  );
+  return stories.filter((story) => story.stage !== "Specced");
 }
 
 /**
@@ -88,7 +90,7 @@ export async function specAgent(host: FactoryHost, config: RepoConfig, input: { 
     return await checkGroup.run(host, prepared);
   } catch (error) {
     const cause = error instanceof StepError ? error.cause : error;
-    const message = cause instanceof Error ? cause.message : String(cause);
+    const message = errorText(cause);
     if (isUsageLimit(message)) {
       const resetsAt = usageLimitReset(message);
       return { ok: false, problems: [], limit: resetsAt === undefined ? {} : { resetsAt: resetsAt.toISOString() } };
@@ -200,7 +202,7 @@ async function syncTitle(host: FactoryHost, issue: Issue, scope: string, known: 
     await host.issues.setTitle(issue.number, title);
     return title;
   } catch (error) {
-    notes.push(specMessage("title.failed", { issue: issue.number, title: JSON.stringify(issue.title), reason: error instanceof Error ? error.message : String(error) }));
+    notes.push(specMessage("title.failed", { issue: issue.number, title: JSON.stringify(issue.title), reason: errorText(error) }));
     return issue.title;
   }
 }
@@ -224,11 +226,6 @@ export async function specBlocked(host: FactoryHost, input: { readonly issueNumb
     runUrl: input.runUrl,
     comment: (to) => failureComment(to, reasons),
   });
-}
-
-/** Writes `time` in UTC as `2023-11-14 22:13 UTC`. */
-function utc(time: Date): string {
-  return `${time.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 /** The comment for a usage limit: the request waits, and the limit spends no attempt. */

@@ -13,6 +13,7 @@ import type { DoorRule, DoorRuleInput, PathTiers } from "../shared/config.ts";
 import type { Door } from "../shared/lifecycle.ts";
 import { pathsIn } from "../shared/protected.ts";
 import { reviewMessage } from "./messages.ts";
+import { errorText } from "../shared/error-text.ts";
 
 export interface ClassifiedDoor {
   readonly door: Door;
@@ -29,7 +30,7 @@ export async function ruleReasons(rules: readonly DoorRule[], input: DoorRuleInp
         reasons.push(verdict.reason);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       reasons.push(reviewMessage("door.reason.ruleFailed", { number: index + 1, error: message }));
     }
   }

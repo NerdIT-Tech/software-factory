@@ -46,10 +46,8 @@ export function loadMessages(file: string): Message {
   };
 }
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-
-/** Renders the entries of `spec/messages.json`, the text that the spec job posts. The file loads on first use. */
-export const specMessage: Message = (() => {
+/** Returns the function that renders `messages.json` beside the module at `moduleUrl`. The file loads once, on first use. */
+export function lazyMessages(moduleUrl: string): Message {
   let message: Message | undefined;
-  return (key, values) => (message ??= loadMessages(join(ROOT, "spec", "messages.json")))(key, values);
-})();
+  return (key, values) => (message ??= loadMessages(join(dirname(fileURLToPath(moduleUrl)), "messages.json")))(key, values);
+}

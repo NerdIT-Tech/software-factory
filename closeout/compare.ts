@@ -9,8 +9,10 @@ import { matchesAny } from "../shared/glob.ts";
 import type { FactoryHost, LabelEvent, PrDecision, PrView } from "../shared/host.ts";
 import { LABELS } from "../shared/labels.ts";
 import { readMarker, writeMarker } from "../shared/marker-comment.ts";
-import { FACTORY_LOGIN, readShadow, type ShadowMarker } from "../shared/trust-shadow.ts";
+import { readShadow, type ShadowMarker } from "../shared/trust-shadow.ts";
 import type { Slice } from "../shared/trust.ts";
+import { errorText } from "../shared/error-text.ts";
+import { isUneditedFactoryComment } from "../shared/identity.ts";
 
 type Outcome = "match" | "unsafe-miss" | "cautious-miss" | "no-verdict";
 
@@ -109,10 +111,10 @@ export type ComparisonRead =
 export async function readComparisons(host: FactoryHost, prNumber: number): Promise<ComparisonRead> {
   try {
     const comments = await host.prs.comments(prNumber);
-    const records = comments.filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decodeFull(comment.body) ?? []);
+    const records = comments.filter(isUneditedFactoryComment).flatMap((comment) => decodeFull(comment.body) ?? []);
     return { status: "read", records };
   } catch (error) {
-    return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    return { status: "failed", reason: errorText(error) };
   }
 }
 
@@ -162,14 +164,14 @@ export async function compareShadow(host: FactoryHost, config: RepoConfig, prNum
   const comments = await host.prs.comments(prNumber);
   const decision = await host.prs.decision(prNumber);
   const events = await host.prs.labelEvents(prNumber);
-  const { mergedAt } = await host.prs.times(prNumber);
   const failing = (await host.prs.requiredChecks(prNumber)).some((check) => check.bucket === "fail");
 
   const merged = pr.state === "MERGED";
+  const { mergedAt } = shadow.times;
   // A merged pull request with no merge time leaves the field out, so the record decodes as incomplete and a later check fails closed (R-FACTORY-008).
   const mergedAtField = merged ? (mergedAt === undefined ? {} : { mergedAt }) : { mergedAt: null };
   const humanReview = pr.files.some((file) => matchesAny(file, config.tiers.humanReview));
-  const recorded = new Set(comments.filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decode(comment.body) ?? []).map((record) => `${record.decision}/${record.headSha}`));
+  const recorded = new Set(comments.filter(isUneditedFactoryComment).flatMap((comment) => decode(comment.body) ?? []).map((record) => `${record.decision}/${record.headSha}`));
 
   const records: IncompleteRecord[] = [];
   for (const type of ["merge-approval", "door-classification"]) {

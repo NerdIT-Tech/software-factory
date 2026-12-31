@@ -15,12 +15,8 @@ import type { Door } from "./lifecycle.ts";
 import { readMarker, writeMarker } from "./marker-comment.ts";
 import { pathsIn } from "./protected.ts";
 import type { Slice } from "./trust.ts";
-
-/**
- * The login that posts the markers: the default token of a workflow run, which
- * GitHub names `github-actions[bot]`. The writer and the reader both take it from here.
- */
-export const FACTORY_LOGIN = "github-actions[bot]";
+import { errorText } from "./error-text.ts";
+import { FACTORY_LOGIN, isUneditedFactoryComment } from "./identity.ts";
 
 /** The tier name of a pull request that touches no tier path. */
 const OPEN_TIER = "open";
@@ -125,7 +121,7 @@ function identity(payload: ShadowPayload): string {
 export async function recordShadow(host: FactoryHost, prNumber: number, entries: readonly ShadowPayload[]): Promise<void> {
   // Only an unedited marker that the factory's login wrote counts, so a forged or edited marker can't suppress a record (R-FACTORY-008).
   const existing = new Set(
-    (await host.prs.comments(prNumber)).filter((comment) => comment.author === FACTORY_LOGIN && !comment.edited).flatMap((comment) => decode(comment.body) ?? []).map(identity),
+    (await host.prs.comments(prNumber)).filter(isUneditedFactoryComment).flatMap((comment) => decode(comment.body) ?? []).map(identity),
   );
   for (const entry of entries) {
     if (existing.has(identity(entry))) continue;
@@ -169,13 +165,13 @@ export async function readShadow(host: FactoryHost, prNumber: number): Promise<S
     const latest = markers.filter((marker) => marker.author === FACTORY_LOGIN).at(-1)?.payload.headSha;
     const taken = new Set<string>();
     const verdicts = markers.filter((marker) => {
-      if (marker.author !== FACTORY_LOGIN || marker.edited || marker.payload.headSha !== latest || taken.has(identity(marker.payload))) return false;
+      if (!isUneditedFactoryComment(marker) || marker.payload.headSha !== latest || taken.has(identity(marker.payload))) return false;
       taken.add(identity(marker.payload));
       return true;
     });
     const superseded = markers.filter((marker) => latest !== undefined && marker.payload.headSha !== latest);
     return { status: "read", markers, verdicts, superseded, times };
   } catch (error) {
-    return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    return { status: "failed", reason: errorText(error) };
   }
 }

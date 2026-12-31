@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FACTORY_LOGIN, readShadow, recordShadow, type ShadowPayload } from "../shared/trust-shadow.ts";
+import { readShadow, recordShadow, type ShadowPayload } from "../shared/trust-shadow.ts";
 import { FakeHost } from "./fake-host.ts";
+import { FACTORY_LOGIN } from "../shared/identity.ts";
 
 const payload = (overrides: Partial<ShadowPayload> = {}): ShadowPayload => ({
   slice: { decision: "merge-approval", door: "two-way", tier: "open" },

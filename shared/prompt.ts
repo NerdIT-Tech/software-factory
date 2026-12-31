@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RepoConfig } from "./config.ts";
-import { WORKFLOWS_GLOB } from "./protected.ts";
+import { neverEditEntries } from "./protected.ts";
 
 /** The placeholders each prompt may use. The tests hold each prompt file to its list. */
 export const PROMPT_ARGS = {
@@ -112,7 +112,7 @@ export function repoValues(config: RepoConfig) {
     DOOR: config.promptContext.door,
     SPEC_RULES: config.promptContext.specRules,
     VERIFY: bullets(config.verifyCommands.map((command) => `\`${command}\``)),
-    NEVER_EDIT: bullets([WORKFLOWS_GLOB, ...config.tiers.neverEdit].map((entry) => `\`${entry}\``)),
+    NEVER_EDIT: bullets(neverEditEntries(config.tiers).map((entry) => `\`${entry}\``)),
     FINAL_CRITERIA,
     STORY_TEMPLATE,
   };

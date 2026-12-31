@@ -15,11 +15,16 @@ import { matchesAny } from "./glob.ts";
 export type Tier = "never-edit" | "human-review" | "open";
 
 /** Workflow files are never edited by an agent, whatever the repository config says. */
-export const WORKFLOWS_GLOB = ".github/workflows/**";
+const WORKFLOWS_GLOB = ".github/workflows/**";
+
+/** Returns every never-edit entry: the workflow files, then the repository config's list. */
+export function neverEditEntries(tiers: PathTiers): string[] {
+  return [WORKFLOWS_GLOB, ...tiers.neverEdit];
+}
 
 /** Returns the tier of a repository-relative path that uses forward slashes. */
 export function tierOf(path: string, tiers: PathTiers): Tier {
-  if (matchesAny(path, [WORKFLOWS_GLOB, ...tiers.neverEdit])) {
+  if (matchesAny(path, neverEditEntries(tiers))) {
     return "never-edit";
   }
   if (matchesAny(path, tiers.humanReview)) {

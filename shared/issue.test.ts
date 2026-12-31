@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FakeHost } from "../test/fake-host.ts";
 import { formatIssue, implementContext, isFactoryComment, parseIssue, ruleFor, type Issue, type IssueComment } from "./issue.ts";
-import { STORY_MARKER } from "./relationships.ts";
+import { relationshipState, STORY_MARKER } from "./relationships.ts";
 
 const base = { number: 7, title: "Fix it", body: "", labels: [{ name: "bug" }], createdAt: "2026-01-01T00:00:00Z" };
 
@@ -180,7 +180,7 @@ describe("implementContext", () => {
     const sibling = host.addIssue({ title: fields.siblingTitle ?? "A sibling", body: `${STORY_MARKER}\n${SPEC}` });
     const story = host.addIssue({ title: fields.title ?? "This Story", body: fields.body ?? `${STORY_MARKER}\n${SPEC}`, comments: fields.comment === undefined ? [] : [fields.comment] });
     for (const number of [sibling, story]) host.parentStore.set(number, parent);
-    return implementContext(host, await host.issues.view(story));
+    return implementContext(host, await host.issues.view(story), await relationshipState(host, story));
   }
 
   /** Asserts that the context holds one `<issue>` frame, then one `<parent>` frame, each intact. */

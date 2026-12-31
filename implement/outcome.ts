@@ -4,6 +4,7 @@
 
 import type { IssueEvent } from "../shared/lifecycle.ts";
 import { isUsageLimit, usageLimitReset } from "../shared/usage-limit.ts";
+import { utc } from "../shared/reset-time.ts";
 
 /** The signals that mean the agent chose to stop, and why each one exists. */
 export const STOP_SIGNALS = {
@@ -81,11 +82,6 @@ export function judge(stdout: string, commitCount: number): Outcome {
     return { kind: "failed", reason: "the run signaled completion but made no commits" };
   }
   return { kind: "complete" };
-}
-
-/** Writes `time` in UTC as `2023-11-14 22:13 UTC`. */
-function utc(time: Date): string {
-  return `${time.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 type OutcomeOf<K extends Outcome["kind"]> = Extract<Outcome, { readonly kind: K }>;
