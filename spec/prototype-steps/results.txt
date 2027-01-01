@@ -1,0 +1,153 @@
+
+1. Same writes and same end state as the original, with the process killed at each write
+   plain: 10/10 identical; duplicates in the ORIGINAL after a kill and rerun: 0
+   split, Stories, type, retitle: 42/42 identical; duplicates in the ORIGINAL after a kill and rerun: 8
+      killed before create [{"title":"Make it fast (widget): One","body":"<!-- spec-story 
+      killed before create [{"title":"Make it fast (widget): Two","body":"<!-- spec-story 
+      killed before create [{"title":"Make it fast (gadget): Three","body":"<!-- spec-stor
+      killed before create [{"title":"Make it fast (gadget): Four","body":"<!-- spec-story
+      killed after create [{"title":"Make it fast (widget): One","body":"<!-- spec-story 
+      killed after create [{"title":"Make it fast (widget): Two","body":"<!-- spec-story 
+      killed after create [{"title":"Make it fast (gadget): Three","body":"<!-- spec-stor
+      killed after create [{"title":"Make it fast (gadget): Four","body":"<!-- spec-story
+   failure: 10/10 identical; duplicates in the ORIGINAL after a kill and rerun: 0
+   limit: 6/6 identical; duplicates in the ORIGINAL after a kill and rerun: 0
+   Blocked: 2/2 identical; duplicates in the ORIGINAL after a kill and rerun: 0
+
+2. An Adopter's plan-issues, run twice
+
+   the base's own plan
+      issues: 7, duplicates: 0, writes in run 2: 0
+        Make it fast (widget) [scope: widget]
+        Make it fast (gadget) [scope: gadget]
+        Make it fast (gizmo) [scope: gizmo]
+        Make it fast (widget): One [scope: widget]
+        Make it fast (widget): Two [scope: widget]
+        Make it fast (gadget): Three [scope: gadget]
+        Make it fast (gadget): Four [scope: gadget]
+
+   open no Stories: fold them into the Spec
+      issues: 3, duplicates: 0, writes in run 2: 0
+        Make it fast (widget) [scope: widget]
+        Make it fast (gadget) [scope: gadget]
+        Make it fast (gizmo) [scope: gizmo]
+
+   add a docs Story to every Spec
+      issues: 10, duplicates: 0, writes in run 2: 0
+        Make it fast (widget) [scope: widget]
+        Make it fast (gadget) [scope: gadget]
+        Make it fast (gizmo) [scope: gizmo]
+        Make it fast (widget): One [scope: widget]
+        Make it fast (widget): Two [scope: widget]
+        Make it fast (widget): Document it [scope: widget]
+        Make it fast (gadget): Three [scope: gadget]
+        Make it fast (gadget): Four [scope: gadget]
+        Make it fast (gadget): Document it [scope: gadget]
+        Make it fast (gizmo): Document it [scope: gizmo]
+
+   two extra Specs in one scope
+      issues: 1, duplicates: 0, writes in run 2: 0
+        Make it fast (gadget) [scope: gadget]
+      error: step "same-scope" of spec:apply failed: "plan" is wrong: two extra Specs share a scope, so a rerun can't tell them apart
+      writes before the error: 0
+
+   drops a Spec that another one waits for
+      issues: 4, duplicates: 0, writes in run 2: 0
+        Make it fast (widget) [scope: widget]
+        Make it fast (gizmo) [scope: gizmo]
+        Make it fast (widget): One [scope: widget]
+        Make it fast (widget): Two [scope: widget]
+      WRONG LINK: issue 2 waits for itself
+
+   random titles
+      issues: 11, duplicates: 0, writes in run 2: 9
+        Make it fast (widget) [scope: widget]
+        Make it fast (gadget) [scope: gadget]
+        Make it fast (gizmo) [scope: gizmo]
+        Make it fast (widget): One 0.2832750965652142 [scope: widget]
+        Make it fast (widget): Two 0.9206118067123268 [scope: widget]
+        Make it fast (gadget): Three 0.716795573167899 [scope: gadget]
+        Make it fast (gadget): Four 0.7326269035104112 [scope: gadget]
+        Make it fast (widget): One 0.6922477175351587 [scope: widget]
+        Make it fast (widget): Two 0.06915093727309296 [scope: widget]
+        Make it fast (gadget): Three 0.8039037498096477 [scope: gadget]
+        Make it fast (gadget): Four 0.61171868485454 [scope: gadget]
+
+   writes to the Tracker
+      issues: 1, duplicates: 0, writes in run 2: 0
+        Make it fast (gadget) [scope: gadget]
+      error: step "writer" of spec:apply failed: "writer" has none access and can't use issues
+      writes before the error: 0
+
+   names Stories from the issue's current type
+      issues: 1, duplicates: 0, writes in run 2: 0
+        Make it fast (gadget) [scope: gadget]
+      error: "by-type" reads "current", which can change between a run and its rerun
+      writes before the error: 0
+
+   the same, with the volatile-key check off
+      issues: 11, duplicates: 0, writes in run 2: 9
+        Make it fast (widget) [scope: widget]
+        Make it fast (gadget) [scope: gadget]
+        Make it fast (gizmo) [scope: gizmo]
+        Make it fast (widget): Change: One [scope: widget]
+        Make it fast (widget): Change: Two [scope: widget]
+        Make it fast (gadget): Change: Three [scope: gadget]
+        Make it fast (gadget): Change: Four [scope: gadget]
+        Make it fast (widget): Bug: One [scope: widget]
+        Make it fast (widget): Bug: Two [scope: widget]
+        Make it fast (gadget): Bug: Three [scope: gadget]
+        Make it fast (gadget): Bug: Four [scope: gadget]
+
+   docs-story killed at each write: 14/52 leave a duplicate (before create, after create)
+
+3. Every move of one Step to another place
+   169 orders: the loader refuses 147 and accepts 22
+   today's order: failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   Stage move before the body write: "move-stage" reads "bodyWritten", which no earlier Step provides
+      forced past the loader: failed tests 0; no Spec in the issue 2, no comment 38, two comments 0, extra issues 8 (of 40 kills)
+   title change after the Stories, forced: failed tests 7
+   plan-issues > write-body > set-issue-type > move-stage > sync-title > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > set-issue-type > sync-title > move-stage > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 32, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > set-issue-type > sync-title > sync-scope-label > move-stage > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 30, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > set-issue-type > sync-title > sync-scope-label > open-extra-specs > move-stage > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 26, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > set-issue-type > sync-title > sync-scope-label > open-extra-specs > open-stories > move-stage > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 10, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > set-issue-type > sync-title > sync-scope-label > open-extra-specs > open-stories > write-links > move-stage > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 2, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > set-issue-type > sync-title > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment > move-stage
+      failed tests 0; no Spec in the issue 0, no comment 0, two comments 2, extra issues 8 (of 40 kills)
+   plan-issues > set-issue-type > write-body > move-stage > sync-title > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > sync-title > set-issue-type > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > sync-title > sync-scope-label > set-issue-type > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > sync-title > write-body > move-stage > set-issue-type > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > sync-title > move-stage > set-issue-type > sync-scope-label > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > sync-scope-label > sync-title > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > sync-scope-label > open-extra-specs > sync-title > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > sync-scope-label > write-body > move-stage > set-issue-type > sync-title > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > sync-scope-label > move-stage > set-issue-type > sync-title > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > sync-scope-label > set-issue-type > sync-title > open-extra-specs > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > sync-title > open-extra-specs > sync-scope-label > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > sync-title > open-extra-specs > open-stories > sync-scope-label > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > sync-title > open-extra-specs > open-stories > write-links > sync-scope-label > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > sync-title > open-extra-specs > open-stories > write-links > write-comment > sync-scope-label
+      failed tests 0; no Spec in the issue 0, no comment 34, two comments 0, extra issues 8 (of 40 kills)
+   plan-issues > write-body > move-stage > set-issue-type > open-extra-specs > sync-title > sync-scope-label > open-stories > write-links > write-comment
+      failed tests 0; no Spec in the issue 0, no comment 36, two comments 0, extra issues 8 (of 40 kills)

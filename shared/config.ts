@@ -3,6 +3,7 @@
 // The command-line entry point (run.ts) loads it and passes it to each job, and
 // tests pass a fixture config instead.
 
+import type { KeyedStep } from "../spec/prototype-steps/runner.ts";
 import type { TrustEntry } from "./trust.ts";
 
 /** Reads files from one revision of the repository. */
@@ -53,6 +54,8 @@ export interface SpecCheckInput {
 }
 
 export interface RepoConfig {
+  /** PROTOTYPE (#422): replacement Steps by Job, then by the name of the Step that each one replaces. */
+  readonly prototypeSteps?: Readonly<Record<string, Readonly<Record<string, KeyedStep>>>>;
   /** The branch that agent branches start from and pull requests target. */
   readonly defaultBranch: string;
   readonly tiers: PathTiers;

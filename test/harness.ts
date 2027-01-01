@@ -63,7 +63,7 @@ export async function runSpec(host: FakeHost, config: RepoConfig, trigger: Issue
     await specBlocked(host, { issueNumber: trigger.issue, runUrl: RUN_URL });
     return;
   }
-  await specApply(host, { issue: fetched.issue, result });
+  await specApply(host, { config, issue: fetched.issue, result });
 }
 
 /** The results that each review run uploaded, by run id. */

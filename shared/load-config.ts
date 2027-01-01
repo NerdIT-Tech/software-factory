@@ -27,6 +27,7 @@ const FIELD_PRESENCE = {
   spec: "required",
   promptContext: "required",
   trust: "optional",
+  prototypeSteps: "optional",
 } as const satisfies Record<keyof RepoConfig, "required" | "optional">;
 
 const REQUIRED_FIELDS = Object.entries(FIELD_PRESENCE).flatMap(([field, presence]) => (presence === "required" ? [field] : []));

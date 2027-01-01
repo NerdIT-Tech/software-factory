@@ -184,9 +184,10 @@ const JOBS: { [K in JobName]: (io: Io<Def<K>>, context: Context) => Promise<void
     io.writeJson("result.json", result);
   },
 
-  async "spec:apply"(io, { host }) {
+  async "spec:apply"(io, { host, config }) {
     const specBase = io.optionalEnv("SPEC_BASE");
     await specApply(host, {
+      config,
       issue: io.readJson("issue.json") as Issue,
       result: io.readJson("result.json") as SpecResult,
       ...(specBase === undefined || specBase === "" ? {} : { specBase }),
